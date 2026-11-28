@@ -25,7 +25,7 @@ class GroupingRun {
     this.review = const ReviewCounts(),
   });
 
-  /// Nothing happened: no PC is paired.
+  /// At least one collection could not be grouped because the PC was unavailable.
   final bool skipped;
   final int assigned;
   final int newPeople;
@@ -36,6 +36,27 @@ class GroupingRun {
   final int peopleMerged;
   final int facesRepaired;
   final ReviewCounts review;
+
+  GroupingRun _combinedWith(GroupingRun? other) {
+    if (other == null) return this;
+    return GroupingRun(
+      skipped: skipped || other.skipped,
+      assigned: assigned + other.assigned,
+      newPeople: newPeople + other.newPeople,
+      facesInNewPeople: facesInNewPeople + other.facesInNewPeople,
+      bodiesLinked: bodiesLinked + other.bodiesLinked,
+      peopleMerged: peopleMerged + other.peopleMerged,
+      facesRepaired: facesRepaired + other.facesRepaired,
+      review: ReviewCounts(
+        matches: review.matches + other.review.matches,
+        groups: review.groups + other.review.groups,
+        duplicates: review.duplicates + other.review.duplicates,
+        bodyLinks: review.bodyLinks + other.review.bodyLinks,
+        doubtful: review.doubtful + other.review.doubtful,
+        decisions: review.total + other.review.total,
+      ),
+    );
+  }
 }
 
 enum _GroupingPass { incremental, full, repair, libraryRepair, rebuild }
@@ -141,33 +162,14 @@ class GroupingRunner {
           .transaction(() async {
             final people = await _run(pass, rebuildApi: api);
             final characters = await _then?._run(pass, rebuildApi: api);
-            final p = people.review;
-            final c = characters?.review ?? const ReviewCounts();
-            return GroupingRun(
-              assigned: people.assigned + (characters?.assigned ?? 0),
-              newPeople: people.newPeople + (characters?.newPeople ?? 0),
-              facesInNewPeople:
-                  people.facesInNewPeople + (characters?.facesInNewPeople ?? 0),
-              bodiesLinked:
-                  people.bodiesLinked + (characters?.bodiesLinked ?? 0),
-              facesRepaired:
-                  people.facesRepaired + (characters?.facesRepaired ?? 0),
-              review: ReviewCounts(
-                matches: p.matches + c.matches,
-                groups: p.groups + c.groups,
-                duplicates: p.duplicates + c.duplicates,
-                bodyLinks: p.bodyLinks + c.bodyLinks,
-                doubtful: p.doubtful + c.doubtful,
-                decisions: p.total + c.total,
-              ),
-            );
+            return people._combinedWith(characters);
           })
           .whenComplete(() {
             _inputs.clearModelCache();
             _then?._inputs.clearModelCache();
           });
     }
-    GroupingRun? result;
+    GroupingRun? result, followingResult;
     Object? error;
     StackTrace? trace;
     try {
@@ -177,7 +179,10 @@ class GroupingRunner {
       trace = s;
     }
     try {
-      await _then?._schedule(pass, repairPersonId: repairPersonId);
+      followingResult = await _then?._schedule(
+        pass,
+        repairPersonId: repairPersonId,
+      );
     } catch (e, s) {
       if (error == null) {
         error = e;
@@ -185,7 +190,7 @@ class GroupingRunner {
       }
     }
     if (error != null) Error.throwWithStackTrace(error, trace!);
-    return result!;
+    return result!._combinedWith(followingResult);
   }
 
   Future<int> _count(String sql) async =>

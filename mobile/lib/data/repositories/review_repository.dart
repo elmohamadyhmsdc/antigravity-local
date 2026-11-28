@@ -553,6 +553,8 @@ class ReviewRepository {
           WHERE f.person_id IS NULL AND b.person_id IS NULL AND b.kind = ?
             ${personId == null ? '' : 'AND l.person_id = ?'}
             AND l.method NOT IN ('appearance', 'event_outfit')
+            AND NOT ${bodyConflictWithPerson('b.id', 'l.person_id')}
+            AND NOT ${bodySharesFrameWithPerson('b.id', 'l.person_id')}
             AND b.hidden = 0 AND (b.ownership IS NULL OR b.ownership != 'none')
             AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = b.id AND r.person_id = l.person_id)
           ORDER BY l.confidence DESC
@@ -1076,6 +1078,16 @@ class ReviewRepository {
 
   Future<void> acceptBodyLink(int bodyId, int personId) =>
       _db.transaction(() async {
+        final suggestion =
+            await (_db.select(_db.reviewBodyLinks)..where(
+                  (r) => r.bodyId.equals(bodyId) & r.personId.equals(personId),
+                ))
+                .getSingleOrNull();
+        if (suggestion == null) return;
+        if (suggestion.method == 'body_reid') {
+          await _people.confirmBodyAppearance(bodyId, personId);
+          return;
+        }
         for (final id in await _expandBodyTrack(bodyId, personId)) {
           await _people.linkBody(id, personId);
         }

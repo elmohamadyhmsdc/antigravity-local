@@ -18,6 +18,10 @@ class SidecarIngestionService {
     final now = DateTime.now().millisecondsSinceEpoch;
 
     return db.transaction(() async {
+      final file = await (db.select(
+        db.media,
+      )..where((m) => m.assetId.equals(meta.assetId))).getSingleOrNull();
+      if (file?.aiOrigin != null) return file!.id;
       // 1. Resolve or create Group
       int? localGroupId;
       final groupName = meta.ownership.groupName?.trim();

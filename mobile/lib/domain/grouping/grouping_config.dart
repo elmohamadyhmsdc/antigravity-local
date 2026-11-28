@@ -5,7 +5,7 @@
 /// every face and the PC reads just the first 50 members for duplicate-person scoring), and the
 /// payload is roughly `people x cap x 2 KB`. `eval_member_cap.py` measures 300/200/150/100/75/50 on a
 /// curated library against the PC's own numbers and prints the smallest cap that keeps accuracy:
-/// change this one constant if its answer differs. It must stay >= 50.
+/// Use that evaluation to tune the default. The request budget can reduce it for large libraries.
 const groupingMemberCap = 100;
 
 /// A request carries `people x members x 2.7 KB` of base64 (float32 does not compress): the PC refuses
@@ -14,7 +14,7 @@ const groupingMemberCap = 100;
 const groupingMemberBudget = 36000;
 
 /// ...but never below this: the match score needs a few members per person.
-const groupingMinMemberCap = 30;
+const groupingMinMemberCap = 3;
 
 /// The per-person member cap for [people] people: [cap], or less when the request would be too big.
 int effectiveMemberCap(int people, [int cap = groupingMemberCap]) {

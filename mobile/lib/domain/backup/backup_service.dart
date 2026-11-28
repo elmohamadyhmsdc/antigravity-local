@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import '../../data/db/app_database.dart';
 import '../../data/files/file_store.dart';
 import '../../data/repositories/app_settings.dart';
+import '../../data/repositories/ai_media_repository.dart';
 import '../../data/repositories/face_refresh.dart';
 import '../scan/drawn_face_sweep.dart';
 
@@ -37,6 +38,7 @@ const backupTables = [
   BackupTable('identity_groups'),
   BackupTable('persons'),
   BackupTable('media'),
+  BackupTable('media_album_links'),
   BackupTable('person_media_moves'),
   BackupTable('character_identities'),
   BackupTable('character_samples'),
@@ -399,9 +401,12 @@ class BackupService {
             );
           }
         }
-        await (_db.delete(
-          _db.settings,
-        )..where((s) => s.key.like('${FaceRefresh.settingsPrefix}%'))).go();
+        await (_db.delete(_db.settings)..where(
+              (s) =>
+                  s.key.like('${FaceRefresh.settingsPrefix}%') |
+                  s.key.like('${AiMediaRepository.digestPrefix}%'),
+            ))
+            .go();
         final settings = manifest['settings'];
         if (settings is Map<String, dynamic>) {
           await _settings.putRaw({
@@ -420,6 +425,7 @@ class BackupService {
           _db.settings,
         )..where((s) => s.key.equals(DrawnFaceSweep.doneKey))).go();
         await _settings.setScanActive(false);
+        await _settings.setActiveMediaScope(null);
       });
 
       // raw statements do not wake drift's streams: tell every screen that watches the library

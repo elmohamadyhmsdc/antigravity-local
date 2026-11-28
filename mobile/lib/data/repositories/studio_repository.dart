@@ -10,6 +10,7 @@ import '../files/file_store.dart';
 import '../../domain/identity/identity_selection.dart';
 import '../../domain/scan/video_scan.dart';
 import 'artifact_context.dart';
+import 'ai_media_repository.dart';
 
 class StudioRepository {
   StudioRepository(this.db, this.files);
@@ -140,8 +141,9 @@ class StudioRepository {
   }) async {
     final ids = faceIds?.toSet();
     if (ids != null && ids.isEmpty) return const [];
-    final rows = await db.customSelect(
-      '''
+    final rows = await db
+        .customSelect(
+          '''
       SELECT f.*
       FROM faces f
       WHERE f.person_id = ? AND f.kind = 'person' AND f.hidden = 0
@@ -156,15 +158,16 @@ class StudioRepository {
       ORDER BY f.quality_score DESC, f.id
       LIMIT 100
       ''',
-      variables: [
-        Variable.withInt(personId),
-        Variable.withReal(sourceFaceMinPx),
-        if (modelId != null) Variable.withString(modelId),
-        if (ids != null)
-          for (final id in ids) Variable.withInt(id),
-      ],
-      readsFrom: {db.faces, db.reviewDoubtful},
-    ).get();
+          variables: [
+            Variable.withInt(personId),
+            Variable.withReal(sourceFaceMinPx),
+            if (modelId != null) Variable.withString(modelId),
+            if (ids != null)
+              for (final id in ids) Variable.withInt(id),
+          ],
+          readsFrom: {db.faces, db.reviewDoubtful},
+        )
+        .get();
     return [for (final row in rows) db.faces.map(row.data)];
   }
 
@@ -292,9 +295,15 @@ class StudioRepository {
     if (inputs.isEmpty || inputs.values.any((list) => list.isEmpty)) {
       throw const FormatException('Choose input files.');
     }
+    final contextIds = {
+      if (context?.mediaId != null) context!.mediaId!,
+      if (context?.referenceMediaId != null) context!.referenceMediaId!,
+    };
+    final aiMedia = AiMediaRepository(db, null);
     final id =
         '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
     final stagedFiles = <String, String>{};
+    final stagedPaths = <String>[];
     final wireInputs = <String, dynamic>{};
     String? firstPath, firstSha;
     var firstSize = 0;
@@ -303,12 +312,30 @@ class StudioRepository {
         final hashes = <String>[];
         for (var index = 0; index < slot.value.length; index++) {
           final relative = 'work/$id/${slot.key}-$index.bin';
+          stagedPaths.add(relative);
           final staged = files.resolve(relative);
           await staged.parent.create(recursive: true);
           await slot.value[index].copy(staged.path);
           final size = await staged.length();
           if (size <= 0) throw const FormatException('An input file is empty.');
           final hash = await isolatedFileSha256(staged.path);
+          if (const {
+            'target',
+            'images',
+            'video',
+            'reference',
+            'refs',
+            'items',
+          }.contains(slot.key)) {
+            if (slot.value[index].uri.pathSegments.last.startsWith(
+              'Antigravity-AI-',
+            )) {
+              throw const FormatException(
+                'AI-generated media is excluded from analysis.',
+              );
+            }
+            await aiMedia.requireOriginalDigest(hash);
+          }
           stagedFiles[hash] = relative;
           if (slot.key == 'target' &&
               expectedTargetSha != null &&
@@ -328,6 +355,16 @@ class StudioRepository {
       }
       final now = DateTime.now().millisecondsSinceEpoch;
       await db.transaction(() async {
+        if (contextIds.isNotEmpty &&
+            (await (db.select(db.media)..where(
+                      (m) => m.id.isIn(contextIds) & m.aiOrigin.isNotNull(),
+                    ))
+                    .get())
+                .isNotEmpty) {
+          throw const FormatException(
+            'AI-generated media is excluded from analysis.',
+          );
+        }
         await db
             .into(db.jobs)
             .insert(
@@ -364,7 +401,7 @@ class StudioRepository {
       });
       return id;
     } catch (_) {
-      for (final relative in stagedFiles.values) {
+      for (final relative in stagedPaths) {
         await files.delete(relative);
       }
       rethrow;

@@ -182,6 +182,7 @@ class DetectedBody {
     required this.score,
     this.kpts,
     this.appearance,
+    this.osnetV1,
     this.extent,
     this.cropJpeg,
     this.outline,
@@ -200,6 +201,7 @@ class DetectedBody {
   final double score;
   final List<List<double>>? kpts; // 17 x [x, y, score]
   final List<double>? appearance; // 80-float outfit descriptor
+  final Uint8List? osnetV1;
   final String? extent; // full | knee | upper | head
   final Uint8List? cropJpeg;
   final List<Offset>? outline;
@@ -224,6 +226,7 @@ class DetectedBody {
           ? null
           : numbers(appearance, '$path.appearance'),
       extent: json['extent'] as String?,
+      osnetV1: decodeOsnetV1(json['osnet_v1']),
       cropJpeg: crop is String ? base64Decode(crop) : null,
       outline: _parseOutline(json['outline']),
       chestEmbedding: _patchEmbedding(json['chest_embedding']),

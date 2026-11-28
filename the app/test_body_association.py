@@ -25,6 +25,13 @@ def body_with_head(box, centre, score=0.9, count=5):
 
 
 class BodyAssociationTests(unittest.TestCase):
+    def test_partially_clipped_head_needs_independent_landmark_agreement(self):
+        body = body_with_head((0, 45, 200, 300), (80, 40))
+        face = np.array((60, 20, 100, 60))
+        landmarks = np.tile([80., 40.], (5, 1))
+        self.assertEqual(len(pl.associate_faces_bodies([face], [body], [landmarks])), 1)
+        self.assertEqual(pl.associate_faces_bodies([face], [body], [landmarks + 20]), [])
+
     def test_confident_neighbour_head_rejects_a_contained_face(self):
         # A wide overlapping box contains the left face, but its head is right.
         body = body_with_head((0, 0, 240, 320), (180, 40))

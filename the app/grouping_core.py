@@ -75,6 +75,8 @@ class BodyInput:
     rejected_person_ids: Set[int] = field(default_factory=set)
     taken_at: Optional[int] = None                # epoch ms of the photo (event-context linking); None = unknown
     detection_score: Optional[float] = None
+    osnet_v1: Optional[np.ndarray] = None
+    weak_face_quality: Optional[float] = None
 
 
 @dataclass
@@ -328,11 +330,12 @@ def plan(snapshot: Snapshot, mode: str = "apply", stages: Iterable[str] = APPLY_
         result.duplicates = [DuplicatePeople(a, b, s) for a, b, s in
                              pl.suggest_merges(models, params, [tuple(p) for p in snapshot.distinct_pairs])]
 
-    if "bodies" in wanted and snapshot.bodies and models:
+    if "bodies" in wanted and snapshot.bodies:
         records = [{"id": b.id, "media_id": b.media_id, "frame_number": b.frame_number,
                     "appearance": b.appearance, "weak_face_embedding": b.weak_face_embedding,
                     "rejected_person_ids": b.rejected_person_ids, "anchor_person_id": b.anchor_person_id,
-                    "taken_at": b.taken_at, "detection_score": b.detection_score}
+                    "taken_at": b.taken_at, "detection_score": b.detection_score,
+                    "osnet_v1": b.osnet_v1, "weak_face_quality": b.weak_face_quality}
                    for b in snapshot.bodies]
         body_params = params
         if adaptive:
@@ -476,6 +479,20 @@ def snapshot_from_request(req: Dict) -> Tuple[Snapshot, str, List[str], str, int
         _expect(isinstance(b, dict), f"bodies[{i}] must be an object")
         weak = b.get("weak_face_embedding")
         score = b.get("detection_score")
+        quality = b.get("weak_face_quality")
+        _expect(quality is None or type(quality) in (int, float) and 0 <= quality <= 1,
+                f"bodies[{i}].weak_face_quality must be between 0 and 1")
+        reid = b.get("osnet_v1")
+        vector = None
+        if reid is not None:
+            _expect(isinstance(reid, str) and len(reid) == 684, f"bodies[{i}].osnet_v1 must encode 512 bytes")
+            try:
+                raw = base64.b64decode(reid, validate=True)
+            except ValueError:
+                raise GroupingRequestError(f"bodies[{i}].osnet_v1 is not valid base64")
+            _expect(len(raw) == 512, f"bodies[{i}].osnet_v1 must encode 512 bytes")
+            if dim == EMBEDDING_DIM:
+                vector = np.frombuffer(raw, dtype=np.int8)
         _expect(score is None or type(score) in (int, float) and 0 <= score <= 1,
                 f"bodies[{i}].detection_score must be between 0 and 1")
         bodies.append(BodyInput(
@@ -486,7 +503,8 @@ def snapshot_from_request(req: Dict) -> Tuple[Snapshot, str, List[str], str, int
             appearance=_appearance(b.get("appearance"), f"bodies[{i}].appearance"),
             weak_face_embedding=None if weak is None else decode_embedding(weak, f"bodies[{i}].weak_face_embedding", dim),
             rejected_person_ids=set(_int_list(b.get("rejected_person_ids", []), f"bodies[{i}].rejected_person_ids")),
-            taken_at=_opt_int(b.get("taken_at"), f"bodies[{i}].taken_at"), detection_score=score))
+            taken_at=_opt_int(b.get("taken_at"), f"bodies[{i}].taken_at"), detection_score=score,
+            osnet_v1=vector, weak_face_quality=quality))
 
     distinct = []
     for i, p in enumerate(_list(req, "distinct_pairs")):

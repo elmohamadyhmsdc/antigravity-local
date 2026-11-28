@@ -84,7 +84,7 @@ class Redetector {
     final api = _api();
     if (api == null) throw StateError('Pair with the PC first.');
     final row = await _media(mediaId);
-    if (row == null || row.kind != 'photo') return null;
+    if (row == null || row.kind != 'photo' || row.aiOrigin != null) return null;
     final bytes = await media.downscaledJpeg(
       row.assetId,
       width: row.width ?? 0,

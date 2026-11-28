@@ -17,6 +17,8 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onOpenNativePlayer,
     required this.onRedetect,
     required this.onChangeFileKind,
+    this.onAiLabel,
+    this.onAiAlbum,
     this.onLens,
     this.onDetailedScan,
     this.videoScanLabel,
@@ -31,6 +33,8 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onOpenNativePlayer;
   final VoidCallback onRedetect;
   final VoidCallback onChangeFileKind;
+  final VoidCallback? onAiLabel;
+  final VoidCallback? onAiAlbum;
   final VoidCallback? onLens;
   final VoidCallback? onDetailedScan;
   final String? videoScanLabel;
@@ -100,9 +104,11 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            if (media.kind == 'video')
+                            if (media.aiOrigin != null || media.kind == 'video')
                               Text(
-                                videoScanLabel ?? l10n.videoTitle,
+                                media.aiOrigin != null
+                                    ? l10n.aiGeneratedLabel
+                                    : videoScanLabel ?? l10n.videoTitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -162,6 +168,8 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
                             onSelected: (value) {
                               if (value == 'redetect') onRedetect();
                               if (value == 'kind') onChangeFileKind();
+                              if (value == 'ai-label') onAiLabel?.call();
+                              if (value == 'ai-album') onAiAlbum?.call();
                               if (value == 'detailed-scan') {
                                 onDetailedScan?.call();
                               }
@@ -223,7 +231,8 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
                                     text: 'Google Lens',
                                   ),
                                 ),
-                              if (media.kind == 'photo')
+                              if (media.kind == 'photo' &&
+                                  media.aiOrigin == null)
                                 PopupMenuItem(
                                   value: 'redetect',
                                   child: _MenuRow(
@@ -231,13 +240,34 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
                                     text: l10n.redetectTitle,
                                   ),
                                 ),
-                              PopupMenuItem(
-                                value: 'kind',
-                                child: _MenuRow(
-                                  icon: Icons.category_outlined,
-                                  text: l10n.mediaKindTitle,
+                              if (media.aiOrigin == null)
+                                PopupMenuItem(
+                                  value: 'kind',
+                                  child: _MenuRow(
+                                    icon: Icons.category_outlined,
+                                    text: l10n.mediaKindTitle,
+                                  ),
                                 ),
-                              ),
+                              if (onAiLabel != null)
+                                PopupMenuItem(
+                                  key: const Key('media-ai-label'),
+                                  value: 'ai-label',
+                                  child: _MenuRow(
+                                    icon: Icons.auto_awesome_outlined,
+                                    text: media.aiOrigin == null
+                                        ? l10n.aiGeneratedMark
+                                        : l10n.aiGeneratedUnmark,
+                                  ),
+                                ),
+                              if (onAiAlbum != null)
+                                PopupMenuItem(
+                                  key: const Key('media-ai-album'),
+                                  value: 'ai-album',
+                                  child: _MenuRow(
+                                    icon: Icons.person_add_alt,
+                                    text: l10n.aiGeneratedAlbums,
+                                  ),
+                                ),
                             ],
                           ),
                         ),

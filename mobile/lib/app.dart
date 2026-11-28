@@ -15,6 +15,8 @@ import 'features/privacy/app_lock.dart';
 import 'ui/activity/activity_pill_host.dart';
 import 'data/api/mobile_api.dart';
 import 'data/platform/background_execution.dart';
+import 'data/repositories/people_repository.dart';
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
 
 /// Where the app opens (null = Gallery, including before pairing). Tests can open a link.
 final initialLocationProvider = Provider<String?>((ref) => null);
@@ -54,6 +56,56 @@ class App extends ConsumerStatefulWidget {
 }
 
 class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
+  Timer? _feedbackTimer;
+  bool _sortingFeedback = false;
+  DateTime? _retryAfter;
+
+  void _scheduleFeedback() {
+    _feedbackTimer?.cancel();
+    if (_sortingFeedback ||
+        ref.read(groupingFeedbackProvider).value == null ||
+        ref.read(serverStatusProvider).value is! ServerReady) {
+      return;
+    }
+    final retry = _retryAfter?.difference(DateTime.now()) ?? Duration.zero;
+    _feedbackTimer = Timer(
+      retry > const Duration(seconds: 3) ? retry : const Duration(seconds: 3),
+      _sortFeedback,
+    );
+  }
+
+  Future<void> _sortFeedback() async {
+    final revision = ref.read(groupingFeedbackProvider).value;
+    if (revision == null ||
+        _sortingFeedback ||
+        ref.read(serverStatusProvider).value is! ServerReady) {
+      return;
+    }
+    _sortingFeedback = true;
+    try {
+      final db = ref.read(databaseProvider);
+      final grouping = ref.read(groupingRunnerProvider);
+      final result = await ref
+          .read(scanEngineProvider)
+          .runLibraryAction(() => grouping.run());
+      if (!result.skipped) {
+        await (db.delete(db.settings)..where(
+              (s) =>
+                  s.key.equals(PeopleRepository.feedbackRevisionKey) &
+                  s.value.equals(revision),
+            ))
+            .go();
+      }
+      _retryAfter = null;
+    } catch (error) {
+      debugPrint('Grouping after confirmation failed (${error.runtimeType}).');
+      _retryAfter = DateTime.now().add(const Duration(minutes: 2));
+    } finally {
+      _sortingFeedback = false;
+      if (mounted) _scheduleFeedback();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -78,6 +130,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _feedbackTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -100,6 +153,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (ref.watch(autoResumeScanProvider)) {
+      ref.listen(groupingFeedbackProvider, (_, _) => _scheduleFeedback());
       ref.listen(lanSignatureProvider, (previous, next) {
         if (previous?.hasValue == true &&
             next.hasValue &&
@@ -108,6 +162,9 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         }
       });
       ref.listen(serverStatusProvider, (previous, next) {
+        if ((previous?.value is ServerReady) != (next.value is ServerReady)) {
+          _scheduleFeedback();
+        }
         if (next.value is ServerReady || next.value is ServerBusy) {
           ref.read(scanEngineProvider).resumeAfterConnectionRestored();
         }

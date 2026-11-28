@@ -175,6 +175,8 @@ void main() {
       final face = await seedFace(db, personId: human, mediaId: shared);
       await seedFace(db, personId: character, mediaId: shared, seed: 2);
       await seedBody(db, faceId: face, mediaId: video);
+      final unnamed = await seedMedia(db, asset: 'no-identity-yet');
+      await seedBody(db, mediaId: unnamed);
       await db
           .into(db.mediaDetections)
           .insert(
@@ -198,7 +200,8 @@ void main() {
       await rescan.activateNext();
       final repo = LibraryRepository(db);
       expect(await rescan.libraryActive(), isTrue);
-      expect((await repo.scanCounts(identityRescanOnly: true)).pending, 3);
+      expect((await repo.scanCounts(identityRescanOnly: true)).pending, 4);
+      expect(await rescan.pending(unnamed), isTrue);
       expect(await rescan.pending(alias), isTrue);
       expect(await rescan.pending(unrelated), isFalse);
       expect((await repo.mediaById(video))!.lastScannedFrame, 0);
@@ -224,6 +227,27 @@ void main() {
       expect(await db.setting('video.job.$video'), 'repair checkpoint');
     },
   );
+
+  test('repair skips queued media marked as AI-generated', () async {
+    final person = await seedPerson(db);
+    final media = await seedMedia(db);
+    await seedFace(db, mediaId: media, personId: person);
+    await rescan.queueLibrary();
+    await rescan.activateNext();
+    expect(await rescan.hasPending(), isTrue);
+
+    await (db.update(db.media)..where((m) => m.id.equals(media))).write(
+      const MediaCompanion(
+        aiOrigin: Value('manual'),
+        scanStatus: Value('skipped'),
+      ),
+    );
+    await rescan.retryIncomplete();
+
+    expect(await rescan.hasPending(), isFalse);
+    final row = await LibraryRepository(db).mediaById(media);
+    expect(row!.scanStatus, 'skipped');
+  });
 
   test(
     'waiting identities survive restart, keep FIFO snapshots and leave the active video alone',

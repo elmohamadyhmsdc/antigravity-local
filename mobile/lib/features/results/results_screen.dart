@@ -19,7 +19,7 @@ import '../../ui/selection/collection_actions.dart';
 import '../jobs/jobs_screen.dart';
 import '../shared/empty_state.dart';
 import '../shared/screen_layout.dart';
-import '../privacy/app_lock.dart';
+import 'result_export.dart';
 
 class ResultsScreen extends StatelessWidget {
   const ResultsScreen({super.key});
@@ -201,9 +201,7 @@ class _ResultDetailScreenState extends ConsumerState<ResultDetailScreen> {
           OutlinedButton.icon(
             onPressed: () async {
               try {
-                final saved = await ref
-                    .read(privacyServiceProvider)
-                    .exportMedia(files.resolve(result.path), result.mime);
+                final saved = await saveResultToGallery(ref, result);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -285,6 +283,7 @@ class _ResultDetailScreenState extends ConsumerState<ResultDetailScreen> {
                 jobTypeLabel(l10n, result.type),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
+              if (isGeneratedResult(result)) Text(l10n.aiGeneratedLabel),
               const SizedBox(height: 12),
               if (result.mime == 'video/mp4') ...[
                 FutureBuilder<bool>(

@@ -789,6 +789,17 @@ def face_body_score(face_box, body_box, face_kps=None, body_kpts=None, body_kpt_
     bw, bh = max(bx2 - bx1, 1.0), max(by2 - by1, 1.0)
     containment = _inter((fx1, fy1, fx2, fy2), (bx1, by1, bx2, by2)) / (fw * fh)
     if containment < 0.5:
+        # A detector can start the body box at the shoulders. Recover a clipped
+        # head only when two detectors locate the same nose and the head pose agrees.
+        if containment >= .20 and face_kps is not None and body_kpts is not None and body_kpt_scores is not None:
+            points = np.asarray(body_kpts)
+            scores = np.asarray(body_kpt_scores)
+            reliable = [i for i in HEAD_KPTS if scores[i] >= .65]
+            if 0 in reliable and len(reliable) >= 3:
+                inside = sum(fx1 <= points[i, 0] <= fx2 and fy1 <= points[i, 1] <= fy2 for i in reliable)
+                nose_gap = np.linalg.norm(np.asarray(face_kps)[2] - points[0]) / fw
+                if inside >= 3 and nose_gap <= .15:
+                    return float(.65 + .20 * inside / len(reliable) - nose_gap)
         return 0.0
     rel_y = ((fy1 + fy2) / 2 - by1) / bh
     v = 1.0 if rel_y <= 0.35 else max(0.0, 1.0 - (rel_y - 0.35) / 0.25)
@@ -1081,6 +1092,35 @@ class _EventTimeline:
         return None
 
 
+def _body_reid_matches(loose, anchors_by_media, people_by_frame):
+    """Rank other-file body exemplars. A repeated video frame is not another source."""
+    anchors = [(pid, media, a["osnet_v1"]) for media, rows in anchors_by_media.items()
+               for a, pid in rows if media is not None and a.get("osnet_v1") is not None]
+    queries = [i for i, b in enumerate(loose) if b.get("osnet_v1") is not None and b.get("media_id") is not None]
+    if not anchors or not queries:
+        return {}
+    matrix = normalize_rows([a[2] for a in anchors])
+    owners = np.array([a[0] for a in anchors])
+    files = np.array([a[1] for a in anchors])
+    matches = {}
+    for start in range(0, len(queries), 32):
+        batch = queries[start:start + 32]
+        scores = normalize_rows([loose[i]["osnet_v1"] for i in batch]) @ matrix.T
+        for i, row in zip(batch, scores):
+            b = loose[i]
+            row[files == b["media_id"]] = -1
+            j = int(np.argmax(row))
+            score, pid = float(row[j]), int(owners[j])
+            if (score < .80 or pid in (b.get("rejected_person_ids") or ())
+                    or pid in people_by_frame.get((b["media_id"], b.get("frame_number")), ())):
+                continue
+            if score - row[owners != pid].max(initial=0.) < .06:
+                continue
+            corroborated = bool(np.any((owners == pid) & (files != files[j]) & (row >= .80)))
+            matches[i] = (pid, min(score, 1.), corroborated)
+    return matches
+
+
 def link_faceless_bodies(bodies: Sequence[Dict], anchor_person: Callable[[Dict], Optional[int]],
                          models: Dict[int, PersonModel], params: GroupingParams, *,
                          adaptive: bool = False) -> List[BodyLink]:
@@ -1117,8 +1157,9 @@ def link_faceless_bodies(bodies: Sequence[Dict], anchor_person: Callable[[Dict],
         weak_indices = [i for i, b in enumerate(loose) if b.get("weak_face_embedding") is not None]
         for offset in range(0, len(weak_indices), 256):
             indices = weak_indices[offset:offset + 256]
-            qualities = [0.50 if loose[i].get("detection_score") is None else 0.65 * loose[i]["detection_score"]
-                         for i in indices] if adaptive else None
+            qualities = [loose[i]["weak_face_quality"] if loose[i].get("weak_face_quality") is not None
+                         else 0.65 * loose[i]["detection_score"] if loose[i].get("detection_score") is not None
+                         else 0.50 for i in indices] if adaptive else None
             keys = [(loose[i]["media_id"], loose[i].get("frame_number")) if loose[i].get("media_id") is not None
                     else None for i in indices] if adaptive else None
             matches = match_faces(np.asarray([loose[i]["weak_face_embedding"] for i in indices], dtype=np.float32),
@@ -1127,6 +1168,7 @@ def link_faceless_bodies(bodies: Sequence[Dict], anchor_person: Callable[[Dict],
             weak_matches.update(zip(indices, matches))
 
     outfit_by_media = {}
+    body_matches = _body_reid_matches(loose, anchors_by_media, people_by_frame)
     proposals: List[BodyLink] = []
     for i, b in enumerate(loose):
         rejected = set(b.get("rejected_person_ids") or ())
@@ -1143,7 +1185,18 @@ def link_faceless_bodies(bodies: Sequence[Dict], anchor_person: Callable[[Dict],
             elif m.decision == "suggest":
                 best = BodyLink(b["id"], m.person_id, "weak_face", round(m.score, 4), "suggest")
         app = b.get("appearance")
-        if app is not None and (best is None or best.decision != "auto"):
+        body_match = body_matches.get(i)
+        if body_match is not None:
+            pid, similarity, corroborated = body_match
+            if best is None and (m is None or m.person_id is None):
+                best = BodyLink(b["id"], pid, "body_reid", round(similarity, 4), "suggest")
+            elif best is not None and pid != best.person_id:
+                # Independent measurements disagree. A colour match cannot resolve it.
+                best.decision = "suggest"
+            elif (best is not None and best.decision == "suggest" and corroborated
+                  and m.margin >= params.match_margin and m.score >= params.match_auto):
+                best = BodyLink(b["id"], pid, "face_body", round(m.score, 4), "auto")
+        if app is not None and (best is None or best.decision != "auto") and body_match is None:
             per_person: Dict[int, float] = {}
             if media_id not in outfit_by_media:
                 anchors = [(pid, a["appearance"]) for a, pid in anchors_by_media.get(media_id, [])

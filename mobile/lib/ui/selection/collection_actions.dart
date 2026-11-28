@@ -11,7 +11,7 @@ import '../../data/repositories/media_queries.dart';
 import '../../library_providers.dart';
 import '../../studio_providers.dart';
 import '../../providers.dart';
-import '../../features/privacy/app_lock.dart';
+import '../../features/results/result_export.dart';
 import '../../features/shared/person_picker.dart';
 import 'selection_collection.dart';
 
@@ -198,7 +198,8 @@ List<CollectionAction<int>> bodyCollectionActions(
         db.bodies,
       )..where((b) => b.id.isIn(ids))).get();
       final files = ref.read(fileStoreProvider);
-      if (rows.length != ids.length || rows.any((row) => row.cropPath == null)) {
+      if (rows.length != ids.length ||
+          rows.any((row) => row.cropPath == null)) {
         throw StateError('Some body crops are unavailable');
       }
       await ref.read(collectionShareProvider)([
@@ -273,11 +274,8 @@ List<CollectionAction<ResultRow>> resultCollectionActions(
       label: 'Save to gallery',
       icon: Icons.save_alt,
       run: (context, rows) async {
-        final files = ref.read(fileStoreProvider);
         await performBatch(rows, (r) => r.id, (r) async {
-          final saved = await ref
-              .read(privacyServiceProvider)
-              .exportMedia(files.resolve(r.path), r.mime);
+          final saved = await saveResultToGallery(ref, r);
           if (!saved) throw StateError('Could not save a selected result');
         });
         return true;

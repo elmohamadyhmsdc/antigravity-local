@@ -89,6 +89,8 @@ class GroupingBody {
     this.anchorPersonId,
     this.appearance,
     this.weakFaceEmbedding,
+    this.osnetV1,
+    this.weakFaceQuality,
     this.detectionScore,
     this.rejectedPersonIds = const [],
     this.takenAt,
@@ -104,6 +106,8 @@ class GroupingBody {
   anchorPersonId; // person it already belongs to (face or manual link)
   final List<double>? appearance; // 80-float outfit descriptor
   final Float32List? weakFaceEmbedding;
+  final Uint8List? osnetV1;
+  final double? weakFaceQuality;
   final double? detectionScore;
   final List<int> rejectedPersonIds;
 
@@ -113,6 +117,8 @@ class GroupingBody {
     'frame_number': frameNumber,
     'anchor_person_id': anchorPersonId,
     'appearance': appearance,
+    if (osnetV1 != null) 'osnet_v1': base64Encode(osnetV1!),
+    if (weakFaceQuality != null) 'weak_face_quality': weakFaceQuality,
     if (weakFaceEmbedding != null)
       'weak_face_embedding': encodeVector(weakFaceEmbedding!),
     if (detectionScore != null) 'detection_score': detectionScore,
@@ -132,6 +138,8 @@ class GroupingBody {
           ? null
           : numbers(appearance, 'bodies[].appearance'),
       weakFaceEmbedding: weak is String ? decodeVectorAuto(weak) : null,
+      osnetV1: decodeOsnetV1(json['osnet_v1']),
+      weakFaceQuality: (json['weak_face_quality'] as num?)?.toDouble(),
       detectionScore: (json['detection_score'] as num?)?.toDouble(),
       takenAt: json['taken_at'] as int?,
       rejectedPersonIds: [

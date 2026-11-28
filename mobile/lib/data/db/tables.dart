@@ -135,6 +135,19 @@ class Media extends Table {
 
   // v16 (roadmap Phase 7): the PC garment-tag version whose tags this photo's bodies have (0 = never asked).
   IntColumn get garmentVersion => integer().withDefault(const Constant(0))();
+  TextColumn get aiOrigin => text().nullable()(); // manual | studio
+}
+
+/// Display-only membership. It contains no detected landmarks or embeddings.
+@TableIndex(name: 'media_album_links_person', columns: {#personId})
+class MediaAlbumLinks extends Table {
+  IntColumn get mediaId =>
+      integer().references(Media, #id, onDelete: KeyAction.cascade)();
+  IntColumn get personId =>
+      integer().references(Persons, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {mediaId, personId};
 }
 
 @TableIndex(name: 'faces_person_id', columns: {#personId})
@@ -276,6 +289,8 @@ class Bodies extends Table {
   TextColumn get extent => text().nullable()(); // full | knee | upper | head
   BlobColumn get appearance =>
       blob().nullable()(); // 80 x float32 outfit descriptor
+  // Quantized whole-person OSNet x1.0 MSMT17 descriptor, 512 signed bytes.
+  BlobColumn get osnetV1 => blob().nullable()();
   TextColumn get linkMethod =>
       text().nullable()(); // manual | appearance | weak_face | event_outfit
   RealColumn get linkConfidence => real().nullable()();

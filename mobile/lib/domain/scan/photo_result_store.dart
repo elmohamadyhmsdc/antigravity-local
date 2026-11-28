@@ -126,6 +126,7 @@ class PhotoResultStore {
     int? timestampMs,
     bool complete = true,
   }) async {
+    if (media.aiOrigin != null) return const StoreOutcome();
     final w = analysis.imageW, h = analysis.imageH;
     final now = _clock().millisecondsSinceEpoch;
     // Drawn (anime/cartoon) faces score like good faces but are never people; older PC
@@ -155,6 +156,10 @@ class PhotoResultStore {
     var linked = 0, newBodies = 0, newCharacters = 0;
 
     await _db.transaction(() async {
+      final current = await (_db.select(
+        _db.media,
+      )..where((m) => m.id.equals(media.id))).getSingleOrNull();
+      if (current == null || current.aiOrigin != null) return;
       final inFile = await _facesOfMedia(media.id, frameNumber);
       final faceDbId = <int, int>{}; // analysis face index -> faces.id
       final suppressed = await FaceSuppressionStore(
@@ -534,6 +539,7 @@ class PhotoResultStore {
           await _db.customUpdate(
             '''
             UPDATE bodies SET score = ?, extent = ?, kpts = ?, appearance = ?,
+              osnet_v1 = COALESCE(?, osnet_v1),
               chest_embedding = COALESCE(?, chest_embedding),
               buttocks_embedding = COALESCE(?, buttocks_embedding),
               morphology = COALESCE(?, morphology) WHERE id = ?
@@ -547,6 +553,7 @@ class PhotoResultStore {
                     ? null
                     : appearanceToBlob(body.appearance!),
               ),
+              Variable<Uint8List>(body.osnetV1),
               Variable<Uint8List>(_blobOf(body.chestEmbedding)),
               Variable<Uint8List>(_blobOf(body.buttocksEmbedding)),
               Variable<String>(_morphologyJson(body.morphology)),
@@ -645,6 +652,7 @@ class PhotoResultStore {
                   weak == null ? null : embeddingToBlob(weak),
                 ),
                 weakFaceQuality: Value(weakQuality),
+                osnetV1: Value(body.osnetV1),
                 chestEmbedding: Value(_blobOf(body.chestEmbedding)),
                 buttocksEmbedding: Value(_blobOf(body.buttocksEmbedding)),
                 morphology: Value(_morphologyJson(body.morphology)),

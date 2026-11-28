@@ -1,6 +1,5 @@
 import '../shared/image_preview.dart';
 import 'dart:io';
-import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -11,7 +10,6 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/router.dart';
 import '../../data/api/dtos/analyze.dart';
-import '../../data/api/dtos/embedding.dart';
 import '../../data/api/dtos/system.dart';
 import '../../data/db/app_database.dart';
 import '../../data/repositories/studio_repository.dart';
@@ -33,8 +31,6 @@ import 'reface_faces.dart';
 import 'reface_face_choices.dart';
 import 'reface_options.dart';
 import 'reface_preflight_card.dart';
-import '../../domain/reface/pose_review.dart';
-import 'reface_pose_review_screen.dart';
 import '../../domain/reface/reface_preflight.dart';
 import '../../domain/reface/reface_time.dart';
 import '../../domain/geometry/outline.dart';
@@ -78,7 +74,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   var _restorer = 'auto';
   var _preset = 'natural';
   bool _parser = true, _occluder = true, _busy = false;
-  String? _referenceModelId;
   bool _useIdentityBundle = true;
   bool _use3dGeometry = false;
   double _identityBoost = .5;
@@ -99,45 +94,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   int? _importedSource;
   String? _importedModelId;
   int _importedMediaCount = 0;
-
-  String? _poseAuditJob;
-  String? _preparationServer;
-  final _portraitJobs = <int, String>{};
-  PreparedRefaceReferences? _prepared;
-  PreparedRefaceReferences? _retryBase;
-
-  void _resetReferencePreparation() {
-    _poseAuditJob = null;
-    _preparationServer = null;
-    _portraitJobs.clear();
-    _prepared = null;
-    _retryBase = null;
-  }
-
-  StreamIterator<JobRow?>? _referenceWait;
-  String? _referenceStatus;
-  double? _referenceProgress;
-
-  List<LoraRow> _personModels(List<LoraRow> models) {
-    if (_person == null ||
-        _directSource ||
-        _useImportedSource ||
-        _identityMode == 'dfm') {
-      return const [];
-    }
-    return models.where((model) => model.personId == _person).toList();
-  }
-
-  LoraRow? _selectedReferenceModel(List<LoraRow> models) => _personModels(
-    models,
-  ).where((model) => model.id == _referenceModelId).firstOrNull;
-
-  String _referenceModelName(BuildContext context, LoraRow model) {
-    final created = DateTime.fromMillisecondsSinceEpoch(model.createdAt);
-    final locale = MaterialLocalizations.of(context);
-    return '${model.triggerWord} · ${locale.formatCompactDate(created)} '
-        '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(created))}';
-  }
 
   /// "Before we start": the target's face sizes and poses against the source's, from what the phone already
   /// measured (no PC). Null when there is nothing to compare (a trained identity, or sources read from media).
@@ -200,199 +156,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
     },
   };
 
-  Future<JobRow?> _waitForPreparation(String id, VoidCallback forget) async {
-    final l = AppLocalizations.of(context);
-    final jobs = StreamIterator(
-      ref.read(studioRepositoryProvider).watchJob(id),
-    );
-    _referenceWait = jobs;
-    try {
-      while (await jobs.moveNext() && mounted) {
-        final job = jobs.current;
-        switch (job?.status) {
-          case 'completed':
-            return job;
-          case 'paused':
-            throw FormatException(l.refaceModelPaused);
-          case null || 'failed' || 'lost' || 'cancelled':
-            forget();
-            throw FormatException(job?.error ?? l.refaceModelFailed);
-          default:
-            setState(() => _referenceProgress = job!.progress.clamp(0.0, 1.0));
-        }
-      }
-      return null;
-    } finally {
-      await jobs.cancel();
-      _referenceWait = null;
-    }
-  }
-
-  Future<PreparedRefaceReferences?> _prepareModelReferences(
-    Capabilities caps,
-    LoraRow model,
-    File file, {
-    PreparedRefaceReferences? previous,
-  }) async {
-    final l = AppLocalizations.of(context);
-    final api = ref.read(mobileApiProvider);
-    if (api == null) throw FormatException(l.studioNeedsPc);
-    if (!caps.engines.refacePoseReview)
-      throw FormatException(l.refacePoseUpdatePc);
-    final studio = ref.read(studioRepositoryProvider);
-    final loras = ref.read(loraRepositoryProvider);
-    final files = ref.read(fileStoreProvider);
-    final tracker = ref.read(jobTrackerProvider);
-    if (_preparationServer != caps.serverId) {
-      _resetReferencePreparation();
-      _preparationServer = caps.serverId;
-    }
-    setState(() => _referenceStatus = l.refaceModelCheckingTarget);
-    final auditId = _poseAuditJob ??= await studio.enqueueInputs(
-      serverId: caps.serverId,
-      type: 'measure_reface_poses',
-      params: {
-        'media_kind': _video == null ? 'image' : 'video',
-        ..._targetSelection(),
-      },
-      inputs: {
-        'target': [file],
-      },
-    );
-    tracker.start();
-    if (!mounted) return null;
-    final audit = await _waitForPreparation(
-      auditId,
-      () => _poseAuditJob = null,
-    );
-    if (audit == null || !mounted) return null;
-    final auditRequest = jsonDecode(audit.requestJson) as Map<String, dynamic>;
-    final targetSha = (auditRequest['inputs'] as Map)['target'] as String;
-    final report = RefacePoseReport.fromJson(
-      jsonDecode(await files.resolve(audit.targetPath).readAsString())
-          as Map<String, dynamic>,
-    );
-    if (!mounted) return null;
-    if (report.poses.isEmpty) {
-      return PreparedRefaceReferences(
-        report: report,
-        targetSha: targetSha,
-        portraits: const [],
-        anchors: const [],
-        prior: const [],
-      );
-    }
-    final trainingFaces = _sources.isEmpty
-        ? await loras.trainingReferenceFaces(model, api, caps.embeddingModelId)
-        : const <DetectedFace>[];
-    if (!mounted) return null;
-    if (_sources.isEmpty && trainingFaces.isEmpty) {
-      throw FormatException(l.refaceModelNeedsReference);
-    }
-    final trainingReferences = [
-      for (final face in trainingFaces)
-        {
-          'embedding': encodeEmbedding(face.embedding),
-          'quality': face.quality.score,
-          if (face.quality.pose case final pose?)
-            'pose': {'yaw': pose.yaw, 'pitch': pose.pitch, 'roll': pose.roll},
-        },
-    ];
-    if (!caps.engines.loraGenerate || caps.loraBaseCheckpoints.isEmpty) {
-      throw FormatException(l.refaceModelUnavailable);
-    }
-    final modelContext = await studio.contextFor(model.id);
-    final identityModel = modelContext?.identityModelId;
-    final trainedBase = modelContext?.loraBaseCheckpoint;
-    if (trainedBase != null &&
-        !caps.loraBaseCheckpoints.contains(trainedBase)) {
-      throw FormatException(l.refaceModelBaseUnavailable);
-    }
-    if ((identityModel != null && identityModel != caps.embeddingModelId) ||
-        (caps.hasOperationSupport &&
-            !caps.supportsOperation(
-              'lora_generate',
-              'person',
-              identityModelId: caps.embeddingModelId,
-            ))) {
-      throw FormatException(l.refaceModelUnavailable);
-    }
-    final modelFile = files.resolve(model.path);
-    if (!await modelFile.exists())
-      throw FormatException(l.refaceModelFileUnavailable);
-    if (!mounted) return null;
-    final needed = report.poses
-        .where((row) => !(previous?.covers(row) ?? false))
-        .toList();
-    for (var offset = 0; offset < needed.length; offset += 16) {
-      final index = offset ~/ 16;
-      final batch = needed.skip(offset).take(16);
-      setState(() {
-        _referenceStatus = l.refacePoseGeneratingBatch(
-          index + 1,
-          (needed.length + 15) ~/ 16,
-        );
-        _referenceProgress = null;
-      });
-      final id = _portraitJobs[index] ??= await studio.enqueueInputs(
-        serverId: caps.serverId,
-        type: 'generate_lora_images',
-        context: ArtifactContext(
-          personId: model.personId,
-          modelId: model.id,
-          identityModelId: identityModel,
-        ),
-        params: {
-          'trigger_word': model.triggerWord,
-          'base_checkpoint': trainedBase ?? caps.loraBaseCheckpoints.first,
-          'prompt': l.loraDefaultPrompt(model.triggerWord),
-          'num_images': batch.length,
-          'head_poses': [
-            for (final row in batch)
-              {
-                'yaw': row.pose.yaw,
-                'pitch': row.pose.pitch,
-                'roll': row.pose.roll,
-              },
-          ],
-          'seed': -1,
-          'steps': 30,
-          if (identityModel != null && caps.hasOperationSupport)
-            'identity_model_id': identityModel,
-        },
-        inputs: {
-          'lora': [modelFile],
-        },
-        personId: model.personId,
-      );
-      tracker.start();
-      if (!mounted) return null;
-      final completed = await _waitForPreparation(
-        id,
-        () => _portraitJobs.remove(index),
-      );
-      if (completed == null || !mounted) return null;
-    }
-    setState(() {
-      _referenceStatus = l.refaceModelVerifying;
-      _referenceProgress = null;
-    });
-    final current = await loras.verifyRefacePortraits(
-      model,
-      api,
-      trainingFaces: trainingFaces,
-      generationJobs: _portraitJobs.values.toList(),
-    );
-    final verified = [...?previous?.prior, ...current];
-    return PreparedRefaceReferences(
-      report: report,
-      targetSha: targetSha,
-      portraits: selectPoseReferences(report, verified),
-      anchors: trainingReferences,
-      prior: verified,
-    );
-  }
-
   /// How long each quality choice would take for this photo or clip ("about 40 s"), from what the PC reports
   /// it typically needs per face. Empty when the PC does not say or the request is not sized yet.
   Map<String, String> _takes(Capabilities? caps) {
@@ -420,7 +183,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
 
   @override
   void dispose() {
-    unawaited(_referenceWait?.cancel());
     _targetScanGeneration++;
     _targetScanTimer?.cancel();
     super.dispose();
@@ -590,6 +352,9 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
       ];
       var model = _importedModelId;
       for (final file in media) {
+        await ref
+            .read(aiMediaRepositoryProvider)
+            .requireOriginal(File(file.path));
         final frames = await isVideoTarget(file)
             ? await ref.read(refaceVideoFramesProvider)(
                 File(file.path),
@@ -632,8 +397,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
         _identitySet = null;
         _sources.clear();
         _faces = [];
-        _referenceModelId = null;
-        _resetReferencePreparation();
       });
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
@@ -708,8 +471,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
       _identityMode = value;
       if (value == 'dfm') {
         _qualityProfile = 'balanced';
-        _referenceModelId = null;
-        _resetReferencePreparation();
       }
       _restorer = 'auto';
       _preset = 'natural';
@@ -747,8 +508,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
 
         _directSource = false;
         _useImportedSource = false;
-        _referenceModelId = null;
-        _resetReferencePreparation();
         _useIdentityBundle = true;
         _identitySet = null;
         _personName = name;
@@ -888,6 +647,8 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
       _error = null;
     });
     try {
+      await ref.read(aiMediaRepositoryProvider).requireOriginalBytes(bytes);
+      if (!mounted) return;
       final api = ref.read(mobileApiProvider);
       if (mounted) {
         setState(() {
@@ -946,6 +707,10 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
       if (target.photo != null) {
         await _pickPhoto(target.photo!);
       } else if (target.video != null) {
+        await ref
+            .read(aiMediaRepositoryProvider)
+            .requireOriginal(target.video!);
+        if (!mounted) return;
         setState(() {
           _video = target.video;
           _videoTrim = null;
@@ -975,7 +740,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
         _identityMode == 'dfm' ||
         _directSource ||
         _useImportedSource ||
-        _referenceModelId != null ||
         !caps.engines.identityBundle) {
       return null;
     }
@@ -991,7 +755,9 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
     final personId = _person;
     if (personId == null || _busy || !caps.engines.identityBundle) return;
     final l = AppLocalizations.of(context);
-    final location = fromGallery ? null : await chooseRefaceMediaSource(context);
+    final location = fromGallery
+        ? null
+        : await chooseRefaceMediaSource(context);
     if ((!fromGallery && location == null) || !mounted || _person != personId) {
       return;
     }
@@ -1123,9 +889,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
         (_useImportedSource
             ? _importedSource == null
             : ((!_directSource && _person == null) ||
-                  (_sources.isEmpty &&
-                      !hasBundle &&
-                      _referenceModelId == null)))) {
+                  (_sources.isEmpty && !hasBundle)))) {
       error = l10n.selectIdentityRequired;
     }
     setState(() => _error = error);
@@ -1173,62 +937,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
         throw FormatException(l10n.fileTooLarge);
       }
       if (!mounted) return;
-      final modelId = _referenceModelId;
-      final model = modelId == null
-          ? null
-          : await ref.read(loraRepositoryProvider).model(modelId);
-      if (!mounted) return;
-      if (modelId != null && (model == null || model.personId != _person)) {
-        throw FormatException(l10n.refaceModelFileUnavailable);
-      }
-      var modelSources = const <Map<String, dynamic>>[];
-      String? approvedTargetSha;
-      if (model != null) {
-        if (_preparationServer != caps.serverId) _resetReferencePreparation();
-        var prepared = _prepared;
-        if (prepared == null || _retryBase != null) {
-          prepared = await _prepareModelReferences(
-            caps,
-            model,
-            file,
-            previous: _retryBase,
-          );
-          _prepared = prepared;
-          _retryBase = null;
-        }
-        while (mounted && prepared != null) {
-          final review = prepared;
-          final decision = await Navigator.of(context)
-              .push<RefacePoseReviewAction>(
-                MaterialPageRoute(
-                  builder: (_) => RefacePoseReviewScreen(
-                    prepared: review,
-                    files: ref.read(fileStoreProvider),
-                    preview: preview,
-                  ),
-                ),
-              );
-          if (!mounted || decision == null) return;
-          if (decision == RefacePoseReviewAction.start) {
-            modelSources = review.sources;
-            approvedTargetSha = review.targetSha;
-            break;
-          }
-          _portraitJobs.clear();
-          _retryBase = review;
-          prepared = await _prepareModelReferences(
-            caps,
-            model,
-            file,
-            previous: review,
-          );
-          if (prepared != null) {
-            _prepared = prepared;
-            _retryBase = null;
-          }
-        }
-        if (!mounted || modelSources.isEmpty) return;
-      }
       final identityBundle = await _savedIdentityBundle(caps);
       final source = <Map<String, dynamic>>[];
       if (_identityMode != 'dfm' && identityBundle == null) {
@@ -1250,17 +958,14 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
           if (faces.length != _sources.length) {
             throw FormatException(l10n.refaceProfileSourcesChanged);
           }
-          if (faces.isNotEmpty || model == null) {
-            source.addAll(
-              StudioRepository.encodeFaces(
-                faces.take(100 - modelSources.length),
-                caps.embeddingModelId,
-              ),
-            );
-          }
+          source.addAll(
+            StudioRepository.encodeFaces(
+              faces.take(100),
+              caps.embeddingModelId,
+            ),
+          );
         }
       }
-      source.addAll(modelSources);
       if (identityBundle != null) {
         final tmp = await getTemporaryDirectory();
         bundleFile = File(
@@ -1301,7 +1006,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
             params: params,
             target: file,
             video: _video != null,
-            expectedTargetSha: approvedTargetSha,
             identityBundle: bundleFile,
             personId: _person,
             context: ArtifactContext(
@@ -1312,7 +1016,9 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
               personId: _identityMode == 'dfm' || _useImportedSource
                   ? null
                   : _person,
-              modelId: model?.id,
+              sourceFaceIds: _identityMode == 'dfm' || _useImportedSource
+                  ? const []
+                  : _sources.toList(),
             ),
           );
       ref.read(jobTrackerProvider).start();
@@ -1335,8 +1041,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _referenceStatus = null;
-          _referenceProgress = null;
         });
       }
     }
@@ -1346,13 +1050,11 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final caps = _caps(ref.watch(serverStatusProvider).value);
-    final models = ref.watch(lorasProvider).value ?? const <LoraRow>[];
-    final personModels = _personModels(models);
-    final referenceModel = _selectedReferenceModel(models);
     final buildingProfile =
         _person != null &&
         (ref.watch(jobsProvider).value ?? const <JobRow>[]).any(
-          (job) => job.type == 'build_identity' &&
+          (job) =>
+              job.type == 'build_identity' &&
               job.personId == _person &&
               !const [
                 'completed',
@@ -1398,24 +1100,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          if (_referenceStatus case final status?)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(status, key: const Key('reface-model-status')),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    key: const Key('reface-angles-progress'),
-                    value: _referenceProgress,
-                    semanticsLabel: status,
-                  ),
-                ],
-              ),
-            )
-          else if (_busy)
-            const LinearProgressIndicator(),
+          if (_busy) const LinearProgressIndicator(),
           Expanded(
             child: GuidedWorkflow(
               progressLabel: l10n.workflowProgress(_step + 1, 3),
@@ -1423,15 +1108,18 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
               onStepCancel: _busy || _step == 0
                   ? null
                   : () => setState(() {
-                      if (_step == 2) _resetReferencePreparation();
                       _step--;
                       _error = null;
                     }),
               onStepContinue: _busy || caps == null || available.isEmpty
                   ? null
                   : () async {
-                      final bundle = _step == 1 ? await _savedIdentityBundle(caps) : null;
-                      if (!mounted || !_validate(l10n, hasBundle: bundle != null)) return;
+                      final bundle = _step == 1
+                          ? await _savedIdentityBundle(caps)
+                          : null;
+                      if (!mounted ||
+                          !_validate(l10n, hasBundle: bundle != null))
+                        return;
                       if (_step < 2) {
                         setState(() => _step++);
                       } else {
@@ -1451,13 +1139,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                     child: FilledButton(
                       key: const Key('reface-next'),
                       onPressed: details.onStepContinue,
-                      child: Text(
-                        _step != 2
-                            ? l10n.next
-                            : referenceModel == null
-                            ? l10n.submitReface
-                            : l10n.refaceModelStart,
-                      ),
+                      child: Text(_step != 2 ? l10n.next : l10n.submitReface),
                     ),
                   ),
                 ],
@@ -1759,45 +1441,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                                 },
                           child: Text(_personName ?? l10n.selectSourcePerson),
                         ),
-                      if (personModels.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-                          key: ValueKey('reface-reference-model-$_person'),
-                          initialValue: referenceModel?.id ?? '',
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: l10n.refaceModelSource,
-                          ),
-                          items: [
-                            DropdownMenuItem(
-                              value: '',
-                              child: Text(l10n.refacePhotosIdentity),
-                            ),
-                            for (final model in personModels)
-                              DropdownMenuItem(
-                                value: model.id,
-                                child: Text(
-                                  _referenceModelName(context, model),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: _busy
-                              ? null
-                              : (value) {
-                                  setState(() {
-                                    _referenceModelId = value == ''
-                                        ? null
-                                        : value;
-                                    _resetReferencePreparation();
-                                    _error = null;
-                                  });
-                                },
-                        ),
-                        Text(l10n.refaceModelSourceHint),
-                      ],
                       if (_identityMode != 'dfm' &&
-                          referenceModel == null &&
                           _person != null &&
                           !_directSource &&
                           !_useImportedSource &&
@@ -1805,7 +1449,8 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                           caps.engines.identityBundle) ...[
                         FilledButton.tonalIcon(
                           key: const Key('reface-build-gallery-profile'),
-                          onPressed: _busy || buildingProfile || _sources.isEmpty
+                          onPressed:
+                              _busy || buildingProfile || _sources.isEmpty
                               ? null
                               : () => _buildIdentity(caps, fromGallery: true),
                           icon: const Icon(Icons.collections_outlined),
@@ -1827,11 +1472,11 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                           value: _useIdentityBundle,
                           onChanged: _busy || buildingProfile
                               ? null
-                              : (value) => setState(() => _useIdentityBundle = value),
+                              : (value) =>
+                                    setState(() => _useIdentityBundle = value),
                         ),
                       ],
                       if (_identityMode != 'dfm' &&
-                          referenceModel == null &&
                           _faces.isNotEmpty &&
                           caps != null &&
                           _faces.any(
@@ -1840,7 +1485,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                         const Text(
                           'These source faces use a different embedding model from the connected PC. Select compatible source faces or a matching model.',
                         ),
-                      if (_identityMode != 'dfm' && referenceModel == null) ...[
+                      if (_identityMode != 'dfm') ...[
                         OutlinedButton.icon(
                           key: const Key('reface-source-media'),
                           onPressed: _busy || caps == null
@@ -1876,8 +1521,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                               _person = null;
                               _personName = null;
                               _identitySet = null;
-                              _referenceModelId = null;
-                              _resetReferencePreparation();
                               _sources.clear();
                               _faces = [];
                             }),
@@ -1897,11 +1540,8 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                           ),
                         ],
                       ],
-                      if (referenceModel == null && _identityMode != 'dfm')
-                        Text(l10n.sourceFacesHint),
-                      if (_person != null &&
-                          referenceModel == null &&
-                          _identityMode != 'dfm') ...[
+                      if (_identityMode != 'dfm') Text(l10n.sourceFacesHint),
+                      if (_person != null && _identityMode != 'dfm') ...[
                         if (identitySets.isNotEmpty)
                           DropdownButtonFormField<int>(
                             isExpanded: true,
@@ -1943,7 +1583,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                           ],
                         ),
                       ],
-                      if (referenceModel == null && _identityMode != 'dfm')
+                      if (_identityMode != 'dfm')
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
@@ -1989,10 +1629,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                     children: [
                       if (available.isEmpty)
                         Text(l10n.refaceUnifiedUnavailable),
-                      if (referenceModel != null)
-                        Text(
-                          '${l10n.refaceModelSource} · ${_referenceModelName(context, referenceModel)}',
-                        ),
                       if (_identityMode != 'dfm')
                         RefaceOptionPicker(
                           fieldKey: const Key('reface-quality-profile'),
@@ -2080,7 +1716,8 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                                   'Experimental 3D visibility mask',
                                 ),
                                 value: _use3dGeometry,
-                                onChanged: (value) => setState(() => _use3dGeometry = value),
+                                onChanged: (value) =>
+                                    setState(() => _use3dGeometry = value),
                               ),
                             Text(l10n.refaceIdentityBoost),
                             Slider(
@@ -2118,13 +1755,10 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                         ),
                       const SizedBox(height: 12),
                       Text(l10n.refaceReviewHint),
-                      if (referenceModel == null) ...[
-                        if (_preflight() case final preflight?) ...[
-                          const SizedBox(height: 12),
-                          RefacePreflightCard(preflight: preflight),
-                        ],
-                      ] else
-                        Text(l10n.refacePoseReviewHint),
+                      if (_preflight() case final preflight?) ...[
+                        const SizedBox(height: 12),
+                        RefacePreflightCard(preflight: preflight),
+                      ],
                       if (_videoTrim case final trim?)
                         Text(
                           '${l10n.refaceTrimStart}: ${trimTime(trim.start)} · ${l10n.refaceTrimEnd}: ${trimTime(trim.end)}',

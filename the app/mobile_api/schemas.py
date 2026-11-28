@@ -285,6 +285,9 @@ def analysis_to_response(result: FrameAnalysis, img: np.ndarray, options: Analyz
         )
         for i, (b, a) in enumerate(zip(result.bodies, result.appearances))
     ]
+    for body, descriptor in zip(bodies, getattr(result, "osnet_v1", None) or []):
+        if descriptor is not None:
+            body["osnet_v1"] = descriptor
     if getattr(options, "return_body_embeddings", False):
         extras = getattr(result, "body_embeddings", None) or []
         for i, body in enumerate(bodies):

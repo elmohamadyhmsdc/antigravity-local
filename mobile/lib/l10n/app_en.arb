@@ -1122,7 +1122,7 @@
     }
   },
   "sortBy": "Sort",
-  "sortDone": "Added {assigned} faces to people, created {created} people, corrected {repaired} face assignments, {review} to review",
+  "sortDone": "Assigned {assigned} faces, created {created} profiles, corrected {repaired} face assignments, {review} to review",
   "@sortDone": {
     "placeholders": {
       "assigned": {
@@ -1144,19 +1144,21 @@
   "sortNeedsPc": "Existing people were checked on this phone. Pair with your PC to apply corrections and sort new faces.",
   "sortNewest": "Newest",
   "sortNow": "Sort faces now",
-  "sortNowHint": "Ask the PC to sort new faces and correct clear mistakes in existing people, including named people",
+  "sortNowHint": "Sort unassigned faces and correct clear mistakes in People and Characters.",
   "sortFailed": "Could not sort the library. Try Sort now again.",
   "sorting": "Sorting faces…",
   "sourcesTitle": "Sources & scan",
   "groupingAutomaticHint": "Matching adapts to each detection, the identity’s saved examples and how closely other identities match.",
-  "regroupTitle": "Regroup faces and bodies from scratch",
-  "regroupHint": "Rebuild automatic groups and check saved People and Characters for mistakes.",
+  "groupingRepairTitle": "Repair grouping",
+  "groupingRepairHint": "Rebuild automatic groups or re-scan People and Characters.",
+  "regroupTitle": "Rebuild automatic groups",
+  "regroupHint": "Use saved detections to rebuild provisional groups and update body links.",
   "regroupConfirmation": "Rebuild grouping using the detections already saved. Named people, Characters, manual corrections and original files are kept. Clear mistakes are corrected automatically and uncertain matches go to Review. Keep the PC connected while grouping runs.",
   "regroupAction": "Regroup library",
   "regroupNeedsPc": "Connect to your PC to regroup the library.",
   "libraryIdentityRepairTitle": "Re-scan and repair People & Characters",
-  "libraryIdentityRepairHint": "Recheck the original photos and videos linked to your identities and fix clear grouping errors.",
-  "libraryIdentityRepairConfirmation": "The PC re-analyzes each linked photo and video once for the whole library. Confirmed faces and profile covers guide grouping. Manual corrections, locked groups and original files are kept, and uncertain matches go to Review. Detailed video analysis can take time. You can pause and resume without redoing completed files.",
+  "libraryIdentityRepairHint": "Recheck media linked to identities and scan saved bodies that still need appearance data for comparison.",
+  "libraryIdentityRepairConfirmation": "The PC re-analyzes photos and videos linked to identities or containing saved bodies that need comparison data. Detailed video analysis can take time. Confirmed faces and profile covers guide grouping. Manual corrections, locked groups and original files are kept, and uncertain matches go to Review. You can pause and resume without redoing completed files.",
   "libraryIdentityRepairStart": "Start library repair",
   "libraryIdentityRepairContinue": "Resume library repair",
   "libraryIdentityRepairQueued": "Library repair is queued or running.",
@@ -1220,6 +1222,45 @@
   "mediaCount": "{count, plural, =1{1 item} other{{count} items}}",
   "includeVideos": "Scan videos too",
   "includeVideosHint": "Videos upload to your paired PC. Progress resumes after interruptions.",
+  "scanMediaType": "Media to scan",
+  "scanMediaAll": "Photos and videos",
+  "scanMediaPhotos": "Photos only",
+  "scanMediaVideos": "Videos only",
+  "scanVideoLength": "Video duration",
+  "scanVideoDurationAny": "All videos",
+  "scanVideoDurationUnder": "Under {minutes} min",
+  "@scanVideoDurationUnder": {
+    "placeholders": {
+      "minutes": { "type": "int", "format": "decimalPattern" }
+    }
+  },
+  "scanVideoDurationCount": "{duration} · {count}",
+  "@scanVideoDurationCount": {
+    "placeholders": {
+      "duration": { "type": "String" },
+      "count": { "type": "int", "format": "decimalPattern" }
+    }
+  },
+  "scanVideoCountsScope": "Counts in selected albums",
+  "scanVideoCountsLoading": "Counting videos…",
+  "scanVideoCountsError": "Couldn’t count videos in the selected albums.",
+  "scanVideoCountsRefresh": "Refresh video counts",
+  "scanListingVideos": "Listing your videos…",
+  "scanVideosFound": "{count, plural, =1{1 video found} other{{count} videos found}}",
+  "@scanVideosFound": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "scanVideosOf": "{done} of {total} videos",
+  "@scanVideosOf": {
+    "placeholders": {
+      "done": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "scanVideosFailed": "{count, plural, =1{1 video could not be read} other{{count} videos could not be read}}",
+  "@scanVideosFailed": {
+    "placeholders": { "count": { "type": "int" } }
+  },
   "videoFrameInterval": "Sample video frames",
   "videoEverySeconds": "Every {seconds} s",
   "videoPreparing": "Preparing video · {percent}%",
@@ -1960,6 +2001,18 @@
   },
   "quickByClothes": "Recognised by clothes",
   "quickByWeakFace": "Recognised by a small or blurry face",
+  "quickByBodyReid": "Body resembles this person in another file",
+  "findSimilarBodies": "Find similar bodies",
+  "assignBothBodies": "Assign both to one person",
+  "bodyPairConflict": "These bodies have a conflicting identity or are no longer available. Check their assignments.",
+  "aiGeneratedLabel": "AI-generated",
+  "aiGeneratedMark": "Mark as AI-generated",
+  "aiGeneratedUnmark": "Remove AI-generated label",
+  "aiGeneratedMarkHelp": "This file stays in the gallery and its current People or Characters albums. Existing detections from it are cleared, and future scans skip it.",
+  "aiGeneratedExcluded": "Marked as AI-generated and excluded from analysis.",
+  "aiGeneratedQueued": "Label removed. The file is queued for the next scan.",
+  "aiGeneratedAlbums": "Add to a person or character album",
+  "bodyComparisonHint": "Compare whole-person appearance across files. Similar clothing can also produce a close match.",
   "quickByEventOutfit": "Same outfit, same day",
   "quickSnoozed": "Saved for later. It comes back when new photos give more evidence.",
   "quickAutoSort": "Auto-sort",

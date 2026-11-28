@@ -670,6 +670,61 @@ void main() {
       },
     );
     test(
+      'v20 upgrade keeps body rows and makes space for body descriptors',
+      () async {
+        final file = File(p.join(dir.path, 'v20.db'));
+        final before = AppDatabase(NativeDatabase(file));
+        final body = await before
+            .into(before.bodies)
+            .insert(
+              BodiesCompanion.insert(
+                bboxX: .1,
+                bboxY: .1,
+                bboxW: .2,
+                bboxH: .5,
+                score: .9,
+                createdAt: 7,
+              ),
+            );
+        await before.close();
+        final legacy = raw.sqlite3.open(file.path);
+        legacy.execute(
+          'ALTER TABLE bodies DROP COLUMN osnet_v1; PRAGMA user_version = 20;',
+        );
+        legacy.close();
+
+        final after = AppDatabase(NativeDatabase(file));
+        addTearDown(after.close);
+        final saved = await after.select(after.bodies).getSingle();
+        expect(saved.id, body);
+        expect(saved.createdAt, 7);
+        expect(saved.osnetV1, isNull);
+        final vector = Uint8List(512)..[0] = 127;
+        await after
+            .update(after.bodies)
+            .write(BodiesCompanion(osnetV1: Value(vector)));
+        expect((await after.select(after.bodies).getSingle()).osnetV1, vector);
+      },
+    );
+    test('v21 upgrade preserves originals and adds a display-only album link', () async {
+      final file = File(p.join(dir.path, 'v21.db'));
+      final before = AppDatabase(NativeDatabase(file));
+      final person = await before.into(before.persons).insert(PersonsCompanion.insert(createdAt: 1));
+      final photo = await before.into(before.media).insert(MediaCompanion.insert(assetId: 'original', kind: 'photo'));
+      await before.close();
+      final legacy = raw.sqlite3.open(file.path);
+      legacy.execute('DROP TABLE media_album_links; ALTER TABLE media DROP COLUMN ai_origin; PRAGMA user_version = 21;');
+      legacy.close();
+
+      final after = AppDatabase(NativeDatabase(file));
+      addTearDown(after.close);
+      final row = await after.select(after.media).getSingle();
+      expect(row.assetId, 'original');
+      expect(row.aiOrigin, isNull);
+      await after.into(after.mediaAlbumLinks).insert(MediaAlbumLinksCompanion.insert(mediaId: photo, personId: person));
+      expect((await after.select(after.mediaAlbumLinks).getSingle()).personId, person);
+    });
+    test(
       'v8 upgrade preserves people and faces with visible unlocked defaults',
       () async {
         final file = File(p.join(dir.path, 'v8.db'));

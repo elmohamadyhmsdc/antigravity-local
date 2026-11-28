@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:antigravity_mobile/data/db/app_database.dart';
 import 'package:antigravity_mobile/data/files/file_store.dart';
 import 'package:antigravity_mobile/data/repositories/app_settings.dart';
+import 'package:antigravity_mobile/data/repositories/ai_media_repository.dart';
 import 'package:antigravity_mobile/data/repositories/video_scan_coverage.dart';
 import 'package:antigravity_mobile/data/repositories/library_repository.dart';
 import 'package:antigravity_mobile/data/repositories/artifact_context.dart';
@@ -357,6 +358,21 @@ void main() {
       expect((await b.settings.load()).scanScopeAlbumIds, isEmpty);
     },
   );
+
+  test('AI-generated album links and exclusions survive a backup restore', () async {
+    final person = await seedPerson(a.db, name: 'Sara');
+    final media = await seedMedia(a.db, asset: 'generated');
+    await seedFace(a.db, mediaId: media, personId: person);
+    final source = await File('${a.dir.path}/marked.jpg').writeAsBytes([1, 2, 3]);
+    await AiMediaRepository(a.db, null).mark(media, original: source);
+    final archive = await a.backup.export(Directory('${a.dir.path}/out'));
+    await b.backup.restore(archive);
+    final row = await b.db.select(b.db.media).getSingle();
+    expect(row.aiOrigin, 'manual');
+    expect((await b.db.select(b.db.mediaAlbumLinks).getSingle()).personId, person);
+    expect(await LibraryRepository(b.db).claimNext(), isNull);
+    await expectLater(AiMediaRepository(b.db, null).requireOriginalBytes([1, 2, 3]), throwsFormatException);
+  });
 
   test(
     'export -> restore on another phone gives back every row and every crop byte',

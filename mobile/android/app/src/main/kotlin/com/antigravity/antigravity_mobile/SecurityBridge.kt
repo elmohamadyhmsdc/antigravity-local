@@ -42,8 +42,9 @@ class SecurityBridge(private val activity: Activity) {
                 @Suppress("DEPRECATION")
                 activity.startActivityForResult(intent, requestCode)
             }
-            "exportMedia" -> {
-                if (Build.VERSION.SDK_INT < 29) { result.success(false); return }
+            "exportMedia", "exportGeneratedMedia" -> {
+                val generated = call.method == "exportGeneratedMedia"
+                if (Build.VERSION.SDK_INT < 29) { result.success(if (generated) null else false); return }
                 val source = File(call.argument<String>("path") ?: "").canonicalFile
                 if (!source.path.startsWith(activity.filesDir.canonicalPath + File.separator)) {
                     result.error("invalid_path", "The file must be in private app storage.", null); return
@@ -56,7 +57,8 @@ class SecurityBridge(private val activity: Activity) {
                 val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                 val extension = if (video) "mp4" else if (mime == "image/png") "png" else "jpg"
                 val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, "Antigravity-${System.currentTimeMillis()}.$extension")
+                    val prefix = if (generated) "Antigravity-AI-" else "Antigravity-"
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$prefix${System.currentTimeMillis()}.$extension")
                     put(MediaStore.MediaColumns.MIME_TYPE, mime)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, if (video) "Movies/Antigravity" else "Pictures/Antigravity")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -69,7 +71,9 @@ class SecurityBridge(private val activity: Activity) {
                     try {
                         resolver.openOutputStream(uri)!!.use { output -> source.inputStream().use { it.copyTo(output) } }
                         resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-                        activity.runOnUiThread { result.success(true) }
+                        activity.runOnUiThread {
+                            result.success(if (generated) uri.lastPathSegment else true)
+                        }
                     } catch (error: Exception) {
                         resolver.delete(uri, null, null)
                         activity.runOnUiThread { result.error("export_failed", "The result could not be saved to the gallery.", null) }

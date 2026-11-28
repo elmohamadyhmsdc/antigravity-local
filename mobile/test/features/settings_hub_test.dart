@@ -18,6 +18,8 @@ class _FakePrivacy implements PrivacyService {
 
   @override
   Future<bool> exportMedia(File file, String mime) async => true;
+  @override
+  Future<String?> exportGeneratedMedia(File file, String mime) async => '1';
 }
 
 void main() {

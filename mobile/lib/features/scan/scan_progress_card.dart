@@ -1,4 +1,3 @@
-import '../shared/image_preview.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -7,12 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
+import '../../data/media/scan_scope.dart';
+import '../../data/platform/background_execution.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
 import '../settings/background_screen.dart';
-import '../../data/platform/background_execution.dart';
+import '../shared/image_preview.dart';
 import 'video_scan_details.dart';
 
 String _eta(AppLocalizations l10n, Duration d) {
@@ -64,10 +65,17 @@ class ScanProgressCard extends ConsumerWidget {
                 progress.pauseReason == PauseReason.offline));
     final video = progress.video;
     final faces = progress.facesFound + (video?.facesFound ?? 0);
-    final itemsText =
-        video == null && !progress.repairingLibrary && !progress.refreshingFaces
+    final videosOnly = progress.mediaType == ScanMediaType.videos;
+    final itemsText = videosOnly
+        ? l10n.scanVideosOf(processed, progress.total)
+        : video == null &&
+              !progress.repairingLibrary &&
+              !progress.refreshingFaces
         ? l10n.scanPhotosOf(processed, progress.total)
         : l10n.scanItemsOf(processed, progress.total);
+    final failedText = videosOnly
+        ? l10n.scanVideosFailed(progress.failed)
+        : l10n.scanFailedCount(progress.failed);
     final lines = <String>[];
     Widget? action;
     var dismissible = false;
@@ -78,8 +86,14 @@ class ScanProgressCard extends ConsumerWidget {
       case ScanPhase.idle:
         return const SizedBox.shrink();
       case ScanPhase.preparing:
-        headline = l10n.scanPreparing;
-        if (progress.found > 0) lines.add(l10n.scanFound(progress.found));
+        headline = videosOnly ? l10n.scanListingVideos : l10n.scanPreparing;
+        if (progress.found > 0) {
+          lines.add(
+            videosOnly
+                ? l10n.scanVideosFound(progress.found)
+                : l10n.scanFound(progress.found),
+          );
+        }
         value = null;
         action = TextButton(
           key: const Key('scan-pause'),
@@ -103,7 +117,7 @@ class ScanProgressCard extends ConsumerWidget {
           lines.add(l10n.scanFacesLinked(progress.facesLinked));
         }
         if (progress.failed > 0) {
-          lines.add(l10n.scanFailedCount(progress.failed));
+          lines.add(failedText);
         }
         if (progress.eta != null && video == null) {
           lines.add(_eta(l10n, progress.eta!));
@@ -129,7 +143,7 @@ class ScanProgressCard extends ConsumerWidget {
           lines.add(itemsText);
         }
         if (progress.refreshingFaces && progress.failed > 0) {
-          lines.add(l10n.scanFailedCount(progress.failed));
+          lines.add(failedText);
         }
         final reason = progress.pauseReason;
         if (reason == PauseReason.noAlbums) {
@@ -157,12 +171,13 @@ class ScanProgressCard extends ConsumerWidget {
             ? l10n.libraryIdentityRepairDone
             : l10n.scanDone;
         lines.add(
-          progress.repairingLibrary || progress.refreshingFaces
+          videosOnly || progress.repairingLibrary || progress.refreshingFaces
               ? itemsText
               : l10n.scanSummary(progress.done, progress.facesFound),
         );
+        if (videosOnly) lines.add(l10n.scanFacesFound(faces));
         if (progress.failed > 0) {
-          lines.add(l10n.scanFailedCount(progress.failed));
+          lines.add(failedText);
         }
         value = 1;
         dismissible = true;

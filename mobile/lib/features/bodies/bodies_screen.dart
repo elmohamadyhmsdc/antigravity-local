@@ -15,6 +15,7 @@ import '../../domain/pose/outfit_palette.dart';
 import '../../domain/pose/pose_rules.dart';
 import '../../domain/pose/group_poses.dart';
 import '../../domain/grouping/identity_constraints.dart';
+import '../../domain/grouping/body_search.dart';
 import '../marks/mark_tattoo.dart';
 import '../shared/crop_image.dart';
 import 'body_areas.dart';
@@ -59,6 +60,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
   String? _tag;
   OutfitColor? _color;
   int? _similarTo;
+  bool _wholeBody = false;
   int? _colourTwinOf; // set: ranked by outfit colours of this body
   String?
   _groupTag; // set: photos with this multi-person tag (shown by one body each)
@@ -151,6 +153,15 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
           for (final m in draft?.matches ?? const <CategoryMatch>[])
             if (m.bodyId != _colourTwinOf) m.bodyId,
         ];
+      } else if (_similarTo != null && _wholeBody) {
+        final ranked = await similarBodies(
+          ref.read(databaseProvider),
+          _similarTo!,
+        );
+        for (final r in ranked) {
+          matches[r.bodyId] = (similarity: r.similarity, coverage: null);
+        }
+        ids = [for (final r in ranked) r.bodyId];
       } else if (_similarTo != null && _exposedKind != null) {
         final ranked = await ref
             .read(exposedMatcherProvider)
@@ -236,6 +247,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     String? tag,
     OutfitColor? color,
     int? similar,
+    bool wholeBody = false,
     ExposedKind? exposed,
     int? colours,
     String? group,
@@ -244,6 +256,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
       _tag = tag;
       _color = color;
       _similarTo = similar;
+      _wholeBody = wholeBody;
       _exposedKind = exposed;
       _colourTwinOf = colours;
       _groupTag = group;
@@ -467,6 +480,8 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
                           : l.discoveryCompare,
                       description: reference == null
                           ? l.discoveryAllIntro
+                          : _wholeBody
+                          ? l.bodyComparisonHint
                           : _exposedKind != null
                           ? l.discoveryAreaPrecision
                           : _colourTwinOf != null
@@ -490,6 +505,8 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
                                 ? _groupLabel(l, _groupTag!)
                                 : _colourTwinOf != null
                                 ? l.bodiesSimilarColoursTitle
+                                : _wholeBody
+                                ? l.findSimilarBodies
                                 : _exposedKind == null
                                 ? l.bodiesSimilarTitle
                                 : _exposedKind == ExposedKind.chest
@@ -690,9 +707,12 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
       builder: (_) => BodyComparisonSheet(
         referenceId: (_similarTo ?? _colourTwinOf)!,
         candidateId: id,
-        showPose: _colourTwinOf == null,
+        showPose: _colourTwinOf == null && !_wholeBody,
+        wholeBody: _wholeBody,
         title: _colourTwinOf != null
             ? l.bodiesSimilarColoursTitle
+            : _wholeBody
+            ? l.findSimilarBodies
             : _exposedKind != null
             ? l.bodiesTabAreas
             : l.bodiesSimilarTitle,
@@ -702,6 +722,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
       ),
     );
     if (action == 'inspect' && mounted) await _openActions(id);
+    if (action == 'linked' && mounted) await _reload();
   }
 
   Future<void> _openActions(int bodyId) async {
@@ -742,6 +763,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
             : Size(mediaRow!.width!.toDouble(), mediaRow.height!.toDouble()),
         tags: tags,
         exposedAreas: [for (final k in exposedKinds) k.name],
+        hasBodyDescriptor: bodyRow?.osnetV1?.length == 512,
       ),
     );
     if (!mounted || choice == null) return;
@@ -753,6 +775,8 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
       return;
     }
     switch (choice) {
+      case 'whole-body':
+        _filter(similar: bodyId, wholeBody: true);
       case 'group-pose':
         if (mediaId != null) await nameGroupPose(context, ref, mediaId);
       case 'equipment':

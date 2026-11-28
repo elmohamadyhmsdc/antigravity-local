@@ -51,3 +51,31 @@ String bodyConflictWithPerson(String bodyId, String personId) =>
       AND ${bodyOwner('other', 'owner')} = $personId
   )
 ''';
+
+/// A person already visible elsewhere in a candidate's photo/frame cannot
+/// own this second body. Check the aliases of a compacted video view too.
+String bodySharesFrameWithPerson(String bodyId, String personId) =>
+    '''
+  EXISTS (
+    WITH sightings(media_id, frame_number) AS (
+      SELECT src.media_id, src.frame_number FROM bodies src WHERE src.id = $bodyId
+      UNION SELECT d.media_id, d.frame_number FROM media_detections d
+        WHERE d.kind = 'b' AND d.ref_id = $bodyId
+    ), frames AS (
+      SELECT s.* FROM sightings s JOIN media m ON m.id = s.media_id
+      WHERE m.kind = 'photo' OR s.frame_number IS NOT NULL
+    ), neighbours(part, ref_id) AS (
+      SELECT d.kind, d.ref_id FROM frames s JOIN media_detections d
+        ON d.media_id = s.media_id AND d.frame_number IS s.frame_number
+      UNION SELECT 'f', f.id FROM frames s JOIN faces f ON f.media_id = s.media_id AND f.frame_number IS s.frame_number
+      UNION SELECT 'b', b.id FROM frames s JOIN bodies b ON b.media_id = s.media_id AND b.frame_number IS s.frame_number
+    )
+    SELECT 1 FROM neighbours n JOIN faces f ON n.part = 'f' AND f.id = n.ref_id
+    WHERE f.person_id = $personId AND f.hidden = 0 AND f.ownership IS NOT 'none'
+      AND f.id IS NOT (SELECT face_id FROM bodies WHERE id = $bodyId)
+    UNION ALL
+    SELECT 1 FROM neighbours n JOIN bodies other ON n.part = 'b' AND other.id = n.ref_id
+    LEFT JOIN faces owner ON owner.id = other.face_id
+    WHERE other.id != $bodyId AND ${bodyOwner('other', 'owner')} = $personId
+  )
+''';

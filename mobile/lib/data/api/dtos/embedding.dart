@@ -5,6 +5,17 @@ import 'dart:typed_data';
 const embeddingDim = 512;
 const embeddingBytes = embeddingDim * 4;
 
+/// Versioned whole-person descriptors are 512 signed bytes, opaque on the phone.
+Uint8List? decodeOsnetV1(Object? value) {
+  if (value is! String || value.length != 684) return null;
+  try {
+    final bytes = base64Decode(value);
+    return bytes.length == 512 ? bytes : null;
+  } on FormatException {
+    return null;
+  }
+}
+
 /// openapi.yaml `Embedding`: 512 x float32 little-endian, base64 (always 2732 chars).
 Float32List decodeEmbedding(String base64Text) {
   final bytes = base64Decode(base64Text);

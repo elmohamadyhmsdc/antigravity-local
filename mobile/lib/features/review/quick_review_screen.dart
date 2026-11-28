@@ -581,6 +581,7 @@ class _QuestionView extends ConsumerWidget {
         '${switch (q.outfit!.method) {
           'appearance' => l.quickByClothes,
           'event_outfit' => l.quickByEventOutfit,
+          'body_reid' => l.quickByBodyReid,
           'cluster' => l.quickByCluster,
           'tattoo' => l.quickByTattoo,
           _ => l.quickByWeakFace,

@@ -2599,7 +2599,7 @@ abstract class AppLocalizations {
   /// No description provided for @sortDone.
   ///
   /// In en, this message translates to:
-  /// **'Added {assigned} faces to people, created {created} people, corrected {repaired} face assignments, {review} to review'**
+  /// **'Assigned {assigned} faces, created {created} profiles, corrected {repaired} face assignments, {review} to review'**
   String sortDone(int assigned, int created, int review, int repaired);
 
   /// No description provided for @sortMostFaces.
@@ -2635,7 +2635,7 @@ abstract class AppLocalizations {
   /// No description provided for @sortNowHint.
   ///
   /// In en, this message translates to:
-  /// **'Ask the PC to sort new faces and correct clear mistakes in existing people, including named people'**
+  /// **'Sort unassigned faces and correct clear mistakes in People and Characters.'**
   String get sortNowHint;
 
   /// No description provided for @sortFailed.
@@ -2662,16 +2662,28 @@ abstract class AppLocalizations {
   /// **'Matching adapts to each detection, the identity’s saved examples and how closely other identities match.'**
   String get groupingAutomaticHint;
 
+  /// No description provided for @groupingRepairTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Repair grouping'**
+  String get groupingRepairTitle;
+
+  /// No description provided for @groupingRepairHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Rebuild automatic groups or re-scan People and Characters.'**
+  String get groupingRepairHint;
+
   /// No description provided for @regroupTitle.
   ///
   /// In en, this message translates to:
-  /// **'Regroup faces and bodies from scratch'**
+  /// **'Rebuild automatic groups'**
   String get regroupTitle;
 
   /// No description provided for @regroupHint.
   ///
   /// In en, this message translates to:
-  /// **'Rebuild automatic groups and check saved People and Characters for mistakes.'**
+  /// **'Use saved detections to rebuild provisional groups and update body links.'**
   String get regroupHint;
 
   /// No description provided for @regroupConfirmation.
@@ -2701,13 +2713,13 @@ abstract class AppLocalizations {
   /// No description provided for @libraryIdentityRepairHint.
   ///
   /// In en, this message translates to:
-  /// **'Recheck the original photos and videos linked to your identities and fix clear grouping errors.'**
+  /// **'Recheck media linked to identities and scan saved bodies that still need appearance data for comparison.'**
   String get libraryIdentityRepairHint;
 
   /// No description provided for @libraryIdentityRepairConfirmation.
   ///
   /// In en, this message translates to:
-  /// **'The PC re-analyzes each linked photo and video once for the whole library. Confirmed faces and profile covers guide grouping. Manual corrections, locked groups and original files are kept, and uncertain matches go to Review. Detailed video analysis can take time. You can pause and resume without redoing completed files.'**
+  /// **'The PC re-analyzes photos and videos linked to identities or containing saved bodies that need comparison data. Detailed video analysis can take time. Confirmed faces and profile covers guide grouping. Manual corrections, locked groups and original files are kept, and uncertain matches go to Review. You can pause and resume without redoing completed files.'**
   String get libraryIdentityRepairConfirmation;
 
   /// No description provided for @libraryIdentityRepairStart.
@@ -2895,6 +2907,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Videos upload to your paired PC. Progress resumes after interruptions.'**
   String get includeVideosHint;
+
+  /// No description provided for @scanMediaType.
+  ///
+  /// In en, this message translates to:
+  /// **'Media to scan'**
+  String get scanMediaType;
+
+  /// No description provided for @scanMediaAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos and videos'**
+  String get scanMediaAll;
+
+  /// No description provided for @scanMediaPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos only'**
+  String get scanMediaPhotos;
+
+  /// No description provided for @scanMediaVideos.
+  ///
+  /// In en, this message translates to:
+  /// **'Videos only'**
+  String get scanMediaVideos;
+
+  /// No description provided for @scanVideoLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Video duration'**
+  String get scanVideoLength;
+
+  /// No description provided for @scanVideoDurationAny.
+  ///
+  /// In en, this message translates to:
+  /// **'All videos'**
+  String get scanVideoDurationAny;
+
+  /// No description provided for @scanVideoDurationUnder.
+  ///
+  /// In en, this message translates to:
+  /// **'Under {minutes} min'**
+  String scanVideoDurationUnder(int minutes);
+
+  /// No description provided for @scanVideoDurationCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{duration} · {count}'**
+  String scanVideoDurationCount(String duration, int count);
+
+  /// No description provided for @scanVideoCountsScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Counts in selected albums'**
+  String get scanVideoCountsScope;
+
+  /// No description provided for @scanVideoCountsLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Counting videos…'**
+  String get scanVideoCountsLoading;
+
+  /// No description provided for @scanVideoCountsError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t count videos in the selected albums.'**
+  String get scanVideoCountsError;
+
+  /// No description provided for @scanVideoCountsRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh video counts'**
+  String get scanVideoCountsRefresh;
+
+  /// No description provided for @scanListingVideos.
+  ///
+  /// In en, this message translates to:
+  /// **'Listing your videos…'**
+  String get scanListingVideos;
+
+  /// No description provided for @scanVideosFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 video found} other{{count} videos found}}'**
+  String scanVideosFound(int count);
+
+  /// No description provided for @scanVideosOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} videos'**
+  String scanVideosOf(int done, int total);
+
+  /// No description provided for @scanVideosFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 video could not be read} other{{count} videos could not be read}}'**
+  String scanVideosFailed(int count);
 
   /// No description provided for @videoFrameInterval.
   ///
@@ -5883,6 +5991,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Recognised by a small or blurry face'**
   String get quickByWeakFace;
+
+  /// No description provided for @quickByBodyReid.
+  ///
+  /// In en, this message translates to:
+  /// **'Body resembles this person in another file'**
+  String get quickByBodyReid;
+
+  /// No description provided for @findSimilarBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Find similar bodies'**
+  String get findSimilarBodies;
+
+  /// No description provided for @assignBothBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Assign both to one person'**
+  String get assignBothBodies;
+
+  /// No description provided for @bodyPairConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'These bodies have a conflicting identity or are no longer available. Check their assignments.'**
+  String get bodyPairConflict;
+
+  /// No description provided for @aiGeneratedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'AI-generated'**
+  String get aiGeneratedLabel;
+
+  /// No description provided for @aiGeneratedMark.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as AI-generated'**
+  String get aiGeneratedMark;
+
+  /// No description provided for @aiGeneratedUnmark.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove AI-generated label'**
+  String get aiGeneratedUnmark;
+
+  /// No description provided for @aiGeneratedMarkHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'This file stays in the gallery and its current People or Characters albums. Existing detections from it are cleared, and future scans skip it.'**
+  String get aiGeneratedMarkHelp;
+
+  /// No description provided for @aiGeneratedExcluded.
+  ///
+  /// In en, this message translates to:
+  /// **'Marked as AI-generated and excluded from analysis.'**
+  String get aiGeneratedExcluded;
+
+  /// No description provided for @aiGeneratedQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Label removed. The file is queued for the next scan.'**
+  String get aiGeneratedQueued;
+
+  /// No description provided for @aiGeneratedAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to a person or character album'**
+  String get aiGeneratedAlbums;
+
+  /// No description provided for @bodyComparisonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare whole-person appearance across files. Similar clothing can also produce a close match.'**
+  String get bodyComparisonHint;
 
   /// No description provided for @quickByEventOutfit.
   ///

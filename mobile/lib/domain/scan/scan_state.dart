@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../../data/media/scan_scope.dart';
 import 'video_scan_progress.dart';
 
 enum ScanPhase {
@@ -27,6 +28,7 @@ enum PauseReason {
 class ScanProgress {
   const ScanProgress({
     this.phase = ScanPhase.idle,
+    this.mediaType = ScanMediaType.photos,
     this.pauseReason,
     this.message,
     this.found = 0,
@@ -53,6 +55,7 @@ class ScanProgress {
   /// Pause was requested and the engine is still winding down.
   final bool pausing;
   final ScanPhase phase;
+  final ScanMediaType mediaType;
   final PauseReason? pauseReason;
   final String? message; // detail for errors / waiting
   final int found; // photos seen in the chosen albums while preparing
@@ -111,6 +114,7 @@ class ScanProgress {
   }) => ScanProgress(
     pausing: pausing ?? (phase == null ? this.pausing : false),
     phase: phase ?? this.phase,
+    mediaType: mediaType,
     pauseReason: clearPauseReason ? null : (pauseReason ?? this.pauseReason),
     message: clearMessage ? null : (message ?? this.message),
     found: found ?? this.found,

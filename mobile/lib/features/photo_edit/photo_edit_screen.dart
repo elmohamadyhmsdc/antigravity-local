@@ -9,11 +9,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/repositories/artifact_context.dart';
 import '../../data/repositories/media_queries.dart';
+import '../../data/db/app_database.dart' show ResultRow;
 import '../../library_providers.dart';
 import '../../providers.dart';
 import '../../studio_providers.dart';
 import '../library/media_grid.dart';
-import '../privacy/app_lock.dart';
+import '../results/result_export.dart';
 import '../shared/person_picker.dart';
 import '../studio/studio_helpers.dart';
 import 'mask_builder.dart';
@@ -70,6 +71,7 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
 
   Uint8List? _resultBytes;
   File? _resultFile;
+  ResultRow? _resultRow;
   var _showOriginal = false;
   var _savedToGallery = false;
 
@@ -417,6 +419,7 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
               setState(() {
                 _resultBytes = resBytes;
                 _resultFile = resFile;
+                _resultRow = resultRow;
                 _showOriginal = false;
                 _savedToGallery = false;
                 _progress = 1.0;
@@ -441,13 +444,11 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
   }
 
   Future<void> _saveCopy() async {
-    final file = _resultFile;
-    if (file == null || _savedToGallery) return;
+    final result = _resultRow;
+    if (_resultFile == null || result == null || _savedToGallery) return;
 
     try {
-      final saved = await ref
-          .read(privacyServiceProvider)
-          .exportMedia(file, 'image/png');
+      final saved = await saveResultToGallery(ref, result);
       if (mounted) {
         setState(() => _savedToGallery = saved);
         ScaffoldMessenger.of(context).showSnackBar(

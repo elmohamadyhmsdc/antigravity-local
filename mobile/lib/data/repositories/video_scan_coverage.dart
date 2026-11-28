@@ -124,7 +124,7 @@ class VideoScanCoverage {
     final media = await (db.select(
       db.media,
     )..where((m) => m.id.equals(mediaId))).getSingleOrNull();
-    if (media == null || media.kind != 'video') {
+    if (media == null || media.kind != 'video' || media.aiOrigin != null) {
       return false;
     }
     if (media.scanStatus != 'done' && await detailRequested(media)) {

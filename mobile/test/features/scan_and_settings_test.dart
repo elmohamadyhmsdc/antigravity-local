@@ -10,6 +10,7 @@ import 'package:antigravity_mobile/data/api/dtos/system.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
 import 'package:antigravity_mobile/data/repositories/app_settings.dart';
 import 'package:antigravity_mobile/data/media/media_library.dart';
+import 'package:antigravity_mobile/data/media/scan_scope.dart';
 import 'package:antigravity_mobile/domain/scan/scan_state.dart';
 import 'package:antigravity_mobile/library_providers.dart';
 import 'package:drift/drift.dart' show Value;
@@ -63,6 +64,57 @@ Future<void> _open(
 }
 
 void main() {
+  appTest('shows cumulative video counts across the selected albums', (
+    tester,
+    env,
+  ) async {
+    AssetInfo video(String id, int? seconds) => AssetInfo(
+      id: id,
+      kind: 'video',
+      durationMs: seconds == null ? null : seconds * 1000,
+      width: 1200,
+      height: 800,
+      modifiedAt: 1000,
+      takenAt: 1000,
+    );
+    final short = video('short', 299);
+    env.library.addAlbum(const AlbumInfo(id: 'a', name: 'Camera', count: 3), [
+      short,
+      video('at-ten', 600),
+      video('unknown', null),
+    ]);
+    env.library.addAlbum(
+      const AlbumInfo(id: 'b', name: 'Downloads', count: 2),
+      [short, video('six-minutes', 360)],
+    );
+    env.library.addAlbum(const AlbumInfo(id: 'c', name: 'Other', count: 1), [
+      video('unselected', 1),
+    ]);
+    await AppSettings(env.db).setAlbumIds(['a', 'b']);
+    await _open(tester, env, '/sources');
+    final videos = find.byKey(const Key('scan-media-videos'));
+    await revealForTap(tester, videos);
+    expect(find.text('All videos · 4'), findsOneWidget);
+    expect(find.text('Under 5 min · 1'), findsOneWidget);
+    expect(find.text('Under 10 min · 2'), findsOneWidget);
+    expect(find.text('Under 15 min · 3'), findsOneWidget);
+    await tester.tap(videos);
+    await _settle(tester);
+    final duration = find.byKey(const Key('scan-duration-ten'));
+    await revealForTap(tester, duration);
+    await tester.tap(duration);
+    await _settle(tester);
+    final settings = await env.settingsSnapshot();
+    expect(settings.mediaType, ScanMediaType.videos);
+    expect(settings.videoDurationLimit, VideoDurationLimit.ten);
+    final photos = find.byKey(const Key('scan-media-photos'));
+    await revealForTap(tester, photos);
+    await tester.tap(photos);
+    await _settle(tester);
+    expect(find.byKey(const Key('scan-duration-ten')), findsNothing);
+    expect((await env.settingsSnapshot()).mediaType, ScanMediaType.photos);
+  }, session: testSession);
+
   group('the scan progress card (every state of the scan)', () {
     appTest(
       'shows the media currently being scanned and a video frame timestamp',
@@ -551,10 +603,13 @@ void main() {
         await seedFace(env.db, mediaId: media, personId: person);
         await _open(tester, env, '/settings/library');
         await _openSection(tester, 'library-matching-section');
+        final entry = find.byKey(const Key('settings-grouping-repair'));
         final tile = find.byKey(
           const Key('settings-repair-library-identities'),
         );
-        await revealForTap(tester, tile);
+        await revealForTap(tester, entry);
+        await tester.tap(entry);
+        await _settle(tester);
         await tester.tap(tile);
         await _settle(tester);
         expect(
@@ -566,8 +621,10 @@ void main() {
         expect(env.api.analyzeCalls, isEmpty);
 
         final engine = ProviderScope.containerOf(
-          tester.element(tile),
+          tester.element(entry),
         ).read(scanEngineProvider);
+        await tester.tap(entry);
+        await _settle(tester);
         await tester.tap(tile);
         await _settle(tester);
         await tester.tap(find.text('Start library repair'));
@@ -601,8 +658,23 @@ void main() {
     ) async {
       await _open(tester, env, '/settings/library');
       await _openSection(tester, 'library-matching-section');
+      final entry = find.byKey(const Key('settings-grouping-repair'));
       final tile = find.byKey(const Key('settings-regroup-library'));
-      await revealForTap(tester, tile);
+      final rescan = find.byKey(const Key('settings-repair-library-identities'));
+      await revealForTap(tester, entry);
+      expect(tile, findsNothing);
+      expect(rescan, findsNothing);
+      await tester.tap(entry);
+      await _settle(tester);
+      expect(tile, findsOneWidget);
+      expect(rescan, findsOneWidget);
+      await tester.tap(find.byKey(const Key('sheet-close')));
+      await _settle(tester);
+      expect(env.api.groupingCalls, isEmpty);
+      expect(env.api.analyzeCalls, isEmpty);
+
+      await tester.tap(entry);
+      await _settle(tester);
       await tester.tap(tile);
       await _settle(tester);
       expect(find.textContaining('Named people, Characters'), findsOneWidget);
@@ -612,6 +684,8 @@ void main() {
 
       env.api.groupingHandler = (request) =>
           GroupingPlanResponse(mode: request.mode);
+      await tester.tap(entry);
+      await _settle(tester);
       await tester.tap(tile);
       await _settle(tester);
       await tester.tap(find.text('Regroup library'));
@@ -620,6 +694,7 @@ void main() {
         'auto',
         'character',
       ]);
+      expect(env.api.analyzeCalls, isEmpty);
       expect(find.textContaining('Grouping rebuilt.'), findsOneWidget);
     }, session: testSession);
 
@@ -665,7 +740,7 @@ void main() {
 
         await tester.tap(button);
         await _settle(tester);
-        expect(find.textContaining('Added 1 faces'), findsOneWidget);
+        expect(find.textContaining('Assigned 1 faces'), findsOneWidget);
         expect(
           (await env.db.select(env.db.faces).get()).single.personId,
           person,

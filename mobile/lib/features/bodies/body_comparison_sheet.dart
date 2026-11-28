@@ -9,6 +9,7 @@ import '../../providers.dart';
 import '../../library_providers.dart';
 import '../../domain/pose/exposed_matching.dart';
 import 'pose_visuals.dart';
+import '../shared/person_picker.dart';
 
 class BodyComparisonSheet extends ConsumerStatefulWidget {
   const BodyComparisonSheet({
@@ -20,12 +21,14 @@ class BodyComparisonSheet extends ConsumerStatefulWidget {
     this.coverage,
     this.area,
     this.showPose = true,
+    this.wholeBody = false,
   });
   final int referenceId, candidateId;
   final String title;
   final double? similarity, coverage;
   final String? area;
   final bool showPose;
+  final bool wholeBody;
   @override
   ConsumerState<BodyComparisonSheet> createState() =>
       _BodyComparisonSheetState();
@@ -35,6 +38,41 @@ class _BodyComparisonSheetState extends ConsumerState<BodyComparisonSheet> {
   late final _content = _load();
   bool _overlay = true;
   double? _areaSimilarity;
+  bool _saving = false;
+
+  Future<void> _linkPair() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final l = AppLocalizations.of(context);
+    try {
+      final choice = await pickPerson(context, title: l.assignBothBodies);
+      if (choice == null || !mounted) return;
+      final saved = await ref
+          .read(peopleRepositoryProvider)
+          .confirmBodyPair(
+            widget.referenceId,
+            widget.candidateId,
+            personId: choice.personId,
+            newName: choice.newName,
+          );
+      if (!mounted) return;
+      if (saved) {
+        Navigator.pop(context, 'linked');
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.bodyPairConflict)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.peopleActionError('$e'))));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   Future<List<({BodyRow body, MediaRow? media})>> _load() async {
     final db = ref.read(databaseProvider);
@@ -195,13 +233,21 @@ class _BodyComparisonSheetState extends ConsumerState<BodyComparisonSheet> {
                     Text(l.discoveryCoverage((widget.coverage! * 100).round())),
                   const SizedBox(height: 8),
                   Text(
-                    widget.area != null
+                    widget.wholeBody
+                        ? l.bodyComparisonHint
+                        : widget.area != null
                         ? l.discoveryAreaPrecision
                         : widget.showPose
                         ? l.discoveryPosePrecision
                         : l.discoveryOutfitIntro,
                   ),
                   const SizedBox(height: 20),
+                  if (widget.wholeBody)
+                    FilledButton.icon(
+                      onPressed: _saving ? null : _linkPair,
+                      icon: const Icon(Icons.person_add_alt_1),
+                      label: Text(l.assignBothBodies),
+                    ),
                   FilledButton.tonalIcon(
                     key: const Key('compare-inspect'),
                     onPressed: () => Navigator.pop(context, 'inspect'),

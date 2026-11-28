@@ -16,6 +16,7 @@ class BodyInspectionSheet extends StatefulWidget {
     this.imageSize,
     this.tags = const [],
     this.exposedAreas = const [],
+    this.hasBodyDescriptor = false,
   });
 
   final int bodyId;
@@ -26,6 +27,7 @@ class BodyInspectionSheet extends StatefulWidget {
   final ({double x, double y, double w, double h})? bbox;
   final List<String> tags;
   final List<String> exposedAreas;
+  final bool hasBodyDescriptor;
 
   @override
   State<BodyInspectionSheet> createState() => _BodyInspectionSheetState();
@@ -181,6 +183,13 @@ class _BodyInspectionSheetState extends State<BodyInspectionSheet> {
                 title: Text(l.bodyActionSimilarPose),
                 onTap: () => Navigator.pop(context, 'similar'),
               ),
+              if (widget.hasBodyDescriptor)
+                ListTile(
+                  key: const Key('action-similar-bodies'),
+                  leading: const Icon(Icons.person_search_outlined),
+                  title: Text(l.findSimilarBodies),
+                  onTap: () => Navigator.pop(context, 'whole-body'),
+                ),
               ListTile(
                 key: const Key('action-similar-colours'),
                 leading: const Icon(Icons.palette_outlined),

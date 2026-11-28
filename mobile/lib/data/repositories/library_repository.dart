@@ -2,7 +2,9 @@ import 'action_frames.dart';
 import 'package:drift/drift.dart';
 
 import '../db/app_database.dart';
+import 'ai_media_repository.dart';
 import '../media/media_library.dart';
+import '../media/scan_scope.dart';
 import 'kind_corrections.dart';
 import 'character_repair.dart';
 import 'identity_rescan.dart';
@@ -89,6 +91,7 @@ class LibraryRepository {
   LibraryRepository(
     this._db, {
     this.ingestionService,
+    this.aiMedia,
     this.sidecarStorage = const SidecarStorage(),
   });
 
@@ -97,6 +100,7 @@ class LibraryRepository {
   IdentityRescan get identityRescan => IdentityRescan(_db);
   FaceRefresh get faceRefresh => FaceRefresh(_db);
   final SidecarIngestionService? ingestionService;
+  final AiMediaRepository? aiMedia;
   final SidecarStorage sidecarStorage;
 
   /// Finds any analysis already associated with a device original.
@@ -133,8 +137,27 @@ class LibraryRepository {
                 takenAt: Value(asset.takenAt),
                 illustrated: Value(asset.illustrated),
                 scanStatus: const Value('skipped'),
+                aiOrigin: Value(asset.studioGenerated ? 'studio' : null),
               ),
         ];
+        for (final asset in chunk) {
+          final row = rows[asset.id];
+          if (row == null || row.aiOrigin == null || row.width != null)
+            continue;
+          final refreshed =
+              await (_db.update(
+                _db.media,
+              )..where((m) => m.id.equals(row.id))).writeReturning(
+                MediaCompanion(
+                  width: Value(asset.width),
+                  height: Value(asset.height),
+                  modifiedAt: Value(asset.modifiedAt),
+                  takenAt: Value(asset.takenAt),
+                  durationMs: Value(asset.durationMs),
+                ),
+              );
+          if (refreshed.isNotEmpty) rows[asset.id] = refreshed.single;
+        }
         if (fresh.isNotEmpty) {
           await _db.batch((batch) {
             batch.insertAll(_db.media, fresh, mode: InsertMode.insertOrIgnore);
@@ -207,7 +230,8 @@ class LibraryRepository {
     await _db.customUpdate(
       "DELETE FROM persons WHERE kind = 'character' AND (name IS NULL OR name = '') "
       'AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.person_id = persons.id) '
-      'AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.person_id = persons.id)',
+      'AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.person_id = persons.id) '
+      'AND NOT EXISTS (SELECT 1 FROM media_album_links a WHERE a.person_id = persons.id)',
       updates: {_db.persons},
     );
   }
@@ -243,7 +267,31 @@ class LibraryRepository {
             move.assetId,
         };
         for (final incoming in chunk) {
+          final previous = known[incoming.id];
+          if (previous != null &&
+              (previous.aiOrigin != null || incoming.studioGenerated)) {
+            if (incoming.studioGenerated && previous.aiOrigin != 'studio') {
+              await (aiMedia ?? AiMediaRepository(_db, null)).mark(
+                previous.id,
+                studio: true,
+              );
+            }
+            await (_db.update(
+              _db.media,
+            )..where((m) => m.id.equals(previous.id))).write(
+              MediaCompanion(
+                width: Value(incoming.width),
+                height: Value(incoming.height),
+                modifiedAt: Value(incoming.modifiedAt),
+                takenAt: Value(incoming.takenAt),
+                durationMs: Value(incoming.durationMs),
+              ),
+            );
+            unchanged++;
+            continue;
+          }
           if (ingestionService != null &&
+              !incoming.studioGenerated &&
               assetPaths != null &&
               assetPaths.containsKey(incoming.id)) {
             final path = assetPaths[incoming.id];
@@ -256,7 +304,6 @@ class LibraryRepository {
               }
             }
           }
-          final previous = known[incoming.id];
           // Moving to a new Android album must not change a file's real/anime
           // scan mode and discard its character identities on the next sync.
           final a = previous != null && organized.contains(incoming.id)
@@ -275,6 +322,8 @@ class LibraryRepository {
                 height: Value(a.height),
                 takenAt: Value(a.takenAt),
                 illustrated: Value(a.illustrated),
+                aiOrigin: Value(a.studioGenerated ? 'studio' : null),
+                scanStatus: Value(a.studioGenerated ? 'skipped' : 'pending'),
               ),
             );
             added++;
@@ -385,17 +434,18 @@ class LibraryRepository {
   Future<MediaRow?> nextPending({
     bool characterRepairOnly = false,
     bool identityRescanOnly = false,
+    ScanMediaScope? scope,
   }) =>
       (_db.select(_db.media)
             ..where(
               (m) =>
                   m.scanStatus.equals('pending') &
-                  m.kind.isIn(['photo', 'video']) &
-                  (identityRescanOnly
-                      ? const CustomExpression<bool>(IdentityRescan.pendingSql)
-                      : characterRepairOnly
-                      ? const CustomExpression<bool>(CharacterRepair.pendingSql)
-                      : const Constant(true)),
+                  _scanFilter(
+                    m,
+                    characterRepairOnly: characterRepairOnly,
+                    identityRescanOnly: identityRescanOnly,
+                    scope: scope,
+                  ),
             )
             ..orderBy(_queueOrder)
             ..limit(1))
@@ -405,26 +455,13 @@ class LibraryRepository {
   Future<MediaRow?> claimNext({
     bool characterRepairOnly = false,
     bool identityRescanOnly = false,
+    ScanMediaScope? scope,
   }) => _db.transaction(() async {
-    final row =
-        await (_db.select(_db.media)
-              ..where(
-                (m) =>
-                    m.scanStatus.equals('pending') &
-                    m.kind.isIn(['photo', 'video']) &
-                    (identityRescanOnly
-                        ? const CustomExpression<bool>(
-                            IdentityRescan.pendingSql,
-                          )
-                        : characterRepairOnly
-                        ? const CustomExpression<bool>(
-                            CharacterRepair.pendingSql,
-                          )
-                        : const Constant(true)),
-              )
-              ..orderBy(_queueOrder)
-              ..limit(1))
-            .getSingleOrNull();
+    final row = await nextPending(
+      characterRepairOnly: characterRepairOnly,
+      identityRescanOnly: identityRescanOnly,
+      scope: scope,
+    );
     if (row == null) return null;
     await (_db.update(_db.media)..where((m) => m.id.equals(row.id))).write(
       MediaCompanion(
@@ -477,27 +514,63 @@ class LibraryRepository {
   Future<ScanCounts> scanCounts({
     bool characterRepairOnly = false,
     bool identityRescanOnly = false,
+    ScanMediaScope? scope,
   }) async {
-    final row = await _db
-        .customSelect(
-          '''
-      SELECT
-        COALESCE(SUM(scan_status = 'pending'), 0) AS pending,
-        COALESCE(SUM(scan_status = 'scanning'), 0) AS scanning,
-        COALESCE(SUM(scan_status = 'done'), 0) AS done,
-        COALESCE(SUM(scan_status = 'failed'), 0) AS failed,
-        COALESCE(SUM(scan_status = 'skipped'), 0) AS skipped
-      FROM media WHERE kind IN ('photo', 'video')
-        ${identityRescanOnly
-              ? 'AND ${IdentityRescan.pendingSql}'
-              : characterRepairOnly
-              ? 'AND ${CharacterRepair.pendingSql}'
-              : ''}
-      ''',
-          readsFrom: {_db.media, _db.settings},
-        )
-        .getSingle();
-    return _counts(row);
+    final m = _db.media;
+    final count = countAll();
+    final rows =
+        await (_db.selectOnly(m)
+              ..addColumns([m.scanStatus, count])
+              ..where(
+                _scanFilter(
+                  m,
+                  characterRepairOnly: characterRepairOnly,
+                  identityRescanOnly: identityRescanOnly,
+                  scope: scope,
+                ),
+              )
+              ..groupBy([m.scanStatus]))
+            .get();
+    final counts = {
+      for (final row in rows) row.read(m.scanStatus): row.read(count),
+    };
+    return ScanCounts(
+      pending: counts['pending'] ?? 0,
+      scanning: counts['scanning'] ?? 0,
+      done: counts['done'] ?? 0,
+      failed: counts['failed'] ?? 0,
+      skipped: counts['skipped'] ?? 0,
+    );
+  }
+
+  Expression<bool> _scanFilter(
+    $MediaTable m, {
+    required bool characterRepairOnly,
+    required bool identityRescanOnly,
+    required ScanMediaScope? scope,
+  }) {
+    final eligible = m.aiOrigin.isNull() & m.kind.isIn(['photo', 'video']);
+    if (identityRescanOnly) {
+      return eligible & const CustomExpression<bool>(IdentityRescan.pendingSql);
+    }
+    if (characterRepairOnly) {
+      return eligible &
+          const CustomExpression<bool>(CharacterRepair.pendingSql);
+    }
+    if (scope == null) return eligible;
+    if (!scope.includesVideos) return eligible & m.kind.equals('photo');
+    final photos = scope.includesPhotos
+        ? m.kind.equals('photo')
+        : const Constant(false);
+    final videos = m.kind.equals('video');
+    final limit = scope.limit;
+    return eligible &
+        (photos |
+            (limit == VideoDurationLimit.any
+                ? videos
+                : videos &
+                      m.durationMs.isBiggerThanValue(0) &
+                      m.durationMs.isSmallerThanValue(limit.milliseconds)));
   }
 
   Stream<ScanCounts> watchScanCounts() => _db
@@ -509,7 +582,7 @@ class LibraryRepository {
       COALESCE(SUM(scan_status = 'done'), 0) AS done,
       COALESCE(SUM(scan_status = 'failed'), 0) AS failed,
       COALESCE(SUM(scan_status = 'skipped'), 0) AS skipped
-    FROM media WHERE kind IN ('photo', 'video')
+    FROM media WHERE kind IN ('photo', 'video') AND ai_origin IS NULL
     ''',
         readsFrom: {_db.media},
       )

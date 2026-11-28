@@ -31,7 +31,7 @@ class FaceRefresh {
     await _clearQueue();
     await db.customInsert(
       "INSERT INTO settings (key, value) SELECT '$_items' || id, 'pending' "
-      "FROM media WHERE kind IN ('photo', 'video')",
+      "FROM media WHERE kind IN ('photo', 'video') AND ai_origin IS NULL",
       updates: {db.settings},
     );
     await db.putSetting(_session, 'active');
@@ -59,6 +59,7 @@ class FaceRefresh {
       ..where(
         (m) =>
             m.id.isBiggerThanValue(afterId ?? 0) &
+            m.aiOrigin.isNull() &
             const CustomExpression<bool>(
               "EXISTS (SELECT 1 FROM settings s "
               "WHERE s.key = '$_items' || media.id AND s.value = 'pending')",

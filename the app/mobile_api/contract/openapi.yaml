@@ -1160,6 +1160,7 @@ components:
       type: object
       required: [bbox, score]
       properties:
+        osnet_v1: { $ref: "#/components/schemas/BodyReidV1" }
         bbox: { $ref: "#/components/schemas/BBox" }
         score: { type: number }
         kpts:
@@ -1423,10 +1424,18 @@ components:
           type: array
           items: { type: integer }
 
+    BodyReidV1:
+      description: Whole-person OSNet x1.0 MSMT17 v1 descriptor, 512 signed bytes scaled to the largest absolute component and base64 encoded.
+      type: string
+      minLength: 684
+      maxLength: 684
+
     GroupingBody:
       type: object
       required: [id, media_id, frame_number, anchor_person_id, appearance, rejected_person_ids]
       properties:
+        osnet_v1: { $ref: "#/components/schemas/BodyReidV1" }
+        weak_face_quality: { type: number, minimum: 0, maximum: 1 }
         id: { type: integer }
         media_id: { type: [integer, "null"] }
         frame_number: { type: [integer, "null"] }
@@ -1582,7 +1591,7 @@ components:
       properties:
         body_id: { type: integer }
         person_id: { type: integer }
-        method: { type: string, enum: [appearance, weak_face, event_outfit] }
+        method: { type: string, enum: [appearance, weak_face, event_outfit, body_reid, face_body] }
         confidence: { type: number }
         decision: { type: string, enum: [auto, suggest] }
 

@@ -14,6 +14,7 @@ import 'package:antigravity_mobile/data/index/embedding_index.dart';
 import 'package:antigravity_mobile/data/repositories/people_repository.dart';
 import 'package:antigravity_mobile/data/repositories/studio_repository.dart';
 import 'package:antigravity_mobile/domain/grouping/grouping_config.dart';
+import 'package:antigravity_mobile/domain/grouping/body_search.dart';
 import 'package:antigravity_mobile/domain/grouping/grouping_inputs.dart';
 import 'package:antigravity_mobile/domain/grouping/plan_applier.dart';
 import 'package:drift/drift.dart' show Value;
@@ -598,6 +599,90 @@ void main() {
     });
   });
 
+  test(
+    'whole-body search and grouping use different-file references without timestamps',
+    () async {
+      final p = await seedPerson(db);
+      final first = await seedMedia(db, asset: 'first');
+      final second = await seedMedia(db, asset: 'second');
+      final a = await seedBody(db, mediaId: first);
+      final neighbour = await seedBody(db, mediaId: first);
+      final b = await seedBody(db, mediaId: second);
+      await repo.linkBody(a, p);
+      final vector = Uint8List(512)..[0] = 127;
+      await db.update(db.bodies).write(BodiesCompanion(osnetV1: Value(vector)));
+      await db
+          .update(db.media)
+          .write(const MediaCompanion(takenAt: Value(null)));
+      final inputsById = {
+        for (final b in await inputs.bodies(dropDerived: true)) b.id: b,
+      };
+      expect(inputsById[a]!.anchorPersonId, p);
+      expect(inputsById[b]!.osnetV1, vector);
+      expect(inputsById[neighbour]!.anchorPersonId, isNull);
+      final ranked = await similarBodies(db, a);
+      expect(ranked.map((r) => r.bodyId), [b]);
+      expect(ranked.single.similarity, closeTo(1, .001));
+      expect(await db.setting(PeopleRepository.feedbackRevisionKey), isNotNull);
+    },
+  );
+
+  test(
+    'confirming two bodies refuses a second occurrence of a person in one photo',
+    () async {
+      final p = await seedPerson(db);
+      final first = await seedMedia(db, asset: 'first');
+      final second = await seedMedia(db, asset: 'second');
+      final other = await seedMedia(db, asset: 'other');
+      final a = await seedBody(db, mediaId: first);
+      final b = await seedBody(db, mediaId: second);
+      final c = await seedBody(db, mediaId: other);
+      await seedFace(db, mediaId: second, personId: p);
+      expect(await repo.confirmBodyPair(a, b, personId: p), isFalse);
+      expect(await repo.confirmBodyPair(a, c, personId: p), isTrue);
+      final rows = await db.select(db.bodies).get();
+      expect(
+        {
+          for (final row in rows)
+            if (row.personId == p) row.id,
+        },
+        {a, c},
+      );
+    },
+  );
+
+  test(
+    'confirming faces rebuilds a cached identity around trusted examples',
+    () async {
+      final p = await seedPerson(db);
+      final confirmed = <int>[];
+      for (var i = 0; i < 8; i++) {
+        final id = await seedFace(db, personId: p, seed: i < 3 ? 1 : 2);
+        if (i < 3) confirmed.add(id);
+      }
+      final before = (await inputs.models()).single;
+      await repo.confirmFaces(confirmed, p);
+      final after = (await inputs.models()).single;
+      expect(after.count, 3);
+      expect(after.count, lessThan(before.count));
+    },
+  );
+
+  test('one confirmation strengthens a small identity immediately', () async {
+    final p = await seedPerson(db);
+    final confirmed = await seedFace(db, personId: p, seed: 1);
+    await seedFace(db, personId: p, seed: 2);
+    final before = (await inputs.models()).single;
+    await repo.confirmFaces([confirmed], p);
+    final after = (await inputs.models()).single;
+    final reference = unitVec(1);
+    double alignment(Float32List vector) => [
+      for (var i = 0; i < vector.length; i++) vector[i] * reference[i],
+    ].reduce((a, b) => a + b);
+    expect(after.count, 2);
+    expect(alignment(after.proto), greaterThan(alignment(before.proto)));
+  });
+
   group('request size', () {
     test(
       'the per-person member cap shrinks in a big library so the request stays under the PC limit',
@@ -605,7 +690,8 @@ void main() {
         expect(effectiveMemberCap(50), 100);
         expect(effectiveMemberCap(360), 100);
         expect(effectiveMemberCap(800), 45); // 36000 / 800
-        expect(effectiveMemberCap(5000), groupingMinMemberCap);
+        expect(effectiveMemberCap(2000), 18);
+        expect(effectiveMemberCap(5000), 7);
         expect(effectiveMemberCap(0), 100);
         for (final people in [10, 400, 1000, 3000]) {
           final members = people * effectiveMemberCap(people);

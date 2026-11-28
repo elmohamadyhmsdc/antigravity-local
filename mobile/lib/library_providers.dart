@@ -20,6 +20,7 @@ import 'data/platform/backup_crypto.dart';
 import 'data/platform/video_frames.dart';
 import 'data/repositories/app_settings.dart';
 import 'data/repositories/library_repository.dart';
+import 'data/repositories/ai_media_repository.dart';
 import 'data/repositories/media_queries.dart';
 import 'data/repositories/media_action_source.dart';
 import 'data/repositories/video_actions_repository.dart';
@@ -177,8 +178,18 @@ final videoActionsRepositoryProvider = Provider<VideoActionsRepository>(
   ),
 );
 
+final aiMediaRepositoryProvider = Provider<AiMediaRepository>(
+  (ref) => AiMediaRepository(
+    ref.watch(databaseProvider),
+    ref.watch(embeddingIndexProvider),
+  ),
+);
+
 final libraryRepositoryProvider = Provider<LibraryRepository>(
-  (ref) => LibraryRepository(ref.watch(databaseProvider)),
+  (ref) => LibraryRepository(
+    ref.watch(databaseProvider),
+    aiMedia: ref.watch(aiMediaRepositoryProvider),
+  ),
 );
 
 final mediaQueriesProvider = Provider<MediaQueries>(
@@ -359,6 +370,15 @@ final groupingRunnerProvider = Provider<GroupingRunner>(
     people: ref.watch(peopleRepositoryProvider),
   ),
 );
+
+final groupingFeedbackProvider = StreamProvider<String?>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.settings)
+        ..where((s) => s.key.equals(PeopleRepository.feedbackRevisionKey)))
+      .watchSingleOrNull()
+      .map((row) => row?.value)
+      .distinct();
+});
 
 final scanKeepAliveProvider = Provider<ScanKeepAlive>(
   (ref) => ForegroundServiceKeepAlive(

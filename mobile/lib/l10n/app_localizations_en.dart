@@ -1730,7 +1730,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String sortDone(int assigned, int created, int review, int repaired) {
-    return 'Added $assigned faces to people, created $created people, corrected $repaired face assignments, $review to review';
+    return 'Assigned $assigned faces, created $created profiles, corrected $repaired face assignments, $review to review';
   }
 
   @override
@@ -1751,7 +1751,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sortNowHint =>
-      'Ask the PC to sort new faces and correct clear mistakes in existing people, including named people';
+      'Sort unassigned faces and correct clear mistakes in People and Characters.';
 
   @override
   String get sortFailed => 'Could not sort the library. Try Sort now again.';
@@ -1767,11 +1767,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Matching adapts to each detection, the identity’s saved examples and how closely other identities match.';
 
   @override
-  String get regroupTitle => 'Regroup faces and bodies from scratch';
+  String get groupingRepairTitle => 'Repair grouping';
+
+  @override
+  String get groupingRepairHint =>
+      'Rebuild automatic groups or re-scan People and Characters.';
+
+  @override
+  String get regroupTitle => 'Rebuild automatic groups';
 
   @override
   String get regroupHint =>
-      'Rebuild automatic groups and check saved People and Characters for mistakes.';
+      'Use saved detections to rebuild provisional groups and update body links.';
 
   @override
   String get regroupConfirmation =>
@@ -1789,11 +1796,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get libraryIdentityRepairHint =>
-      'Recheck the original photos and videos linked to your identities and fix clear grouping errors.';
+      'Recheck media linked to identities and scan saved bodies that still need appearance data for comparison.';
 
   @override
   String get libraryIdentityRepairConfirmation =>
-      'The PC re-analyzes each linked photo and video once for the whole library. Confirmed faces and profile covers guide grouping. Manual corrections, locked groups and original files are kept, and uncertain matches go to Review. Detailed video analysis can take time. You can pause and resume without redoing completed files.';
+      'The PC re-analyzes photos and videos linked to identities or containing saved bodies that need comparison data. Detailed video analysis can take time. Confirmed faces and profile covers guide grouping. Manual corrections, locked groups and original files are kept, and uncertain matches go to Review. You can pause and resume without redoing completed files.';
 
   @override
   String get libraryIdentityRepairStart => 'Start library repair';
@@ -1916,6 +1923,85 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get includeVideosHint =>
       'Videos upload to your paired PC. Progress resumes after interruptions.';
+
+  @override
+  String get scanMediaType => 'Media to scan';
+
+  @override
+  String get scanMediaAll => 'Photos and videos';
+
+  @override
+  String get scanMediaPhotos => 'Photos only';
+
+  @override
+  String get scanMediaVideos => 'Videos only';
+
+  @override
+  String get scanVideoLength => 'Video duration';
+
+  @override
+  String get scanVideoDurationAny => 'All videos';
+
+  @override
+  String scanVideoDurationUnder(int minutes) {
+    final intl.NumberFormat minutesNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String minutesString = minutesNumberFormat.format(minutes);
+
+    return 'Under $minutesString min';
+  }
+
+  @override
+  String scanVideoDurationCount(String duration, int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$duration · $countString';
+  }
+
+  @override
+  String get scanVideoCountsScope => 'Counts in selected albums';
+
+  @override
+  String get scanVideoCountsLoading => 'Counting videos…';
+
+  @override
+  String get scanVideoCountsError =>
+      'Couldn’t count videos in the selected albums.';
+
+  @override
+  String get scanVideoCountsRefresh => 'Refresh video counts';
+
+  @override
+  String get scanListingVideos => 'Listing your videos…';
+
+  @override
+  String scanVideosFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count videos found',
+      one: '1 video found',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String scanVideosOf(int done, int total) {
+    return '$done of $total videos';
+  }
+
+  @override
+  String scanVideosFailed(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count videos could not be read',
+      one: '1 video could not be read',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get videoFrameInterval => 'Sample video frames';
@@ -3643,6 +3729,47 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quickByWeakFace => 'Recognised by a small or blurry face';
+
+  @override
+  String get quickByBodyReid => 'Body resembles this person in another file';
+
+  @override
+  String get findSimilarBodies => 'Find similar bodies';
+
+  @override
+  String get assignBothBodies => 'Assign both to one person';
+
+  @override
+  String get bodyPairConflict =>
+      'These bodies have a conflicting identity or are no longer available. Check their assignments.';
+
+  @override
+  String get aiGeneratedLabel => 'AI-generated';
+
+  @override
+  String get aiGeneratedMark => 'Mark as AI-generated';
+
+  @override
+  String get aiGeneratedUnmark => 'Remove AI-generated label';
+
+  @override
+  String get aiGeneratedMarkHelp =>
+      'This file stays in the gallery and its current People or Characters albums. Existing detections from it are cleared, and future scans skip it.';
+
+  @override
+  String get aiGeneratedExcluded =>
+      'Marked as AI-generated and excluded from analysis.';
+
+  @override
+  String get aiGeneratedQueued =>
+      'Label removed. The file is queued for the next scan.';
+
+  @override
+  String get aiGeneratedAlbums => 'Add to a person or character album';
+
+  @override
+  String get bodyComparisonHint =>
+      'Compare whole-person appearance across files. Similar clothing can also produce a close match.';
 
   @override
   String get quickByEventOutfit => 'Same outfit, same day';

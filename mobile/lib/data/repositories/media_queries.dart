@@ -142,6 +142,9 @@ class MediaQueries {
   (String, List<Variable>) _where(MediaFilter f) {
     final clauses = <String>["m.kind IN ('photo', 'video')"];
     final vars = <Variable>[];
+    if (f.scan != ScanFilter.all || f.hasFaces != null) {
+      clauses.add('m.ai_origin IS NULL');
+    }
     if (f.kind != null) {
       clauses.add('m.kind = ?');
       vars.add(Variable.withString(f.kind!));
@@ -181,9 +184,12 @@ class MediaQueries {
           CROSS JOIN media_detections d ON d.kind = 'b' AND d.ref_id = b.id
           LEFT JOIN faces f ON f.id = b.face_id
           WHERE b.person_id = ? AND ${bodyOwner('b', 'f')} = b.person_id
+          UNION ALL
+          SELECT media_id FROM media_album_links WHERE person_id = ?
         )
       ''');
       vars.addAll([
+        Variable.withInt(personId),
         Variable.withInt(personId),
         Variable.withInt(personId),
         Variable.withInt(personId),
@@ -191,12 +197,14 @@ class MediaQueries {
     }
     if (f.groupId != null) {
       clauses.add(
-        "EXISTS (SELECT 1 FROM media_detections d LEFT JOIN faces fa ON d.kind = 'f' AND fa.id = d.ref_id "
+        "(EXISTS (SELECT 1 FROM media_detections d LEFT JOIN faces fa ON d.kind = 'f' AND fa.id = d.ref_id "
         "LEFT JOIN bodies b ON d.kind = 'b' AND b.id = d.ref_id LEFT JOIN faces bf ON bf.id = b.face_id "
         "JOIN persons p ON p.id = COALESCE(fa.person_id, ${bodyOwner('b', 'bf')}) "
-        'WHERE d.media_id = m.id AND p.group_id = ?)',
+        'WHERE d.media_id = m.id AND p.group_id = ?) OR EXISTS ('
+        'SELECT 1 FROM media_album_links l JOIN persons p ON p.id = l.person_id '
+        'WHERE l.media_id = m.id AND p.group_id = ?))',
       );
-      vars.add(Variable.withInt(f.groupId!));
+      vars.addAll([Variable.withInt(f.groupId!), Variable.withInt(f.groupId!)]);
     }
     return (clauses.join(' AND '), vars);
   }
@@ -206,6 +214,7 @@ class MediaQueries {
       .tableUpdates(
         TableUpdateQuery.onAllTables([
           _db.media,
+          _db.mediaAlbumLinks,
           _db.faces,
           _db.bodies,
           _db.mediaDetections,

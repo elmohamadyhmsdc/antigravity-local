@@ -26,6 +26,8 @@ MAX_MESSAGE = 96 * 1024 * 1024
 def encode_result(result):
     from .schemas import py
     payload = _encode_base(result)
+    if getattr(result, 'osnet_v1', None) is not None:
+        payload['osnet_v1'] = result.osnet_v1
     # Only present when requested, so an older parent process never sees an unknown key.
     if getattr(result, 'sensitive', None) is not None:
         payload['sensitive'] = py(result.sensitive)

@@ -14,6 +14,7 @@ import 'package:antigravity_mobile/data/db/app_database.dart';
 import 'package:antigravity_mobile/data/files/file_store.dart';
 import 'package:antigravity_mobile/data/index/embedding_index.dart';
 import 'package:antigravity_mobile/data/media/media_library.dart';
+import 'package:antigravity_mobile/data/media/scan_scope.dart';
 import 'package:antigravity_mobile/data/repositories/app_settings.dart';
 import 'package:antigravity_mobile/data/repositories/library_repository.dart';
 import 'package:antigravity_mobile/data/repositories/people_repository.dart';
@@ -138,6 +139,93 @@ void main() {
     rig.pc = rig.api;
   });
   tearDown(() => rig.dispose());
+
+  test(
+    'photos-only uses the full photo analysis and excludes videos',
+    () async {
+      await rig.choose();
+      await rig.settings.setMediaType(ScanMediaType.photos);
+      rig.library.setAlbum('cam', [
+        ...syntheticAssets(1),
+        const AssetInfo(
+          id: 'clip',
+          kind: 'video',
+          durationMs: 1000,
+          width: 1200,
+          height: 800,
+          modifiedAt: 1000,
+          takenAt: 1000,
+        ),
+      ]);
+      final caps = fixture('Capabilities.idle');
+      (caps['engines'] as Map)['sensitive_detection'] = true;
+      (caps['engines'] as Map)['body_embeddings'] = true;
+      rig.api.capabilities_ = Capabilities.fromJson(caps);
+      final engine = rig.engine();
+      await engine.start();
+      final options = rig.api.analyzeOptions.single;
+      expect(options.facesOnly, isFalse);
+      expect(options.detectBodies, isTrue);
+      expect(options.returnSensitive, isTrue);
+      expect(options.returnBodyEmbeddings, isTrue);
+      expect((await rig.media()).map((row) => row.kind), ['photo']);
+      await engine.dispose();
+    },
+  );
+
+  test('video duration restricts enumeration and the resumed queue', () async {
+    const limit = VideoDurationLimit.ten;
+    const scope = ScanMediaScope(type: ScanMediaType.videos, limit: limit);
+    AssetInfo video(String id, int? durationMs) => AssetInfo(
+      id: id,
+      kind: 'video',
+      durationMs: durationMs,
+      width: 1200,
+      height: 800,
+      modifiedAt: 1000,
+      takenAt: 1000,
+    );
+    final short = video('short', limit.milliseconds - 1);
+    final boundary = video('boundary', limit.milliseconds);
+    final unknown = video('unknown', null);
+    rig.library.setAlbum('cam', [
+      ...syntheticAssets(1),
+      short,
+      boundary,
+      unknown,
+    ]);
+    await rig.choose();
+    await rig.settings.setMediaType(ScanMediaType.videos);
+    await rig.settings.setVideoDurationLimit(limit);
+    final engine = rig.engine();
+    await engine.start();
+    expect((await rig.media()).map((row) => row.assetId), ['short']);
+    expect(engine.progress.total, 1);
+    expect(rig.api.analyzeCalls, isEmpty);
+
+    // An interrupted scan keeps the criteria used to build its queue.
+    await rig.settings.setActiveMediaScope(scope);
+    await rig.settings.setMediaType(ScanMediaType.photos);
+    await rig.repo.syncAssets([
+      ...syntheticAssets(1),
+      short,
+      boundary,
+      unknown,
+    ]);
+    await engine.start(enumerate: false);
+    expect(engine.progress.total, 1);
+    final states = {
+      for (final row in await rig.media()) row.assetId: row.scanStatus,
+    };
+    expect(states, {
+      'asset-1': 'pending',
+      'short': 'failed', // This rig has no video analyzer.
+      'boundary': 'pending',
+      'unknown': 'pending',
+    });
+    expect(rig.api.analyzeCalls, isEmpty);
+    await engine.dispose();
+  });
 
   test(
     'quick faces scope includes old and newly discovered media and retries only failures',
@@ -335,6 +423,47 @@ void main() {
       expect(await rig.repo.identityRescan.libraryActive(), isFalse);
       expect((await rig.repo.mediaById(unrelated))!.scanStatus, 'pending');
       await restarted.dispose();
+    },
+  );
+
+  test(
+    'library repair groups only after failed media is analyzed on resume',
+    () async {
+      final caps = fixture('Capabilities.idle');
+      (caps['engines'] as Map)['character_library_repair'] = true;
+      rig.api.capabilities_ = Capabilities.fromJson(caps);
+      final person = await seedPerson(rig.db, name: 'Sara');
+      final first = await seedMedia(rig.db, asset: 'asset-1');
+      final second = await seedMedia(rig.db, asset: 'asset-2');
+      await seedFace(rig.db, mediaId: first, personId: person);
+      await seedFace(rig.db, mediaId: second, personId: person);
+      rig.library.bytes['asset-1'] = Uint8List.fromList([1]);
+      rig.library.bytes['asset-2'] = Uint8List.fromList([2]);
+      rig.api.analyzeHandler = (bytes, _) async {
+        if (bytes.first == 2) {
+          throw const ApiException(code: 'invalid_image', message: 'Bad image');
+        }
+        return analysis(faces: []);
+      };
+      await rig.repo.identityRescan.queueLibrary();
+      final engine = rig.engine();
+      await engine.start(enumerate: false);
+
+      expect(engine.progress.phase, ScanPhase.paused);
+      expect(engine.progress.done, 1);
+      expect(engine.progress.failed, 1);
+      expect(await rig.repo.identityRescan.pending(second), isTrue);
+      expect(rig.api.groupingCalls, isEmpty);
+
+      rig.api.analyzeHandler = (_, _) async => analysis(faces: []);
+      await engine.start(enumerate: false);
+
+      expect(engine.progress.phase, ScanPhase.completed);
+      expect(engine.progress.done, 2);
+      expect(rig.api.analyzeCalls.map((bytes) => bytes.first), [1, 2, 2]);
+      expect(rig.api.groupingCalls, isNotEmpty);
+      expect(await rig.repo.identityRescan.libraryActive(), isFalse);
+      await engine.dispose();
     },
   );
 

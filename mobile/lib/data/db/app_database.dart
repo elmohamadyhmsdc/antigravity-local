@@ -47,6 +47,7 @@ class LibraryStats {
     IdentityGroups,
     Persons,
     Media,
+    MediaAlbumLinks,
     Faces,
     FaceSuppressions,
     KindOverrides,
@@ -98,7 +99,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump together with a new `if (from < N)` step in [migration] and a test in
   /// test/data/app_database_test.dart.
-  static const currentSchemaVersion = 20;
+  static const currentSchemaVersion = 22;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -378,6 +379,25 @@ class AppDatabase extends _$AppDatabase {
           'CREATE INDEX IF NOT EXISTS review_doubtful_person ON review_doubtful (person_id)',
         );
       }
+      if (from < 21) {
+        final columns = await customSelect('PRAGMA table_info(bodies)').get();
+        if (!columns.any((c) => c.read<String>('name') == 'osnet_v1')) {
+          await m.addColumn(bodies, bodies.osnetV1);
+        }
+      }
+      if (from < 22) {
+        final columns = await customSelect('PRAGMA table_info(media)').get();
+        if (!columns.any((c) => c.read<String>('name') == 'ai_origin')) {
+          await m.addColumn(media, media.aiOrigin);
+        }
+        final tables = await customSelect(
+          "SELECT name FROM sqlite_master WHERE name = 'media_album_links'",
+        ).get();
+        if (tables.isEmpty) await m.createTable(mediaAlbumLinks);
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS media_album_links_person ON media_album_links (person_id)',
+        );
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -391,8 +411,8 @@ class AppDatabase extends _$AppDatabase {
       SELECT
         (SELECT COUNT(*) FROM persons WHERE kind = 'person') AS people,
         (SELECT COUNT(*) FROM faces WHERE kind = 'person') AS faces,
-        (SELECT COUNT(*) FROM media WHERE kind = 'photo') AS photos,
-        (SELECT COUNT(*) FROM media WHERE kind = 'video') AS videos,
+        (SELECT COUNT(*) FROM media WHERE kind = 'photo' AND ai_origin IS NULL) AS photos,
+        (SELECT COUNT(*) FROM media WHERE kind = 'video' AND ai_origin IS NULL) AS videos,
         (SELECT COUNT(*) FROM faces WHERE person_id IS NULL AND review_dismissed = 0 AND kind = 'person') AS unsorted
       ''',
       readsFrom: {persons, faces, media},

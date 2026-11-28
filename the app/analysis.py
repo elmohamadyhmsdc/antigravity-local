@@ -108,6 +108,7 @@ class FrameAnalysis:
     # Same two, for the bodies of drawn characters (aligned with `characters`; None entries = no body).
     # Characters get exactly what people get: exposed / covered regions, chest / lower-body vectors, morphology.
     character_body_embeddings: Optional[list] = None
+    osnet_v1: Optional[list] = None
 
     @property
     def body_of_face(self) -> Dict[int, int]:

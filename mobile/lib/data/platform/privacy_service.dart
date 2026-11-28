@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 abstract interface class PrivacyService {
   Future<bool> authenticate(String title, String body);
   Future<bool> exportMedia(File file, String mime);
+  Future<String?> exportGeneratedMedia(File file, String mime);
 }
 
 class AndroidPrivacyService implements PrivacyService {
@@ -24,4 +25,11 @@ class AndroidPrivacyService implements PrivacyService {
         'mime': mime,
       }) ??
       false;
+
+  @override
+  Future<String?> exportGeneratedMedia(File file, String mime) =>
+      _channel.invokeMethod<String>('exportGeneratedMedia', {
+        'path': file.path,
+        'mime': mime,
+      });
 }

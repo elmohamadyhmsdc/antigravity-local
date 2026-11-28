@@ -17,6 +17,8 @@ class IdentityRescan {
   static const pendingSql =
       "EXISTS (SELECT 1 FROM settings s "
       "WHERE s.key = '$prefix' || media.id AND s.value = 'pending')";
+  static const _pendingScanSql =
+      "media.kind IN ('photo', 'video') AND media.ai_origin IS NULL AND $pendingSql";
 
   Future<int?> personId() async =>
       int.tryParse(await db.setting(_personKey) ?? '');
@@ -114,7 +116,10 @@ class IdentityRescan {
       await _clearScope();
       await db.customInsert(
         "INSERT INTO settings (key, value) "
-        "SELECT '$prefix' || id, 'pending' FROM (${_scopeSql('IS NOT NULL')})",
+        "SELECT '$prefix' || id, 'pending' FROM (${_scopeSql('IS NOT NULL')} "
+        "UNION SELECT m.id FROM media m JOIN bodies b ON b.media_id = m.id "
+        "WHERE m.kind IN ('photo', 'video') AND m.ai_origin IS NULL AND b.kind = 'person' "
+        "AND b.hidden = 0 AND b.ownership IS NOT 'none' AND b.osnet_v1 IS NULL)",
         updates: {db.settings},
       );
       await _resetScope();
@@ -152,7 +157,7 @@ class IdentityRescan {
   Future<bool> hasPending() async =>
       (await db
               .customSelect(
-                'SELECT 1 FROM media WHERE $pendingSql LIMIT 1',
+                'SELECT 1 FROM media WHERE $_pendingScanSql LIMIT 1',
                 readsFrom: {db.media, db.settings},
               )
               .get())
@@ -161,15 +166,15 @@ class IdentityRescan {
   Future<void> retryIncomplete() => db.transaction(() async {
     await db.customUpdate(
       '''DELETE FROM settings WHERE key IN (
-        SELECT 'video.job.' || media.id FROM media WHERE scan_status = 'done' AND $pendingSql
-        UNION ALL SELECT 'video.local.' || media.id FROM media WHERE scan_status = 'done' AND $pendingSql
+        SELECT 'video.job.' || media.id FROM media WHERE scan_status = 'done' AND $_pendingScanSql
+        UNION ALL SELECT 'video.local.' || media.id FROM media WHERE scan_status = 'done' AND $_pendingScanSql
       )''',
       updates: {db.settings},
     );
     await db.customUpdate(
       '''UPDATE media SET last_scanned_frame = CASE WHEN scan_status = 'done' THEN 0 ELSE last_scanned_frame END,
         scan_status = 'pending', scan_attempts = 0, scan_error = NULL
-        WHERE scan_status IN ('failed', 'done', 'skipped') AND $pendingSql''',
+        WHERE scan_status IN ('failed', 'done', 'skipped') AND $_pendingScanSql''',
       updates: {db.media},
     );
   });
@@ -199,7 +204,7 @@ class IdentityRescan {
   static String _scopeSql(String ownerFilter) =>
       '''
       SELECT m.id FROM media m
-      WHERE m.kind IN ('photo', 'video') AND m.id IN (
+      WHERE m.kind IN ('photo', 'video') AND m.ai_origin IS NULL AND m.id IN (
         SELECT media_id FROM faces WHERE person_id $ownerFilter AND hidden = 0
         UNION SELECT b.media_id FROM bodies b LEFT JOIN faces f ON f.id = b.face_id
           WHERE ${bodyOwner('b', 'f')} $ownerFilter AND b.hidden = 0
@@ -228,14 +233,14 @@ class IdentityRescan {
   Future<int> _resetScope() async {
     await db.customUpdate(
       '''DELETE FROM settings WHERE key IN (
-        SELECT 'video.job.' || media.id FROM media WHERE $pendingSql
-        UNION ALL SELECT 'video.local.' || media.id FROM media WHERE $pendingSql
+        SELECT 'video.job.' || media.id FROM media WHERE $_pendingScanSql
+        UNION ALL SELECT 'video.local.' || media.id FROM media WHERE $_pendingScanSql
       )''',
       updates: {db.settings},
     );
     return db.customUpdate(
       '''UPDATE media SET scan_status = 'pending', scan_attempts = 0,
-        scan_error = NULL, last_scanned_frame = 0 WHERE $pendingSql''',
+         scan_error = NULL, last_scanned_frame = 0 WHERE $_pendingScanSql''',
       updates: {db.media},
     );
   }

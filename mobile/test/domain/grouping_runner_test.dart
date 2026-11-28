@@ -246,7 +246,8 @@ void main() {
       }
       return _plan(request.mode);
     };
-    await both.repairLibrary();
+    final result = await both.repairLibrary();
+    expect(result.facesRepaired, 2);
     expect(await personOf(cover), person);
     expect(await personOf(confirmed), character);
     expect(await personOf(wrongPerson), isNull);

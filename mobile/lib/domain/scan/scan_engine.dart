@@ -8,6 +8,7 @@ import '../../data/api/mobile_api.dart';
 import '../../data/api/video_api.dart';
 import '../../data/db/app_database.dart';
 import '../../data/media/media_library.dart';
+import '../../data/media/scan_scope.dart';
 import '../../data/repositories/app_settings.dart';
 import '../../data/repositories/face_refresh.dart';
 import '../../data/repositories/library_repository.dart';
@@ -268,7 +269,9 @@ class ScanEngine {
   Future<void> resumeIfInterrupted() async {
     if (_active || _api() == null) return;
     final prefs = await _settings.load();
-    final outdated = await _repo.requeueOutdated();
+    final outdated = prefs.activeMediaScope == null
+        ? await _repo.requeueOutdated()
+        : 0;
     if (prefs.scanActive || outdated > 0) {
       await start(enumerate: false);
     }
@@ -478,7 +481,15 @@ class ScanEngine {
     }
     final selectedAlbums = albumIds ?? prefs.albumIds.toSet();
     if (enumerate) await _settings.setScanScopeAlbumIds(selectedAlbums);
-    _emit(const ScanProgress(phase: ScanPhase.preparing));
+    final requestedScope = enumerate
+        ? prefs.mediaScope
+        : prefs.activeMediaScope;
+    _emit(
+      ScanProgress(
+        phase: ScanPhase.preparing,
+        mediaType: requestedScope?.type ?? ScanMediaType.photos,
+      ),
+    );
     final caps = await api.capabilities();
     _canDetectCharacters = caps.engines.characterDetection;
     _canRepairCharacters = caps.engines.characterLibraryRepair;
@@ -532,6 +543,12 @@ class ScanEngine {
     final repairOnly =
         !rescanOnly &&
         (repairCharacters || (!enumerate && await repair.sessionActive()));
+    final mediaScope = enumerate && !repairCharacters
+        ? prefs.mediaScope
+        : prefs.activeMediaScope;
+    final mediaType = facesOnly || repairOnly || rescanOnly
+        ? ScanMediaType.all
+        : mediaScope?.type ?? ScanMediaType.photos;
     if ((repairOnly || rescanOnly) && !_canRepairCharacters) {
       await _pause(
         PauseReason.error,
@@ -597,6 +614,11 @@ class ScanEngine {
         await _pause(PauseReason.noAlbums);
         return;
       }
+      if (!repairCharacters) {
+        await _settings.setActiveMediaScope(
+          prefs.mediaScope.filtersMedia ? prefs.mediaScope : null,
+        );
+      }
       await _repo.resetScanning();
       await _repo.skipPending();
       // Only files in albums marked anime/cartoon are scanned for characters; a file
@@ -611,12 +633,16 @@ class ScanEngine {
       await for (final page in _media.photos(selectedAlbums)) {
         found += await _repo.syncAssets([
           for (final asset in page)
-            if (asset.kind != 'video' || prefs.scanVideos)
+            if ((mediaScope ?? prefs.mediaScope).includes(
+              asset.kind,
+              asset.durationMs,
+            ))
               asset.withIllustrated(illustrated.contains(asset.id)),
         ]);
         _emit(
           ScanProgress(
             phase: ScanPhase.preparing,
+            mediaType: mediaType,
             found: found.queued + found.unchanged,
             total: found.queued,
           ),
@@ -642,6 +668,7 @@ class ScanEngine {
       final counts = await _repo.scanCounts(
         characterRepairOnly: repairOnly,
         identityRescanOnly: rescanOnly,
+        scope: mediaScope,
       );
       alreadyDone = libraryRescan ? await rescan.libraryCompletedCount() : 0;
       initialTotal = alreadyDone + counts.remaining;
@@ -680,6 +707,7 @@ class ScanEngine {
           final remaining = await _repo.scanCounts(
             characterRepairOnly: repairOnly,
             identityRescanOnly: rescanOnly,
+            scope: mediaScope,
           );
           total = done + failed + remaining.remaining;
         }
@@ -695,6 +723,7 @@ class ScanEngine {
               : await _repo.nextPending(
                   characterRepairOnly: repairOnly,
                   identityRescanOnly: rescanOnly,
+                  scope: mediaScope,
                 );
           if (next == null || next.kind != 'photo' || _pauseRequested) {
             return null;
@@ -728,6 +757,7 @@ class ScanEngine {
       return ScanProgress(
         pausing: _pauseRequested,
         phase: phase,
+        mediaType: mediaType,
         repairingLibrary: libraryRescan,
         refreshingFaces: facesOnly,
         message:
@@ -771,6 +801,8 @@ class ScanEngine {
 
     Future<bool> groupNow({bool incremental = false}) async {
       await drainActions();
+      // Reconcile the library only after all scoped media has fresh evidence.
+      if (libraryRescan && await rescan.hasPending()) return false;
       if (_pauseRequested) return false;
       if (_api() == null) return false;
       _emit(_progress.copyWith(grouping: true));
@@ -821,6 +853,7 @@ class ScanEngine {
           : await _repo.claimNext(
               characterRepairOnly: repairOnly,
               identityRescanOnly: rescanOnly,
+              scope: mediaScope,
             );
       if (row == null) break;
       refreshedThrough = row.id;
@@ -954,6 +987,12 @@ class ScanEngine {
           await rescan.libraryActive() ||
           await _repo.faceRefresh.requested(),
     );
+    if (!facesOnly &&
+        !repairOnly &&
+        !rescanOnly &&
+        mediaScope?.filtersMedia == true) {
+      await _settings.setActiveMediaScope(null);
+    }
     _emit(
       snapshot(
         phase: ScanPhase.completed,

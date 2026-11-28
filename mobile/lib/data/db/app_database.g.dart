@@ -1162,6 +1162,17 @@ class $MediaTable extends Media with TableInfo<$MediaTable, MediaRow> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _aiOriginMeta = const VerificationMeta(
+    'aiOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> aiOrigin = GeneratedColumn<String>(
+    'ai_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1185,6 +1196,7 @@ class $MediaTable extends Media with TableInfo<$MediaTable, MediaRow> {
     sensitiveVersion,
     bodyEmbeddingVersion,
     garmentVersion,
+    aiOrigin,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1352,6 +1364,12 @@ class $MediaTable extends Media with TableInfo<$MediaTable, MediaRow> {
         ),
       );
     }
+    if (data.containsKey('ai_origin')) {
+      context.handle(
+        _aiOriginMeta,
+        aiOrigin.isAcceptableOrUnknown(data['ai_origin']!, _aiOriginMeta),
+      );
+    }
     return context;
   }
 
@@ -1445,6 +1463,10 @@ class $MediaTable extends Media with TableInfo<$MediaTable, MediaRow> {
         DriftSqlType.int,
         data['${effectivePrefix}garment_version'],
       )!,
+      aiOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ai_origin'],
+      ),
     );
   }
 
@@ -1476,6 +1498,7 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
   final int sensitiveVersion;
   final int bodyEmbeddingVersion;
   final int garmentVersion;
+  final String? aiOrigin;
   const MediaRow({
     required this.id,
     required this.assetId,
@@ -1498,6 +1521,7 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
     required this.sensitiveVersion,
     required this.bodyEmbeddingVersion,
     required this.garmentVersion,
+    this.aiOrigin,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1537,6 +1561,9 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
     map['sensitive_version'] = Variable<int>(sensitiveVersion);
     map['body_embedding_version'] = Variable<int>(bodyEmbeddingVersion);
     map['garment_version'] = Variable<int>(garmentVersion);
+    if (!nullToAbsent || aiOrigin != null) {
+      map['ai_origin'] = Variable<String>(aiOrigin);
+    }
     return map;
   }
 
@@ -1577,6 +1604,9 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
       sensitiveVersion: Value(sensitiveVersion),
       bodyEmbeddingVersion: Value(bodyEmbeddingVersion),
       garmentVersion: Value(garmentVersion),
+      aiOrigin: aiOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(aiOrigin),
     );
   }
 
@@ -1611,6 +1641,7 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
         json['bodyEmbeddingVersion'],
       ),
       garmentVersion: serializer.fromJson<int>(json['garmentVersion']),
+      aiOrigin: serializer.fromJson<String?>(json['aiOrigin']),
     );
   }
   @override
@@ -1638,6 +1669,7 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
       'sensitiveVersion': serializer.toJson<int>(sensitiveVersion),
       'bodyEmbeddingVersion': serializer.toJson<int>(bodyEmbeddingVersion),
       'garmentVersion': serializer.toJson<int>(garmentVersion),
+      'aiOrigin': serializer.toJson<String?>(aiOrigin),
     };
   }
 
@@ -1663,6 +1695,7 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
     int? sensitiveVersion,
     int? bodyEmbeddingVersion,
     int? garmentVersion,
+    Value<String?> aiOrigin = const Value.absent(),
   }) => MediaRow(
     id: id ?? this.id,
     assetId: assetId ?? this.assetId,
@@ -1687,6 +1720,7 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
     sensitiveVersion: sensitiveVersion ?? this.sensitiveVersion,
     bodyEmbeddingVersion: bodyEmbeddingVersion ?? this.bodyEmbeddingVersion,
     garmentVersion: garmentVersion ?? this.garmentVersion,
+    aiOrigin: aiOrigin.present ? aiOrigin.value : this.aiOrigin,
   );
   MediaRow copyWithCompanion(MediaCompanion data) {
     return MediaRow(
@@ -1735,6 +1769,7 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
       garmentVersion: data.garmentVersion.present
           ? data.garmentVersion.value
           : this.garmentVersion,
+      aiOrigin: data.aiOrigin.present ? data.aiOrigin.value : this.aiOrigin,
     );
   }
 
@@ -1761,7 +1796,8 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
           ..write('isSensitive: $isSensitive, ')
           ..write('sensitiveVersion: $sensitiveVersion, ')
           ..write('bodyEmbeddingVersion: $bodyEmbeddingVersion, ')
-          ..write('garmentVersion: $garmentVersion')
+          ..write('garmentVersion: $garmentVersion, ')
+          ..write('aiOrigin: $aiOrigin')
           ..write(')'))
         .toString();
   }
@@ -1789,6 +1825,7 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
     sensitiveVersion,
     bodyEmbeddingVersion,
     garmentVersion,
+    aiOrigin,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1814,7 +1851,8 @@ class MediaRow extends DataClass implements Insertable<MediaRow> {
           other.isSensitive == this.isSensitive &&
           other.sensitiveVersion == this.sensitiveVersion &&
           other.bodyEmbeddingVersion == this.bodyEmbeddingVersion &&
-          other.garmentVersion == this.garmentVersion);
+          other.garmentVersion == this.garmentVersion &&
+          other.aiOrigin == this.aiOrigin);
 }
 
 class MediaCompanion extends UpdateCompanion<MediaRow> {
@@ -1839,6 +1877,7 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
   final Value<int> sensitiveVersion;
   final Value<int> bodyEmbeddingVersion;
   final Value<int> garmentVersion;
+  final Value<String?> aiOrigin;
   const MediaCompanion({
     this.id = const Value.absent(),
     this.assetId = const Value.absent(),
@@ -1861,6 +1900,7 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
     this.sensitiveVersion = const Value.absent(),
     this.bodyEmbeddingVersion = const Value.absent(),
     this.garmentVersion = const Value.absent(),
+    this.aiOrigin = const Value.absent(),
   });
   MediaCompanion.insert({
     this.id = const Value.absent(),
@@ -1884,6 +1924,7 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
     this.sensitiveVersion = const Value.absent(),
     this.bodyEmbeddingVersion = const Value.absent(),
     this.garmentVersion = const Value.absent(),
+    this.aiOrigin = const Value.absent(),
   }) : assetId = Value(assetId),
        kind = Value(kind);
   static Insertable<MediaRow> custom({
@@ -1908,6 +1949,7 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
     Expression<int>? sensitiveVersion,
     Expression<int>? bodyEmbeddingVersion,
     Expression<int>? garmentVersion,
+    Expression<String>? aiOrigin,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1932,6 +1974,7 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
       if (bodyEmbeddingVersion != null)
         'body_embedding_version': bodyEmbeddingVersion,
       if (garmentVersion != null) 'garment_version': garmentVersion,
+      if (aiOrigin != null) 'ai_origin': aiOrigin,
     });
   }
 
@@ -1957,6 +2000,7 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
     Value<int>? sensitiveVersion,
     Value<int>? bodyEmbeddingVersion,
     Value<int>? garmentVersion,
+    Value<String?>? aiOrigin,
   }) {
     return MediaCompanion(
       id: id ?? this.id,
@@ -1980,6 +2024,7 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
       sensitiveVersion: sensitiveVersion ?? this.sensitiveVersion,
       bodyEmbeddingVersion: bodyEmbeddingVersion ?? this.bodyEmbeddingVersion,
       garmentVersion: garmentVersion ?? this.garmentVersion,
+      aiOrigin: aiOrigin ?? this.aiOrigin,
     );
   }
 
@@ -2049,6 +2094,9 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
     if (garmentVersion.present) {
       map['garment_version'] = Variable<int>(garmentVersion.value);
     }
+    if (aiOrigin.present) {
+      map['ai_origin'] = Variable<String>(aiOrigin.value);
+    }
     return map;
   }
 
@@ -2075,7 +2123,231 @@ class MediaCompanion extends UpdateCompanion<MediaRow> {
           ..write('isSensitive: $isSensitive, ')
           ..write('sensitiveVersion: $sensitiveVersion, ')
           ..write('bodyEmbeddingVersion: $bodyEmbeddingVersion, ')
-          ..write('garmentVersion: $garmentVersion')
+          ..write('garmentVersion: $garmentVersion, ')
+          ..write('aiOrigin: $aiOrigin')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $MediaAlbumLinksTable extends MediaAlbumLinks
+    with TableInfo<$MediaAlbumLinksTable, MediaAlbumLink> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MediaAlbumLinksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _mediaIdMeta = const VerificationMeta(
+    'mediaId',
+  );
+  @override
+  late final GeneratedColumn<int> mediaId = GeneratedColumn<int>(
+    'media_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES media (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _personIdMeta = const VerificationMeta(
+    'personId',
+  );
+  @override
+  late final GeneratedColumn<int> personId = GeneratedColumn<int>(
+    'person_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES persons (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [mediaId, personId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'media_album_links';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MediaAlbumLink> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('media_id')) {
+      context.handle(
+        _mediaIdMeta,
+        mediaId.isAcceptableOrUnknown(data['media_id']!, _mediaIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_mediaIdMeta);
+    }
+    if (data.containsKey('person_id')) {
+      context.handle(
+        _personIdMeta,
+        personId.isAcceptableOrUnknown(data['person_id']!, _personIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_personIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {mediaId, personId};
+  @override
+  MediaAlbumLink map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MediaAlbumLink(
+      mediaId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}media_id'],
+      )!,
+      personId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}person_id'],
+      )!,
+    );
+  }
+
+  @override
+  $MediaAlbumLinksTable createAlias(String alias) {
+    return $MediaAlbumLinksTable(attachedDatabase, alias);
+  }
+}
+
+class MediaAlbumLink extends DataClass implements Insertable<MediaAlbumLink> {
+  final int mediaId;
+  final int personId;
+  const MediaAlbumLink({required this.mediaId, required this.personId});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['media_id'] = Variable<int>(mediaId);
+    map['person_id'] = Variable<int>(personId);
+    return map;
+  }
+
+  MediaAlbumLinksCompanion toCompanion(bool nullToAbsent) {
+    return MediaAlbumLinksCompanion(
+      mediaId: Value(mediaId),
+      personId: Value(personId),
+    );
+  }
+
+  factory MediaAlbumLink.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MediaAlbumLink(
+      mediaId: serializer.fromJson<int>(json['mediaId']),
+      personId: serializer.fromJson<int>(json['personId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'mediaId': serializer.toJson<int>(mediaId),
+      'personId': serializer.toJson<int>(personId),
+    };
+  }
+
+  MediaAlbumLink copyWith({int? mediaId, int? personId}) => MediaAlbumLink(
+    mediaId: mediaId ?? this.mediaId,
+    personId: personId ?? this.personId,
+  );
+  MediaAlbumLink copyWithCompanion(MediaAlbumLinksCompanion data) {
+    return MediaAlbumLink(
+      mediaId: data.mediaId.present ? data.mediaId.value : this.mediaId,
+      personId: data.personId.present ? data.personId.value : this.personId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MediaAlbumLink(')
+          ..write('mediaId: $mediaId, ')
+          ..write('personId: $personId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(mediaId, personId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MediaAlbumLink &&
+          other.mediaId == this.mediaId &&
+          other.personId == this.personId);
+}
+
+class MediaAlbumLinksCompanion extends UpdateCompanion<MediaAlbumLink> {
+  final Value<int> mediaId;
+  final Value<int> personId;
+  final Value<int> rowid;
+  const MediaAlbumLinksCompanion({
+    this.mediaId = const Value.absent(),
+    this.personId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MediaAlbumLinksCompanion.insert({
+    required int mediaId,
+    required int personId,
+    this.rowid = const Value.absent(),
+  }) : mediaId = Value(mediaId),
+       personId = Value(personId);
+  static Insertable<MediaAlbumLink> custom({
+    Expression<int>? mediaId,
+    Expression<int>? personId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (mediaId != null) 'media_id': mediaId,
+      if (personId != null) 'person_id': personId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MediaAlbumLinksCompanion copyWith({
+    Value<int>? mediaId,
+    Value<int>? personId,
+    Value<int>? rowid,
+  }) {
+    return MediaAlbumLinksCompanion(
+      mediaId: mediaId ?? this.mediaId,
+      personId: personId ?? this.personId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (mediaId.present) {
+      map['media_id'] = Variable<int>(mediaId.value);
+    }
+    if (personId.present) {
+      map['person_id'] = Variable<int>(personId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MediaAlbumLinksCompanion(')
+          ..write('mediaId: $mediaId, ')
+          ..write('personId: $personId, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -5162,6 +5434,17 @@ class $BodiesTable extends Bodies with TableInfo<$BodiesTable, BodyRow> {
     type: DriftSqlType.blob,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _osnetV1Meta = const VerificationMeta(
+    'osnetV1',
+  );
+  @override
+  late final GeneratedColumn<Uint8List> osnetV1 = GeneratedColumn<Uint8List>(
+    'osnet_v1',
+    aliasedName,
+    true,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _linkMethodMeta = const VerificationMeta(
     'linkMethod',
   );
@@ -5373,6 +5656,7 @@ class $BodiesTable extends Bodies with TableInfo<$BodiesTable, BodyRow> {
     kpts,
     extent,
     appearance,
+    osnetV1,
     linkMethod,
     linkConfidence,
     weakFaceEmbedding,
@@ -5480,6 +5764,12 @@ class $BodiesTable extends Bodies with TableInfo<$BodiesTable, BodyRow> {
       context.handle(
         _appearanceMeta,
         appearance.isAcceptableOrUnknown(data['appearance']!, _appearanceMeta),
+      );
+    }
+    if (data.containsKey('osnet_v1')) {
+      context.handle(
+        _osnetV1Meta,
+        osnetV1.isAcceptableOrUnknown(data['osnet_v1']!, _osnetV1Meta),
       );
     }
     if (data.containsKey('link_method')) {
@@ -5670,6 +5960,10 @@ class $BodiesTable extends Bodies with TableInfo<$BodiesTable, BodyRow> {
         DriftSqlType.blob,
         data['${effectivePrefix}appearance'],
       ),
+      osnetV1: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}osnet_v1'],
+      ),
       linkMethod: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}link_method'],
@@ -5760,6 +6054,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
   final String? kpts;
   final String? extent;
   final Uint8List? appearance;
+  final Uint8List? osnetV1;
   final String? linkMethod;
   final double? linkConfidence;
   final Uint8List? weakFaceEmbedding;
@@ -5790,6 +6085,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
     this.kpts,
     this.extent,
     this.appearance,
+    this.osnetV1,
     this.linkMethod,
     this.linkConfidence,
     this.weakFaceEmbedding,
@@ -5834,6 +6130,9 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
     }
     if (!nullToAbsent || appearance != null) {
       map['appearance'] = Variable<Uint8List>(appearance);
+    }
+    if (!nullToAbsent || osnetV1 != null) {
+      map['osnet_v1'] = Variable<Uint8List>(osnetV1);
     }
     if (!nullToAbsent || linkMethod != null) {
       map['link_method'] = Variable<String>(linkMethod);
@@ -5907,6 +6206,9 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
       appearance: appearance == null && nullToAbsent
           ? const Value.absent()
           : Value(appearance),
+      osnetV1: osnetV1 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(osnetV1),
       linkMethod: linkMethod == null && nullToAbsent
           ? const Value.absent()
           : Value(linkMethod),
@@ -5973,6 +6275,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
       kpts: serializer.fromJson<String?>(json['kpts']),
       extent: serializer.fromJson<String?>(json['extent']),
       appearance: serializer.fromJson<Uint8List?>(json['appearance']),
+      osnetV1: serializer.fromJson<Uint8List?>(json['osnetV1']),
       linkMethod: serializer.fromJson<String?>(json['linkMethod']),
       linkConfidence: serializer.fromJson<double?>(json['linkConfidence']),
       weakFaceEmbedding: serializer.fromJson<Uint8List?>(
@@ -6012,6 +6315,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
       'kpts': serializer.toJson<String?>(kpts),
       'extent': serializer.toJson<String?>(extent),
       'appearance': serializer.toJson<Uint8List?>(appearance),
+      'osnetV1': serializer.toJson<Uint8List?>(osnetV1),
       'linkMethod': serializer.toJson<String?>(linkMethod),
       'linkConfidence': serializer.toJson<double?>(linkConfidence),
       'weakFaceEmbedding': serializer.toJson<Uint8List?>(weakFaceEmbedding),
@@ -6045,6 +6349,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
     Value<String?> kpts = const Value.absent(),
     Value<String?> extent = const Value.absent(),
     Value<Uint8List?> appearance = const Value.absent(),
+    Value<Uint8List?> osnetV1 = const Value.absent(),
     Value<String?> linkMethod = const Value.absent(),
     Value<double?> linkConfidence = const Value.absent(),
     Value<Uint8List?> weakFaceEmbedding = const Value.absent(),
@@ -6075,6 +6380,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
     kpts: kpts.present ? kpts.value : this.kpts,
     extent: extent.present ? extent.value : this.extent,
     appearance: appearance.present ? appearance.value : this.appearance,
+    osnetV1: osnetV1.present ? osnetV1.value : this.osnetV1,
     linkMethod: linkMethod.present ? linkMethod.value : this.linkMethod,
     linkConfidence: linkConfidence.present
         ? linkConfidence.value
@@ -6123,6 +6429,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
       appearance: data.appearance.present
           ? data.appearance.value
           : this.appearance,
+      osnetV1: data.osnetV1.present ? data.osnetV1.value : this.osnetV1,
       linkMethod: data.linkMethod.present
           ? data.linkMethod.value
           : this.linkMethod,
@@ -6180,6 +6487,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
           ..write('kpts: $kpts, ')
           ..write('extent: $extent, ')
           ..write('appearance: $appearance, ')
+          ..write('osnetV1: $osnetV1, ')
           ..write('linkMethod: $linkMethod, ')
           ..write('linkConfidence: $linkConfidence, ')
           ..write('weakFaceEmbedding: $weakFaceEmbedding, ')
@@ -6215,6 +6523,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
     kpts,
     extent,
     $driftBlobEquality.hash(appearance),
+    $driftBlobEquality.hash(osnetV1),
     linkMethod,
     linkConfidence,
     $driftBlobEquality.hash(weakFaceEmbedding),
@@ -6249,6 +6558,7 @@ class BodyRow extends DataClass implements Insertable<BodyRow> {
           other.kpts == this.kpts &&
           other.extent == this.extent &&
           $driftBlobEquality.equals(other.appearance, this.appearance) &&
+          $driftBlobEquality.equals(other.osnetV1, this.osnetV1) &&
           other.linkMethod == this.linkMethod &&
           other.linkConfidence == this.linkConfidence &&
           $driftBlobEquality.equals(
@@ -6290,6 +6600,7 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
   final Value<String?> kpts;
   final Value<String?> extent;
   final Value<Uint8List?> appearance;
+  final Value<Uint8List?> osnetV1;
   final Value<String?> linkMethod;
   final Value<double?> linkConfidence;
   final Value<Uint8List?> weakFaceEmbedding;
@@ -6320,6 +6631,7 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
     this.kpts = const Value.absent(),
     this.extent = const Value.absent(),
     this.appearance = const Value.absent(),
+    this.osnetV1 = const Value.absent(),
     this.linkMethod = const Value.absent(),
     this.linkConfidence = const Value.absent(),
     this.weakFaceEmbedding = const Value.absent(),
@@ -6351,6 +6663,7 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
     this.kpts = const Value.absent(),
     this.extent = const Value.absent(),
     this.appearance = const Value.absent(),
+    this.osnetV1 = const Value.absent(),
     this.linkMethod = const Value.absent(),
     this.linkConfidence = const Value.absent(),
     this.weakFaceEmbedding = const Value.absent(),
@@ -6387,6 +6700,7 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
     Expression<String>? kpts,
     Expression<String>? extent,
     Expression<Uint8List>? appearance,
+    Expression<Uint8List>? osnetV1,
     Expression<String>? linkMethod,
     Expression<double>? linkConfidence,
     Expression<Uint8List>? weakFaceEmbedding,
@@ -6418,6 +6732,7 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
       if (kpts != null) 'kpts': kpts,
       if (extent != null) 'extent': extent,
       if (appearance != null) 'appearance': appearance,
+      if (osnetV1 != null) 'osnet_v1': osnetV1,
       if (linkMethod != null) 'link_method': linkMethod,
       if (linkConfidence != null) 'link_confidence': linkConfidence,
       if (weakFaceEmbedding != null) 'weak_face_embedding': weakFaceEmbedding,
@@ -6451,6 +6766,7 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
     Value<String?>? kpts,
     Value<String?>? extent,
     Value<Uint8List?>? appearance,
+    Value<Uint8List?>? osnetV1,
     Value<String?>? linkMethod,
     Value<double?>? linkConfidence,
     Value<Uint8List?>? weakFaceEmbedding,
@@ -6482,6 +6798,7 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
       kpts: kpts ?? this.kpts,
       extent: extent ?? this.extent,
       appearance: appearance ?? this.appearance,
+      osnetV1: osnetV1 ?? this.osnetV1,
       linkMethod: linkMethod ?? this.linkMethod,
       linkConfidence: linkConfidence ?? this.linkConfidence,
       weakFaceEmbedding: weakFaceEmbedding ?? this.weakFaceEmbedding,
@@ -6540,6 +6857,9 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
     }
     if (appearance.present) {
       map['appearance'] = Variable<Uint8List>(appearance.value);
+    }
+    if (osnetV1.present) {
+      map['osnet_v1'] = Variable<Uint8List>(osnetV1.value);
     }
     if (linkMethod.present) {
       map['link_method'] = Variable<String>(linkMethod.value);
@@ -6610,6 +6930,7 @@ class BodiesCompanion extends UpdateCompanion<BodyRow> {
           ..write('kpts: $kpts, ')
           ..write('extent: $extent, ')
           ..write('appearance: $appearance, ')
+          ..write('osnetV1: $osnetV1, ')
           ..write('linkMethod: $linkMethod, ')
           ..write('linkConfidence: $linkConfidence, ')
           ..write('weakFaceEmbedding: $weakFaceEmbedding, ')
@@ -23318,6 +23639,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $IdentityGroupsTable identityGroups = $IdentityGroupsTable(this);
   late final $PersonsTable persons = $PersonsTable(this);
   late final $MediaTable media = $MediaTable(this);
+  late final $MediaAlbumLinksTable mediaAlbumLinks = $MediaAlbumLinksTable(
+    this,
+  );
   late final $FacesTable faces = $FacesTable(this);
   late final $FaceSuppressionsTable faceSuppressions = $FaceSuppressionsTable(
     this,
@@ -23396,6 +23720,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final Index mediaScanStatus = Index(
     'media_scan_status',
     'CREATE INDEX media_scan_status ON media (scan_status)',
+  );
+  late final Index mediaAlbumLinksPerson = Index(
+    'media_album_links_person',
+    'CREATE INDEX media_album_links_person ON media_album_links (person_id)',
   );
   late final Index facesPersonId = Index(
     'faces_person_id',
@@ -23509,6 +23837,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     identityGroups,
     persons,
     media,
+    mediaAlbumLinks,
     faces,
     faceSuppressions,
     kindOverrides,
@@ -23554,6 +23883,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     faceConfirmations,
     reviewDoubtful,
     mediaScanStatus,
+    mediaAlbumLinksPerson,
     facesPersonId,
     facesMediaId,
     facesTrackId,
@@ -23589,6 +23919,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('persons', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'media',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('media_album_links', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'persons',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('media_album_links', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -24331,6 +24675,26 @@ final class $$PersonsTableReferences
     );
   }
 
+  static MultiTypedResultKey<$MediaAlbumLinksTable, List<MediaAlbumLink>>
+  _mediaAlbumLinksRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.mediaAlbumLinks,
+    aliasName: 'persons__id__media_album_links__person_id',
+  );
+
+  $$MediaAlbumLinksTableProcessedTableManager get mediaAlbumLinksRefs {
+    final manager = $$MediaAlbumLinksTableTableManager(
+      $_db,
+      $_db.mediaAlbumLinks,
+    ).filter((f) => f.personId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _mediaAlbumLinksRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
   static MultiTypedResultKey<$FacesTable, List<FaceRow>> _facesRefsTable(
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
@@ -24838,6 +25202,31 @@ class $$PersonsTableFilterComposer
           ),
     );
     return composer;
+  }
+
+  Expression<bool> mediaAlbumLinksRefs(
+    Expression<bool> Function($$MediaAlbumLinksTableFilterComposer f) f,
+  ) {
+    final $$MediaAlbumLinksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.mediaAlbumLinks,
+      getReferencedColumn: (t) => t.personId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAlbumLinksTableFilterComposer(
+            $db: $db,
+            $table: $db.mediaAlbumLinks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
   }
 
   Expression<bool> facesRefs(
@@ -25557,6 +25946,31 @@ class $$PersonsTableAnnotationComposer
     return composer;
   }
 
+  Expression<T> mediaAlbumLinksRefs<T extends Object>(
+    Expression<T> Function($$MediaAlbumLinksTableAnnotationComposer a) f,
+  ) {
+    final $$MediaAlbumLinksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.mediaAlbumLinks,
+      getReferencedColumn: (t) => t.personId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAlbumLinksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.mediaAlbumLinks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
   Expression<T> facesRefs<T extends Object>(
     Expression<T> Function($$FacesTableAnnotationComposer a) f,
   ) {
@@ -26149,6 +26563,7 @@ class $$PersonsTableTableManager
           PersonRow,
           PrefetchHooks Function({
             bool groupId,
+            bool mediaAlbumLinksRefs,
             bool facesRefs,
             bool kindOverridesRefs,
             bool bodyClustersRefs,
@@ -26244,6 +26659,7 @@ class $$PersonsTableTableManager
           prefetchHooksCallback:
               ({
                 groupId = false,
+                mediaAlbumLinksRefs = false,
                 facesRefs = false,
                 kindOverridesRefs = false,
                 bodyClustersRefs = false,
@@ -26271,6 +26687,7 @@ class $$PersonsTableTableManager
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
+                    if (mediaAlbumLinksRefs) db.mediaAlbumLinks,
                     if (facesRefs) db.faces,
                     if (kindOverridesRefs) db.kindOverrides,
                     if (bodyClustersRefs) db.bodyClusters,
@@ -26329,6 +26746,27 @@ class $$PersonsTableTableManager
                       },
                   getPrefetchedDataCallback: (items) async {
                     return [
+                      if (mediaAlbumLinksRefs)
+                        await $_getPrefetchedData<
+                          PersonRow,
+                          $PersonsTable,
+                          MediaAlbumLink
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PersonsTableReferences
+                              ._mediaAlbumLinksRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PersonsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).mediaAlbumLinksRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.personId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
                       if (facesRefs)
                         await $_getPrefetchedData<
                           PersonRow,
@@ -26822,6 +27260,7 @@ typedef $$PersonsTableProcessedTableManager =
       PersonRow,
       PrefetchHooks Function({
         bool groupId,
+        bool mediaAlbumLinksRefs,
         bool facesRefs,
         bool kindOverridesRefs,
         bool bodyClustersRefs,
@@ -26870,6 +27309,7 @@ typedef $$MediaTableCreateCompanionBuilder =
       Value<int> sensitiveVersion,
       Value<int> bodyEmbeddingVersion,
       Value<int> garmentVersion,
+      Value<String?> aiOrigin,
     });
 typedef $$MediaTableUpdateCompanionBuilder =
     MediaCompanion Function({
@@ -26894,11 +27334,32 @@ typedef $$MediaTableUpdateCompanionBuilder =
       Value<int> sensitiveVersion,
       Value<int> bodyEmbeddingVersion,
       Value<int> garmentVersion,
+      Value<String?> aiOrigin,
     });
 
 final class $$MediaTableReferences
     extends BaseReferences<_$AppDatabase, $MediaTable, MediaRow> {
   $$MediaTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$MediaAlbumLinksTable, List<MediaAlbumLink>>
+  _mediaAlbumLinksRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.mediaAlbumLinks,
+    aliasName: 'media__id__media_album_links__media_id',
+  );
+
+  $$MediaAlbumLinksTableProcessedTableManager get mediaAlbumLinksRefs {
+    final manager = $$MediaAlbumLinksTableTableManager(
+      $_db,
+      $_db.mediaAlbumLinks,
+    ).filter((f) => f.mediaId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _mediaAlbumLinksRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 
   static MultiTypedResultKey<$FacesTable, List<FaceRow>> _facesRefsTable(
     _$AppDatabase db,
@@ -27171,6 +27632,36 @@ class $$MediaTableFilterComposer extends Composer<_$AppDatabase, $MediaTable> {
     column: $table.garmentVersion,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<String> get aiOrigin => $composableBuilder(
+    column: $table.aiOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> mediaAlbumLinksRefs(
+    Expression<bool> Function($$MediaAlbumLinksTableFilterComposer f) f,
+  ) {
+    final $$MediaAlbumLinksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.mediaAlbumLinks,
+      getReferencedColumn: (t) => t.mediaId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAlbumLinksTableFilterComposer(
+            $db: $db,
+            $table: $db.mediaAlbumLinks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 
   Expression<bool> facesRefs(
     Expression<bool> Function($$FacesTableFilterComposer f) f,
@@ -27486,6 +27977,11 @@ class $$MediaTableOrderingComposer
     column: $table.garmentVersion,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get aiOrigin => $composableBuilder(
+    column: $table.aiOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$MediaTableAnnotationComposer
@@ -27583,6 +28079,34 @@ class $$MediaTableAnnotationComposer
     column: $table.garmentVersion,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get aiOrigin =>
+      $composableBuilder(column: $table.aiOrigin, builder: (column) => column);
+
+  Expression<T> mediaAlbumLinksRefs<T extends Object>(
+    Expression<T> Function($$MediaAlbumLinksTableAnnotationComposer a) f,
+  ) {
+    final $$MediaAlbumLinksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.mediaAlbumLinks,
+      getReferencedColumn: (t) => t.mediaId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAlbumLinksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.mediaAlbumLinks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 
   Expression<T> facesRefs<T extends Object>(
     Expression<T> Function($$FacesTableAnnotationComposer a) f,
@@ -27799,6 +28323,7 @@ class $$MediaTableTableManager
           (MediaRow, $$MediaTableReferences),
           MediaRow,
           PrefetchHooks Function({
+            bool mediaAlbumLinksRefs,
             bool facesRefs,
             bool bodiesRefs,
             bool mediaDetectionsRefs,
@@ -27843,6 +28368,7 @@ class $$MediaTableTableManager
                 Value<int> sensitiveVersion = const Value.absent(),
                 Value<int> bodyEmbeddingVersion = const Value.absent(),
                 Value<int> garmentVersion = const Value.absent(),
+                Value<String?> aiOrigin = const Value.absent(),
               }) => MediaCompanion(
                 id: id,
                 assetId: assetId,
@@ -27865,6 +28391,7 @@ class $$MediaTableTableManager
                 sensitiveVersion: sensitiveVersion,
                 bodyEmbeddingVersion: bodyEmbeddingVersion,
                 garmentVersion: garmentVersion,
+                aiOrigin: aiOrigin,
               ),
           createCompanionCallback:
               ({
@@ -27889,6 +28416,7 @@ class $$MediaTableTableManager
                 Value<int> sensitiveVersion = const Value.absent(),
                 Value<int> bodyEmbeddingVersion = const Value.absent(),
                 Value<int> garmentVersion = const Value.absent(),
+                Value<String?> aiOrigin = const Value.absent(),
               }) => MediaCompanion.insert(
                 id: id,
                 assetId: assetId,
@@ -27911,6 +28439,7 @@ class $$MediaTableTableManager
                 sensitiveVersion: sensitiveVersion,
                 bodyEmbeddingVersion: bodyEmbeddingVersion,
                 garmentVersion: garmentVersion,
+                aiOrigin: aiOrigin,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -27922,6 +28451,7 @@ class $$MediaTableTableManager
               .toList(),
           prefetchHooksCallback:
               ({
+                mediaAlbumLinksRefs = false,
                 facesRefs = false,
                 bodiesRefs = false,
                 mediaDetectionsRefs = false,
@@ -27934,6 +28464,7 @@ class $$MediaTableTableManager
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
+                    if (mediaAlbumLinksRefs) db.mediaAlbumLinks,
                     if (facesRefs) db.faces,
                     if (bodiesRefs) db.bodies,
                     if (mediaDetectionsRefs) db.mediaDetections,
@@ -27946,6 +28477,27 @@ class $$MediaTableTableManager
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
                     return [
+                      if (mediaAlbumLinksRefs)
+                        await $_getPrefetchedData<
+                          MediaRow,
+                          $MediaTable,
+                          MediaAlbumLink
+                        >(
+                          currentTable: table,
+                          referencedTable: $$MediaTableReferences
+                              ._mediaAlbumLinksRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$MediaTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).mediaAlbumLinksRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.mediaId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
                       if (facesRefs)
                         await $_getPrefetchedData<
                           MediaRow,
@@ -28127,6 +28679,7 @@ typedef $$MediaTableProcessedTableManager =
       (MediaRow, $$MediaTableReferences),
       MediaRow,
       PrefetchHooks Function({
+        bool mediaAlbumLinksRefs,
         bool facesRefs,
         bool bodiesRefs,
         bool mediaDetectionsRefs,
@@ -28136,6 +28689,363 @@ typedef $$MediaTableProcessedTableManager =
         bool equipmentPhotosRefs,
         bool personMediaMovesRefs,
       })
+    >;
+typedef $$MediaAlbumLinksTableCreateCompanionBuilder =
+    MediaAlbumLinksCompanion Function({
+      required int mediaId,
+      required int personId,
+      Value<int> rowid,
+    });
+typedef $$MediaAlbumLinksTableUpdateCompanionBuilder =
+    MediaAlbumLinksCompanion Function({
+      Value<int> mediaId,
+      Value<int> personId,
+      Value<int> rowid,
+    });
+
+final class $$MediaAlbumLinksTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $MediaAlbumLinksTable, MediaAlbumLink> {
+  $$MediaAlbumLinksTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $MediaTable _mediaIdTable(_$AppDatabase db) =>
+      db.media.createAlias('media_album_links__media_id__media__id');
+
+  $$MediaTableProcessedTableManager get mediaId {
+    final $_column = $_itemColumn<int>('media_id')!;
+
+    final manager = $$MediaTableTableManager(
+      $_db,
+      $_db.media,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_mediaIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $PersonsTable _personIdTable(_$AppDatabase db) =>
+      db.persons.createAlias('media_album_links__person_id__persons__id');
+
+  $$PersonsTableProcessedTableManager get personId {
+    final $_column = $_itemColumn<int>('person_id')!;
+
+    final manager = $$PersonsTableTableManager(
+      $_db,
+      $_db.persons,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_personIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$MediaAlbumLinksTableFilterComposer
+    extends Composer<_$AppDatabase, $MediaAlbumLinksTable> {
+  $$MediaAlbumLinksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$MediaTableFilterComposer get mediaId {
+    final $$MediaTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.mediaId,
+      referencedTable: $db.media,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaTableFilterComposer(
+            $db: $db,
+            $table: $db.media,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PersonsTableFilterComposer get personId {
+    final $$PersonsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.personId,
+      referencedTable: $db.persons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PersonsTableFilterComposer(
+            $db: $db,
+            $table: $db.persons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$MediaAlbumLinksTableOrderingComposer
+    extends Composer<_$AppDatabase, $MediaAlbumLinksTable> {
+  $$MediaAlbumLinksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$MediaTableOrderingComposer get mediaId {
+    final $$MediaTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.mediaId,
+      referencedTable: $db.media,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaTableOrderingComposer(
+            $db: $db,
+            $table: $db.media,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PersonsTableOrderingComposer get personId {
+    final $$PersonsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.personId,
+      referencedTable: $db.persons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PersonsTableOrderingComposer(
+            $db: $db,
+            $table: $db.persons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$MediaAlbumLinksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MediaAlbumLinksTable> {
+  $$MediaAlbumLinksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$MediaTableAnnotationComposer get mediaId {
+    final $$MediaTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.mediaId,
+      referencedTable: $db.media,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaTableAnnotationComposer(
+            $db: $db,
+            $table: $db.media,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PersonsTableAnnotationComposer get personId {
+    final $$PersonsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.personId,
+      referencedTable: $db.persons,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PersonsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.persons,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$MediaAlbumLinksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MediaAlbumLinksTable,
+          MediaAlbumLink,
+          $$MediaAlbumLinksTableFilterComposer,
+          $$MediaAlbumLinksTableOrderingComposer,
+          $$MediaAlbumLinksTableAnnotationComposer,
+          $$MediaAlbumLinksTableCreateCompanionBuilder,
+          $$MediaAlbumLinksTableUpdateCompanionBuilder,
+          (MediaAlbumLink, $$MediaAlbumLinksTableReferences),
+          MediaAlbumLink,
+          PrefetchHooks Function({bool mediaId, bool personId})
+        > {
+  $$MediaAlbumLinksTableTableManager(
+    _$AppDatabase db,
+    $MediaAlbumLinksTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MediaAlbumLinksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MediaAlbumLinksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MediaAlbumLinksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> mediaId = const Value.absent(),
+                Value<int> personId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MediaAlbumLinksCompanion(
+                mediaId: mediaId,
+                personId: personId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required int mediaId,
+                required int personId,
+                Value<int> rowid = const Value.absent(),
+              }) => MediaAlbumLinksCompanion.insert(
+                mediaId: mediaId,
+                personId: personId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MediaAlbumLinksTable, MediaAlbumLink>(table),
+                  $$MediaAlbumLinksTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({mediaId = false, personId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (mediaId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.mediaId,
+                                referencedTable:
+                                    $$MediaAlbumLinksTableReferences
+                                        ._mediaIdTable(db),
+                                referencedColumn:
+                                    $$MediaAlbumLinksTableReferences
+                                        ._mediaIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+                    if (personId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.personId,
+                                referencedTable:
+                                    $$MediaAlbumLinksTableReferences
+                                        ._personIdTable(db),
+                                referencedColumn:
+                                    $$MediaAlbumLinksTableReferences
+                                        ._personIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$MediaAlbumLinksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MediaAlbumLinksTable,
+      MediaAlbumLink,
+      $$MediaAlbumLinksTableFilterComposer,
+      $$MediaAlbumLinksTableOrderingComposer,
+      $$MediaAlbumLinksTableAnnotationComposer,
+      $$MediaAlbumLinksTableCreateCompanionBuilder,
+      $$MediaAlbumLinksTableUpdateCompanionBuilder,
+      (MediaAlbumLink, $$MediaAlbumLinksTableReferences),
+      MediaAlbumLink,
+      PrefetchHooks Function({bool mediaId, bool personId})
     >;
 typedef $$FacesTableCreateCompanionBuilder =
     FacesCompanion Function({
@@ -30771,6 +31681,7 @@ typedef $$BodiesTableCreateCompanionBuilder =
       Value<String?> kpts,
       Value<String?> extent,
       Value<Uint8List?> appearance,
+      Value<Uint8List?> osnetV1,
       Value<String?> linkMethod,
       Value<double?> linkConfidence,
       Value<Uint8List?> weakFaceEmbedding,
@@ -30803,6 +31714,7 @@ typedef $$BodiesTableUpdateCompanionBuilder =
       Value<String?> kpts,
       Value<String?> extent,
       Value<Uint8List?> appearance,
+      Value<Uint8List?> osnetV1,
       Value<String?> linkMethod,
       Value<double?> linkConfidence,
       Value<Uint8List?> weakFaceEmbedding,
@@ -31216,6 +32128,11 @@ class $$BodiesTableFilterComposer
 
   ColumnFilters<Uint8List> get appearance => $composableBuilder(
     column: $table.appearance,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get osnetV1 => $composableBuilder(
+    column: $table.osnetV1,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -31789,6 +32706,11 @@ class $$BodiesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<Uint8List> get osnetV1 => $composableBuilder(
+    column: $table.osnetV1,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get linkMethod => $composableBuilder(
     column: $table.linkMethod,
     builder: (column) => ColumnOrderings(column),
@@ -32017,6 +32939,9 @@ class $$BodiesTableAnnotationComposer
     column: $table.appearance,
     builder: (column) => column,
   );
+
+  GeneratedColumn<Uint8List> get osnetV1 =>
+      $composableBuilder(column: $table.osnetV1, builder: (column) => column);
 
   GeneratedColumn<String> get linkMethod => $composableBuilder(
     column: $table.linkMethod,
@@ -32582,6 +33507,7 @@ class $$BodiesTableTableManager
                 Value<String?> kpts = const Value.absent(),
                 Value<String?> extent = const Value.absent(),
                 Value<Uint8List?> appearance = const Value.absent(),
+                Value<Uint8List?> osnetV1 = const Value.absent(),
                 Value<String?> linkMethod = const Value.absent(),
                 Value<double?> linkConfidence = const Value.absent(),
                 Value<Uint8List?> weakFaceEmbedding = const Value.absent(),
@@ -32612,6 +33538,7 @@ class $$BodiesTableTableManager
                 kpts: kpts,
                 extent: extent,
                 appearance: appearance,
+                osnetV1: osnetV1,
                 linkMethod: linkMethod,
                 linkConfidence: linkConfidence,
                 weakFaceEmbedding: weakFaceEmbedding,
@@ -32644,6 +33571,7 @@ class $$BodiesTableTableManager
                 Value<String?> kpts = const Value.absent(),
                 Value<String?> extent = const Value.absent(),
                 Value<Uint8List?> appearance = const Value.absent(),
+                Value<Uint8List?> osnetV1 = const Value.absent(),
                 Value<String?> linkMethod = const Value.absent(),
                 Value<double?> linkConfidence = const Value.absent(),
                 Value<Uint8List?> weakFaceEmbedding = const Value.absent(),
@@ -32674,6 +33602,7 @@ class $$BodiesTableTableManager
                 kpts: kpts,
                 extent: extent,
                 appearance: appearance,
+                osnetV1: osnetV1,
                 linkMethod: linkMethod,
                 linkConfidence: linkConfidence,
                 weakFaceEmbedding: weakFaceEmbedding,
@@ -48004,6 +48933,8 @@ class $AppDatabaseManager {
       $$PersonsTableTableManager(_db, _db.persons);
   $$MediaTableTableManager get media =>
       $$MediaTableTableManager(_db, _db.media);
+  $$MediaAlbumLinksTableTableManager get mediaAlbumLinks =>
+      $$MediaAlbumLinksTableTableManager(_db, _db.mediaAlbumLinks);
   $$FacesTableTableManager get faces =>
       $$FacesTableTableManager(_db, _db.faces);
   $$FaceSuppressionsTableTableManager get faceSuppressions =>

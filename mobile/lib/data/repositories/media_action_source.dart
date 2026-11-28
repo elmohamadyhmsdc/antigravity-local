@@ -44,6 +44,11 @@ class MediaActionSource {
     if (row == null) {
       throw const FormatException('This original is no longer in the library.');
     }
+    if (row.aiOrigin != null) {
+      throw const FormatException(
+        'This AI-generated file is excluded from analysis.',
+      );
+    }
     MediaDetection? target;
     if (targetDetectionId != null) {
       final occurrences = await queries.watchDetections(mediaId).first;

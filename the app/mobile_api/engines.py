@@ -60,6 +60,8 @@ class InsightEngines:
         self._outline_engine = None
         self._sensitive_detector = None
         self._embedder = None
+        self._body_reid = None
+        self._reid_unavailable = False
         self._isolate_scans = bool(isolate_scans)
         from .scan_worker import ScanWorker
         self._scan_worker = ScanWorker(log) if isolate_scans else None
@@ -95,6 +97,16 @@ class InsightEngines:
                 return worker.analyze(img, options)
             self.load(faces=True)  # character mode also needs faces (real-face filter)
             res = analysis.analyze_frame(self._face_app, self._body, img, options)
+            if res.bodies and options.detect_bodies and not self._reid_unavailable:
+                from body_reid import BodyReid, MODEL
+                try:
+                    if MODEL.is_file():
+                        if self._body_reid is None:
+                            self._body_reid = BodyReid()
+                        res.osnet_v1 = self._body_reid.describe(img, res.bodies)
+                except Exception as exc:
+                    self._log(f"[scan] whole-body descriptors unavailable: {type(exc).__name__}")
+                    self._reid_unavailable = True
             if getattr(options, "outlines", False):
                 if self._outline_engine is None:
                     from outlines import OutlineEngine
@@ -339,6 +351,8 @@ class InsightEngines:
             self._outline_engine = None
             self._sensitive_detector = None
             self._embedder = None
+            self._body_reid = None
+            self._reid_unavailable = False
         gc.collect()
         try:
             # Clearing an idle engine must not import PyTorch or create a CUDA

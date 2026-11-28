@@ -14,10 +14,12 @@ import 'move_without_asking_tile.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
 import '../review/review_screen.dart';
+import '../scan/scan_media_selector.dart';
 import '../scan/scan_progress_card.dart';
 import '../shared/empty_state.dart';
 import '../shared/screen_layout.dart';
 import '../../ui/actions/action_section.dart';
+import '../../ui/scaffolds/sheet_scaffold.dart';
 
 final insightsProvider = StreamProvider.autoDispose<LibraryInsights>(
   (ref) => InsightsRepository(ref.watch(databaseProvider)).watch(),
@@ -33,6 +35,8 @@ final _libraryRepairRequestedProvider = StreamProvider.autoDispose<bool>(
 final _faceRefreshRequestedProvider = StreamProvider.autoDispose<bool>(
   (ref) => ref.watch(libraryRepositoryProvider).faceRefresh.watchRequested(),
 );
+
+enum _GroupingRepairAction { rebuild, rescan }
 
 /// S3 — Library & Scanning settings screen.
 /// Unifies album sources, scan defaults, grouping, insights, and analysis.
@@ -74,28 +78,77 @@ class _LibrarySettingsScreenState extends ConsumerState<LibrarySettingsScreen> {
     }
   }
 
-  Future<void> _confirmRegroup() async {
+  Future<void> _chooseGroupingRepair() async {
     final l10n = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
+    final action = await SheetScaffold.show<_GroupingRepairAction>(
       context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(l10n.regroupTitle),
-        content: Text(l10n.regroupConfirmation),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.regroupAction),
-          ),
-        ],
+      builder: (context) => Consumer(
+        builder: (context, ref, _) {
+          final sorting = ref.watch(manualSortRunningProvider);
+          final scanning = ref.watch(scanProgressProvider).value?.isActive == true;
+          final repairRequested =
+              ref.watch(_libraryRepairRequestedProvider).value ?? false;
+          final repairWaiting = repairRequested && scanning;
+          return SheetScaffold(
+            title: l10n.groupingRepairTitle,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  key: const Key('settings-regroup-library'),
+                  leading: const Icon(Icons.restart_alt),
+                  title: Text(l10n.regroupTitle),
+                  subtitle: Text(sorting ? l10n.sorting : l10n.regroupHint),
+                  onTap: sorting
+                      ? null
+                      : () => Navigator.pop(
+                          context,
+                          _GroupingRepairAction.rebuild,
+                        ),
+                ),
+                ListTile(
+                  key: const Key('settings-repair-library-identities'),
+                  leading: const Icon(Icons.manage_search_outlined),
+                  title: Text(
+                    repairRequested && !scanning
+                        ? l10n.libraryIdentityRepairContinue
+                        : l10n.libraryIdentityRepairTitle,
+                  ),
+                  subtitle: Text(
+                    repairWaiting
+                        ? l10n.libraryIdentityRepairQueued
+                        : l10n.libraryIdentityRepairHint,
+                  ),
+                  onTap: repairWaiting
+                      ? null
+                      : () => Navigator.pop(
+                          context,
+                          _GroupingRepairAction.rescan,
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
-    if (confirmed == true && mounted) {
-      await sortNow(context, ref, rebuild: true);
+    if (!mounted) return;
+    switch (action) {
+      case _GroupingRepairAction.rebuild:
+        final confirmed = await confirm(
+          context,
+          title: l10n.regroupTitle,
+          body: l10n.regroupConfirmation,
+          confirmLabel: l10n.regroupAction,
+          cancelLabel: l10n.cancel,
+        );
+        if (confirmed && mounted) await sortNow(context, ref, rebuild: true);
+      case _GroupingRepairAction.rescan:
+        final repairRequested =
+            ref.read(_libraryRepairRequestedProvider).value ?? false;
+        await _requestLibraryScan(resume: repairRequested);
+      case null:
+        return;
     }
   }
 
@@ -330,26 +383,22 @@ class _LibrarySettingsScreenState extends ConsumerState<LibrarySettingsScreen> {
               const SizedBox(height: 16),
             ],
           ),
+          Card(
+            child: ScanMediaSelector(
+              settings: settings,
+              enabled: !progress.isActive,
+            ),
+          ),
           ActionSection(
             key: const Key('library-scan-section'),
             title: 'Scan preferences',
             icon: Icons.document_scanner_outlined,
-            subtitle:
-                '${settings.scanVideos ? 'Photos & videos' : 'Photos'} · ${settings.scanBodies ? 'Faces & bodies' : 'Faces'}',
+            subtitle: settings.scanBodies ? 'Faces & bodies' : 'Faces',
             children: [
               // --- Section 3: Scan Options & Video Sampling ---
               Card(
                 child: Column(
                   children: [
-                    SwitchListTile(
-                      key: const Key('scan-videos'),
-                      value: settings.scanVideos,
-                      title: Text(l10n.includeVideos),
-                      subtitle: Text(l10n.includeVideosHint),
-                      onChanged: progress.isActive
-                          ? null
-                          : settingsStore.setScanVideos,
-                    ),
                     if (settings.scanVideos)
                       VideoScanModeSelector(
                         mode: settings.videoScanMode,
@@ -470,37 +519,18 @@ class _LibrarySettingsScreenState extends ConsumerState<LibrarySettingsScreen> {
             subtitle: l10n.groupingAutomaticHint,
             children: [
               ListTile(
-                key: const Key('settings-regroup-library'),
-                contentPadding: EdgeInsets.zero,
-                leading: sorting
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.restart_alt),
-                title: Text(l10n.regroupTitle),
-                subtitle: Text(sorting ? l10n.sorting : l10n.regroupHint),
-                onTap: sorting ? null : _confirmRegroup,
-              ),
-              ListTile(
-                key: const Key('settings-repair-library-identities'),
+                key: const Key('settings-grouping-repair'),
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.auto_fix_high_outlined),
-                title: Text(
-                  repairRequested && !progress.isActive
-                      ? l10n.libraryIdentityRepairContinue
-                      : l10n.libraryIdentityRepairTitle,
-                ),
+                title: Text(l10n.groupingRepairTitle),
                 subtitle: Text(
-                  repairRequested && progress.isActive
+                  !repairRequested
+                      ? (sorting ? l10n.sorting : l10n.groupingRepairHint)
+                      : progress.isActive
                       ? l10n.libraryIdentityRepairQueued
-                      : l10n.libraryIdentityRepairHint,
+                      : l10n.libraryIdentityRepairContinue,
                 ),
-                onTap:
-                    _requestingLibraryScan ||
-                        (repairRequested && progress.isActive)
-                    ? null
-                    : () => _requestLibraryScan(resume: repairRequested),
+                onTap: _requestingLibraryScan ? null : _chooseGroupingRepair,
               ),
               ListTile(
                 key: const Key('settings-quick-face-scan'),

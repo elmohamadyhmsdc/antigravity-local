@@ -50,6 +50,7 @@ GroupingModel buildPersonModel(
   int personId,
   List<FaceVector> faces, {
   int cap = groupingMemberCap,
+  Set<int> trusted = const {},
 }) {
   assert(faces.isNotEmpty);
   final unit = [for (final f in faces) _normalized(f.embedding)];
@@ -57,7 +58,7 @@ GroupingModel buildPersonModel(
   final dim = unit.first.length; // 512 for people, 768 for characters
   final sum = Float64List(dim);
   for (var i = 0; i < unit.length; i++) {
-    final w = q[i] * q[i];
+    final w = q[i] * q[i] * (trusted.contains(i) ? 2 : 1);
     final e = unit[i];
     for (var d = 0; d < dim; d++) {
       sum[d] += e[d] * w;
@@ -66,6 +67,9 @@ GroupingModel buildPersonModel(
   final proto = _normalized(Float32List.fromList(sum));
   final order = List<int>.generate(faces.length, (i) => i)
     ..sort((a, b) {
+      final trustedA = trusted.contains(a);
+      final trustedB = trusted.contains(b);
+      if (trustedA != trustedB) return trustedA ? -1 : 1;
       final byQuality = q[b].compareTo(q[a]);
       return byQuality != 0 ? byQuality : a.compareTo(b); // best first, stable
     });
@@ -92,6 +96,7 @@ GroupingModel robustPersonModel(
   int personId,
   List<FaceVector> faces, {
   int cap = groupingMemberCap,
+  Set<int> trusted = const {},
 }) {
   final selection = selectIdentity(
     [
@@ -105,21 +110,35 @@ GroupingModel robustPersonModel(
     floor: 0.30,
     minToTrim: 6,
     dedupe: false,
+    trusted: trusted,
     medoidSample:
         40, // this runs on every grouping round for every person: keep it cheap
   );
   final keptIds = {for (final f in selection.kept) f.id};
-  final clean = [
+  final keptIndices = [
     for (var i = 0; i < faces.length; i++)
-      if (keptIds.contains(i)) faces[i],
+      if (keptIds.contains(i)) i,
   ];
+  final clean = [for (final i in keptIndices) faces[i]];
   if (clean.isEmpty) return buildPersonModel(personId, faces, cap: cap);
-  final base = buildPersonModel(personId, clean, cap: cap);
+  final trustedKept = {
+    for (var i = 0; i < keptIndices.length; i++)
+      if (trusted.contains(keptIndices[i])) i,
+  };
+  final base = buildPersonModel(
+    personId,
+    clean,
+    cap: cap,
+    trusted: trustedKept,
+  );
   if (clean.length <= cap) return base;
 
   final unit = [for (final f in clean) _normalized(f.embedding)];
   final byQuality = List<int>.generate(clean.length, (i) => i)
     ..sort((a, b) {
+      final trustedA = trustedKept.contains(a);
+      final trustedB = trustedKept.contains(b);
+      if (trustedA != trustedB) return trustedA ? -1 : 1;
       final c = clean[b].quality.compareTo(clean[a].quality);
       return c != 0 ? c : a.compareTo(b);
     });
@@ -183,7 +202,7 @@ Future<String?> activeEmbeddingModel(AppDatabase db, String kind) async {
 String? frameKeyOf(int? mediaId, int? frameNumber) =>
     mediaId == null ? null : '$mediaId:${frameNumber ?? ''}';
 
-const _derivedLinks = ['appearance', 'weak_face', 'event_outfit'];
+const _derivedLinks = ['appearance', 'weak_face', 'event_outfit', 'face_body'];
 
 /// Event-context window (matches person_linking.GroupingParams.event_window_ms): identified bodies
 /// further than this from every faceless body are not sent.
@@ -244,7 +263,8 @@ class GroupingInputs {
     for (final pid in people) {
       final rows = await _db
           .customSelect(
-            "SELECT id, quality_score, embedding, "
+            "SELECT id, quality_score, embedding, EXISTS (SELECT 1 FROM face_confirmations c "
+            "WHERE c.face_id = faces.id AND c.person_id = faces.person_id) AS confirmed, "
             "(SELECT value FROM settings WHERE key = '${FaceRefresh.evidencePrefix}' || faces.id) AS face_refresh "
             "FROM faces WHERE person_id = ? AND face_px >= ? AND hidden = 0 AND (ownership IS NULL OR ownership != 'none') AND (?3 IS NULL OR model_id = ?3) AND NOT EXISTS (SELECT 1 FROM review_doubtful d WHERE d.face_id = faces.id AND d.person_id = faces.person_id)",
             variables: [
@@ -252,35 +272,45 @@ class GroupingInputs {
               Variable.withReal(_minPx),
               Variable<String>(libraryModel),
             ],
-            readsFrom: {_db.faces, _db.settings},
+            readsFrom: {
+              _db.faces,
+              _db.settings,
+              _db.faceConfirmations,
+              _db.reviewDoubtful,
+            },
           )
           .get();
       // A person whose faces did not change keeps the model of the last round: grouping runs every
       // 100 new faces, and only a few people change between two runs.
       var idSum = 0, maxId = 0, revisions = 0;
+      final confirmed = <int>[];
       for (final r in rows) {
         final id = r.read<int>('id');
         idSum += id;
+        if (r.read<bool>('confirmed')) confirmed.add(id);
         if (id > maxId) maxId = id;
         revisions +=
             int.tryParse(r.readNullable<String>('face_refresh') ?? '') ?? 0;
       }
-      final signature = '$cap:${rows.length}:$idSum:$maxId:$revisions';
+      final signature =
+          '$cap:${rows.length}:$idSum:$maxId:$revisions:${Object.hashAllUnordered(confirmed)}';
       final cached = _modelCache[pid];
       if (cached != null && cached.$1 == signature) {
         out.add(cached.$2);
         continue;
       }
       final faces = <FaceVector>[];
+      final trusted = <int>{};
       for (final r in rows) {
         final v = _vector(r.read<Uint8List>('embedding'));
         final quality = r.read<double>('quality_score');
         if (v != null && quality.isFinite) {
+          if (r.read<bool>('confirmed')) trusted.add(faces.length);
           faces.add(FaceVector(v, quality));
         }
       }
       if (faces.isEmpty) continue;
-      final model = robustPersonModel(pid, faces, cap: cap);
+      final model = robustPersonModel(pid, faces, cap: cap, trusted: trusted);
       _modelCache[pid] = (signature, model);
       out.add(model);
       // never hold the screen for more than a frame or two: the scan, Pause and every other screen
@@ -473,18 +503,38 @@ class GroupingInputs {
     final rows = await _db
         .customSelect(
           '''
-          SELECT b.id, b.media_id, b.frame_number, b.appearance, b.weak_face_embedding, b.score,
+          SELECT b.id, b.media_id, b.frame_number, b.appearance, b.weak_face_embedding, b.weak_face_quality, b.score,
+                 CASE WHEN b.link_method = 'manual' OR (b.face_id IS NULL AND (b.person_id IS NULL OR ?2))
+                      OR (bf.person_id IS NOT NULL
+                        AND (TRIM(COALESCE(p.name, '')) != '' OR EXISTS (
+                          SELECT 1 FROM face_confirmations c WHERE c.face_id = bf.id AND c.person_id = bf.person_id))
+                        AND NOT EXISTS (
+                          SELECT 1 FROM review_doubtful d WHERE d.face_id = bf.id AND d.person_id = bf.person_id))
+                      THEN b.osnet_v1 END AS osnet_v1,
                  b.face_id, b.link_method, ${bodyOwner('b', 'bf')} AS owner_id, m.taken_at AS taken_at
           FROM bodies b LEFT JOIN faces bf ON bf.id = b.face_id LEFT JOIN media m ON m.id = b.media_id
-          WHERE b.kind = ? AND (b.ownership IS NULL OR b.ownership != 'none') AND b.hidden = 0
+          LEFT JOIN persons p ON p.id = bf.person_id
+          WHERE b.kind = ?1 AND (b.ownership IS NULL OR b.ownership != 'none') AND b.hidden = 0
           ORDER BY b.id
           ''',
-          variables: [Variable.withString(kind)],
-          readsFrom: {_db.bodies, _db.faces, _db.media, _db.bodyRejections},
+          variables: [
+            Variable.withString(kind),
+            Variable.withBool(dropDerived),
+          ],
+          readsFrom: {
+            _db.bodies,
+            _db.faces,
+            _db.media,
+            _db.bodyRejections,
+            _db.reviewDoubtful,
+            _db.persons,
+            _db.faceConfirmations,
+          },
         )
         .get();
 
     final all = <GroupingBody>[];
+    var hasLooseReid = false;
     final looseWithEvidenceMedia = <int?>{};
     final looseTimes =
         <int>[]; // taken_at of faceless bodies with an outfit (event context)
@@ -498,6 +548,8 @@ class GroupingInputs {
       }
       final appearance = r.readNullable<Uint8List>('appearance');
       final weak = r.readNullable<Uint8List>('weak_face_embedding');
+      final reid = r.readNullable<Uint8List>('osnet_v1');
+      final weakQuality = r.readNullable<double>('weak_face_quality');
       final score = r.read<double>('score');
       final body = GroupingBody(
         id: r.read<int>('id'),
@@ -506,6 +558,11 @@ class GroupingInputs {
         anchorPersonId: anchor,
         appearance: appearance == null ? null : _appearance(appearance),
         weakFaceEmbedding: weak == null ? null : _vector(weak),
+        osnetV1: kind == 'person' && reid?.length == 512 ? reid : null,
+        weakFaceQuality:
+            weak != null && weakQuality != null && weakQuality.isFinite
+            ? weakQuality.clamp(0.0, 1.0).toDouble()
+            : null,
         detectionScore: score.isFinite
             ? score.clamp(0.0, 1.0).toDouble()
             : null,
@@ -513,8 +570,11 @@ class GroupingInputs {
         takenAt: r.readNullable<int>('taken_at'),
       );
       all.add(body);
+      if (anchor == null && body.osnetV1 != null) hasLooseReid = true;
       if (anchor == null &&
-          (body.appearance != null || body.weakFaceEmbedding != null)) {
+          (body.appearance != null ||
+              body.weakFaceEmbedding != null ||
+              body.osnetV1 != null)) {
         looseWithEvidenceMedia.add(body.mediaId);
         final t = body.takenAt;
         if (t != null && body.appearance != null) looseTimes.add(t);
@@ -526,7 +586,9 @@ class GroupingInputs {
         if ((looseWithEvidenceMedia.contains(b.mediaId) &&
                 (b.anchorPersonId != null ||
                     b.appearance != null ||
-                    b.weakFaceEmbedding != null)) ||
+                    b.weakFaceEmbedding != null ||
+                    b.osnetV1 != null)) ||
+            (hasLooseReid && b.anchorPersonId != null && b.osnetV1 != null) ||
             _anchorForEvent(b, looseTimes))
           b,
     ];
@@ -581,6 +643,7 @@ class GroupingInputs {
                 AND NOT EXISTS (SELECT 1 FROM datasets d WHERE d.person_id = p.id)
                 AND NOT EXISTS (SELECT 1 FROM loras l WHERE l.person_id = p.id)
                 ${forRebuild ? '''
+                AND NOT EXISTS (SELECT 1 FROM media_album_links l WHERE l.person_id = p.id)
                 AND p.group_id IS NULL
                 AND NOT EXISTS (SELECT 1 FROM face_confirmations c WHERE c.person_id = p.id)
                 AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.person_id = p.id AND f.ownership IS NOT NULL)

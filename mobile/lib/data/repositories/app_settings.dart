@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import '../db/app_database.dart';
+import '../media/scan_scope.dart';
 import 'artifact_context.dart';
 import 'action_frames.dart';
 import 'face_refresh.dart';
+import 'ai_media_repository.dart' show AiMediaRepository;
 
 abstract final class SettingKeys {
   static const strictness = 'grouping.strictness';
@@ -14,12 +16,14 @@ abstract final class SettingKeys {
   /// Albums the user marked as anime/cartoon: scanned for characters (plus clear real faces).
   static const characterAlbumIds = 'scan.character_albums';
   static const scanVideos = 'scan.videos';
+  static const videoDurationLimit = 'scan.video_duration_limit';
   static const frameInterval = 'scan.frame_interval';
   static const adaptiveVideoSampling = 'scan.adaptive_video_sampling';
   static const videoScanMode = 'scan.video_mode';
   static const maxSide = 'scan.max_side';
   static const scanActive = 'scan.active';
   static const scanScopeAlbumIds = 'scan.scope_albums';
+  static const activeMediaScope = 'scan.active_media_scope';
   static const modelId = 'library.model_id';
   static const lastBackupAt = 'backup.last_at';
 
@@ -38,6 +42,7 @@ abstract final class SettingKeys {
     scanBodies,
     characterAlbumIds,
     scanVideos,
+    videoDurationLimit,
     frameInterval,
     adaptiveVideoSampling,
     videoScanMode,
@@ -49,6 +54,7 @@ abstract final class SettingKeys {
 
   static bool isBackedUp(String key) =>
       backedUp.contains(key) ||
+      key.startsWith(AiMediaRepository.digestPrefix) ||
       key.startsWith(artifactContextPrefix) ||
       key.startsWith(actionCatalogPrefix) ||
       key.startsWith('video.coverage.') ||
@@ -76,19 +82,23 @@ class SettingsSnapshot {
     this.albumIds = const [],
     this.scanBodies = true,
     this.characterAlbumIds = const [],
-    this.scanVideos = true,
+    bool scanVideos = true,
+    ScanMediaType? mediaType,
+    this.videoDurationLimit = VideoDurationLimit.any,
     this.frameInterval = 1.0,
     this.adaptiveVideoSampling = true,
     this.videoScanMode = VideoScanMode.quick,
     this.maxSide = defaultMaxSide,
     this.scanActive = false,
     this.scanScopeAlbumIds = const [],
+    this.activeMediaScope,
     this.modelId,
     this.lastBackupAt,
     this.reviewAdvanced = false,
     this.autoOrganizeEnabled = true,
     this.saveSidecarEnabled = true,
-  });
+  }) : mediaType =
+           mediaType ?? (scanVideos ? ScanMediaType.all : ScanMediaType.photos);
 
   factory SettingsSnapshot.fromMap(Map<String, String> m) {
     final strictness = m[SettingKeys.strictness];
@@ -115,7 +125,12 @@ class SettingsSnapshot {
       albumIds: ids(SettingKeys.albumIds),
       scanBodies: (m[SettingKeys.scanBodies] ?? '1') != '0',
       characterAlbumIds: ids(SettingKeys.characterAlbumIds),
-      scanVideos: (m[SettingKeys.scanVideos] ?? '1') != '0',
+      mediaType: switch (m[SettingKeys.scanVideos]) {
+        '0' => ScanMediaType.photos,
+        'only' => ScanMediaType.videos,
+        _ => ScanMediaType.all,
+      },
+      videoDurationLimit: _durationLimit(m[SettingKeys.videoDurationLimit]),
       adaptiveVideoSampling: m[SettingKeys.adaptiveVideoSampling] != '0',
       videoScanMode: m[SettingKeys.videoScanMode] == 'detailed'
           ? VideoScanMode.detailed
@@ -128,6 +143,7 @@ class SettingsSnapshot {
       maxSide: side == null ? defaultMaxSide : side.clamp(800, 4096),
       scanActive: m[SettingKeys.scanActive] == '1',
       scanScopeAlbumIds: ids(SettingKeys.scanScopeAlbumIds),
+      activeMediaScope: _readActiveMediaScope(m[SettingKeys.activeMediaScope]),
       modelId: m[SettingKeys.modelId],
       lastBackupAt: backup == null
           ? null
@@ -138,6 +154,21 @@ class SettingsSnapshot {
     );
   }
 
+  static VideoDurationLimit _durationLimit(String? name) =>
+      VideoDurationLimit.values.firstWhere(
+        (limit) => limit.name == name,
+        orElse: () => VideoDurationLimit.any,
+      );
+
+  static ScanMediaScope? _readActiveMediaScope(String? stored) {
+    final parts = stored?.split(':');
+    if (parts == null || parts.length != 2) return null;
+    final type = ScanMediaType.values.where((type) => type.name == parts.first);
+    return type.isEmpty
+        ? null
+        : ScanMediaScope(type: type.single, limit: _durationLimit(parts.last));
+  }
+
   final String
   strictness; // strict | balanced | loose (person_linking.STRICTNESS)
   final double qualityGate; // faces below this quality are not stored
@@ -146,7 +177,11 @@ class SettingsSnapshot {
   final bool scanBodies;
   final List<String>
   characterAlbumIds; // subset of albumIds marked anime/cartoon
-  final bool scanVideos;
+  final ScanMediaType mediaType;
+  final VideoDurationLimit videoDurationLimit;
+  bool get scanVideos => mediaType != ScanMediaType.photos;
+  ScanMediaScope get mediaScope =>
+      ScanMediaScope(type: mediaType, limit: videoDurationLimit);
   final double frameInterval;
   final bool adaptiveVideoSampling;
   final VideoScanMode videoScanMode;
@@ -154,6 +189,7 @@ class SettingsSnapshot {
   final bool
   scanActive; // a scan was started and not finished/paused: resume it after a restart
   final List<String> scanScopeAlbumIds;
+  final ScanMediaScope? activeMediaScope;
   final String? modelId; // embedding model of this library (never mix models)
   final DateTime? lastBackupAt;
 
@@ -176,6 +212,7 @@ class AppSettings {
                 ...SettingKeys.backedUp,
                 SettingKeys.scanActive,
                 SettingKeys.scanScopeAlbumIds,
+                SettingKeys.activeMediaScope,
                 SettingKeys.lastBackupAt,
                 SettingKeys.reviewAdvanced,
               ]),
@@ -193,6 +230,7 @@ class AppSettings {
               ...SettingKeys.backedUp,
               SettingKeys.scanActive,
               SettingKeys.scanScopeAlbumIds,
+              SettingKeys.activeMediaScope,
               SettingKeys.lastBackupAt,
               SettingKeys.reviewAdvanced,
             ]),
@@ -230,7 +268,17 @@ class AppSettings {
   );
 
   Future<void> setScanVideos(bool value) =>
-      _put(SettingKeys.scanVideos, value ? '1' : '0');
+      setMediaType(value ? ScanMediaType.all : ScanMediaType.photos);
+
+  Future<void> setMediaType(ScanMediaType type) =>
+      _put(SettingKeys.scanVideos, switch (type) {
+        ScanMediaType.photos => '0',
+        ScanMediaType.all => '1',
+        ScanMediaType.videos => 'only',
+      });
+
+  Future<void> setVideoDurationLimit(VideoDurationLimit limit) =>
+      _put(SettingKeys.videoDurationLimit, limit.name);
 
   Future<void> setFrameInterval(double value) =>
       _put(SettingKeys.frameInterval, value.clamp(0.25, 60).toString());
@@ -249,6 +297,11 @@ class AppSettings {
   Future<void> setScanScopeAlbumIds(Iterable<String> ids) => _put(
     SettingKeys.scanScopeAlbumIds,
     jsonEncode(ids.toSet().toList()..sort()),
+  );
+
+  Future<void> setActiveMediaScope(ScanMediaScope? scope) => _put(
+    SettingKeys.activeMediaScope,
+    scope == null ? '' : '${scope.type.name}:${scope.limit.name}',
   );
 
   Future<void> setModelId(String value) => _put(SettingKeys.modelId, value);

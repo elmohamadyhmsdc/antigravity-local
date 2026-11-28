@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -271,6 +272,79 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     }
   }
 
+  Future<void> _toggleAiLabel(BuildContext context, MediaRow media) async {
+    final l = AppLocalizations.of(context);
+    final marking = media.aiOrigin == null;
+    if (marking) {
+      final agreed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(l.aiGeneratedMark),
+          content: Text(l.aiGeneratedMarkHelp),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(l.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(l.aiGeneratedMark),
+            ),
+          ],
+        ),
+      );
+      if (agreed != true || !mounted) return;
+    }
+    try {
+      final repo = ref.read(aiMediaRepositoryProvider);
+      final library = ref.read(mediaLibraryProvider);
+      File? original;
+      if (marking && library is OriginalMediaLibrary) {
+        try {
+          original = await (library as OriginalMediaLibrary).originalFile(
+            media.assetId,
+          );
+        } on Exception {
+          // The stored MediaStore ID still protects a file without a readable original.
+        }
+      }
+      if (!mounted) return;
+      await ref
+          .read(scanEngineProvider)
+          .runLibraryAction(
+            () => marking
+                ? repo.mark(media.id, original: original)
+                : repo.unmark(media.id),
+          );
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              marking ? l.aiGeneratedExcluded : l.aiGeneratedQueued,
+            ),
+          ),
+        );
+    } catch (e) {
+      if (context.mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.peopleActionError('$e'))));
+    }
+  }
+
+  Future<void> _addAiAlbum(BuildContext context, MediaRow media) async {
+    final l = AppLocalizations.of(context);
+    final choice = await pickPerson(
+      context,
+      title: l.aiGeneratedAlbums,
+      allowNew: false,
+      kind: 'all',
+    );
+    final person = choice?.personId;
+    if (!mounted || person == null) return;
+    await ref.read(aiMediaRepositoryProvider).addToAlbum(media.id, person);
+  }
+
   Future<void> _fileKindMenu(BuildContext context, MediaRow media) async {
     final l10n = AppLocalizations.of(context);
     final corrections = ref.read(kindCorrectionsProvider);
@@ -319,6 +393,14 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   }
 
   void _showStudioMenu(BuildContext context, MediaRow media) {
+    if (media.aiOrigin != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).aiGeneratedExcluded),
+        ),
+      );
+      return;
+    }
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
 
@@ -653,33 +735,44 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
       onAction: (d, action) =>
           _dispatchDetectionAction(context, d, action, people),
       durationMs: media.durationMs,
-      onDetect: () => _startTargetedDetect(context, media),
+      onDetect: media.aiOrigin == null
+          ? () => _startTargetedDetect(context, media)
+          : null,
     ).whenComplete(() {
       if (mounted) setState(() => _detailsOpen = false);
     });
   }
 
   void _startTargetedDetect(BuildContext context, MediaRow media) {
-    if (_targetedBusy) return;
+    if (_targetedBusy || media.aiOrigin != null) return;
     TargetedDetectSheet.show(
       context: context,
       allowAnimeFaces: media.kind == 'photo',
-      onStart: (kind, isRoiMode) => _prepareTargetedDetect(media, kind, isRoiMode),
+      onStart: (kind, isRoiMode) =>
+          _prepareTargetedDetect(media, kind, isRoiMode),
     );
   }
 
-  Future<void> _prepareTargetedDetect(MediaRow media, String kind, bool selectArea) async {
+  Future<void> _prepareTargetedDetect(
+    MediaRow media,
+    String kind,
+    bool selectArea,
+  ) async {
     if (_targetedBusy) return;
     setState(() => _targetedBusy = true);
     try {
-      final bytes = await ref.read(mediaLibraryProvider).viewerImage(media.assetId, maxSide: 2560);
+      final bytes = await ref
+          .read(mediaLibraryProvider)
+          .viewerImage(media.assetId, maxSide: 2560);
       if (!mounted) return;
       if (bytes == null) throw StateError('Could not open this photo.');
       BBox? roi;
       if (selectArea) {
-        roi = await Navigator.of(context).push<BBox>(MaterialPageRoute(
-          builder: (_) => TargetedRegionScreen(bytes: bytes, kind: kind),
-        ));
+        roi = await Navigator.of(context).push<BBox>(
+          MaterialPageRoute(
+            builder: (_) => TargetedRegionScreen(bytes: bytes, kind: kind),
+          ),
+        );
         if (roi == null || !mounted) return;
       }
       await _submitTargetedDetect(media, kind, roi, bytes);
@@ -704,25 +797,33 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     final api = ref.read(mobileApiProvider);
     if (api == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Connect to your PC first to run AI detection')),
+        const SnackBar(
+          content: Text('Connect to your PC first to run AI detection'),
+        ),
       );
       return;
     }
     final engine = ref.read(scanEngineProvider);
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(SnackBar(
-      content: Text(engine.isRunning
-          ? AppLocalizations.of(context).scanPhotoActionWaiting
-          : 'Scanning selected area...'),
-      duration: const Duration(days: 1),
-    ));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          engine.isRunning
+              ? AppLocalizations.of(context).scanPhotoActionWaiting
+              : 'Scanning selected area...',
+        ),
+        duration: const Duration(days: 1),
+      ),
+    );
     final response = await engine.runLibraryAction(() async {
       if (mounted) {
         messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(const SnackBar(
-          content: Text('Scanning selected area...'),
-          duration: Duration(days: 1),
-        ));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Scanning selected area...'),
+            duration: Duration(days: 1),
+          ),
+        );
       }
       return api.analyzeTargeted(bytes, targetKind: kind, roi: roi);
     });
@@ -730,13 +831,18 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (_mediaIds[_currentIndex] != media.id) return;
     final first = response.detections.firstOrNull;
-    if (kind == 'anime_face' && (first?.embedding == null || first?.cropJpeg == null)) {
-      throw StateError('The PC returned no character identity. Update the PC server and retry.');
+    if (kind == 'anime_face' &&
+        (first?.embedding == null || first?.cropJpeg == null)) {
+      throw StateError(
+        'The PC returned no character identity. Update the PC server and retry.',
+      );
     }
     final targetBBox = first?.bbox ?? roi;
     if (targetBBox == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No detection found. Try selecting a smaller area.')),
+        const SnackBar(
+          content: Text('No detection found. Try selecting a smaller area.'),
+        ),
       );
       return;
     }
@@ -753,7 +859,9 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
           mediaId: media.id,
           kind: kind,
           bbox: targetBBox,
-          label: kind == 'anime_face' ? name : (name.isNotEmpty ? name : (first?.label ?? 'custom')),
+          label: kind == 'anime_face'
+              ? name
+              : (name.isNotEmpty ? name : (first?.label ?? 'custom')),
           personId: personId,
           outline: first?.outline,
           keypoints: first?.keypoints,
@@ -766,7 +874,9 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
           scope: scope,
         );
         final service = ref.read(targetedDetectionServiceProvider);
-        final res = await ref.read(scanEngineProvider).runLibraryAction(() => service.apply(entry));
+        final res = await ref
+            .read(scanEngineProvider)
+            .runLibraryAction(() => service.apply(entry));
         if (!mounted) return;
         setState(() {
           if (kind == 'area') {
@@ -781,8 +891,11 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
         });
         UndoSnackbar.show(
           context: context,
-          message: kind == 'anime_face' ? 'Saved anime face' : 'Saved detection',
-          onUndo: () => engine.runLibraryAction(() => service.undo(res.undoToken)),
+          message: kind == 'anime_face'
+              ? 'Saved anime face'
+              : 'Saved detection',
+          onUndo: () =>
+              engine.runLibraryAction(() => service.undo(res.undoToken)),
         );
       },
     );
@@ -863,7 +976,15 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
                 onRedetect: () => redetectFlow(context, ref, mediaId: media.id),
                 onChangeFileKind: () => _fileKindMenu(context, media),
                 onLens: () => _searchGoogleLens(context, media),
-                onDetailedScan: () => _requestDetailedScan(context, media),
+                onDetailedScan: media.aiOrigin == null
+                    ? () => _requestDetailedScan(context, media)
+                    : null,
+                onAiLabel: media.aiOrigin == 'studio'
+                    ? null
+                    : () => _toggleAiLabel(context, media),
+                onAiAlbum: media.aiOrigin != null
+                    ? () => _addAiAlbum(context, media)
+                    : null,
                 videoScanLabel: videoCoverage == VideoScanMode.quick
                     ? l10n.videoQuickComplete
                     : videoCoverage == VideoScanMode.detailed

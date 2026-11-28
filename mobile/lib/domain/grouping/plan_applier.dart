@@ -205,7 +205,7 @@ class PlanApplier {
     GroupingPlanResponse plan,
   ) => _db.transaction(() async {
     await _db.customUpdate(
-      "UPDATE bodies SET person_id = NULL, link_method = NULL, link_confidence = NULL WHERE link_method IN ('appearance', 'weak_face', 'event_outfit') AND bodies.kind = ? AND NOT EXISTS (SELECT 1 FROM persons p WHERE p.id = bodies.person_id AND p.grouping_locked = 1)",
+      "UPDATE bodies SET person_id = NULL, link_method = NULL, link_confidence = NULL WHERE link_method IN ('appearance', 'weak_face', 'event_outfit', 'face_body') AND bodies.kind = ? AND NOT EXISTS (SELECT 1 FROM persons p WHERE p.id = bodies.person_id AND p.grouping_locked = 1)",
       variables: [Variable.withString(kind)],
       updates: {_db.bodies},
     );
@@ -217,7 +217,21 @@ class PlanApplier {
           !l.confidence.isFinite ||
           l.confidence < 0 ||
           l.confidence > 1 ||
+          l.method == 'body_reid' ||
           isClothingOnlyLink(l.method)) {
+        continue;
+      }
+      if (l.method == 'face_body' &&
+          (await _db
+                  .customSelect(
+                    'SELECT ${bodySharesFrameWithPerson('?1', '?2')} AS conflict',
+                    variables: [
+                      Variable.withInt(l.bodyId),
+                      Variable.withInt(l.personId),
+                    ],
+                  )
+                  .getSingle())
+              .read<bool>('conflict')) {
         continue;
       }
       linked += await _db.customUpdate(

@@ -367,7 +367,20 @@ class PeopleRepository {
         await (_db.update(_db.persons)..where((p) => p.id.equals(id))).write(
           PersonsCompanion(name: Value(saved)),
         );
+    if (renamed > 0 && saved != null) await _requestGrouping();
     return renamed > 0 && saved != null;
+  }
+
+  static const feedbackRevisionKey = 'grouping.feedback.pending';
+
+  Future<void> _requestGrouping() async {
+    if (kind != 'person') return;
+    await _db.customUpdate(
+      "INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT(key) "
+      "DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+      variables: [Variable.withString(feedbackRevisionKey)],
+      updates: {_db.settings},
+    );
   }
 
   Future<void> setAvatar(int personId, int faceId) async {
@@ -508,6 +521,7 @@ class PeopleRepository {
       ],
       updates: {_db.faceConfirmations},
     );
+    await _requestGrouping();
     await _db.customUpdate(
       'DELETE FROM review_doubtful WHERE face_id IN ($marks)',
       variables: [for (final i in ids) Variable.withInt(i)],
@@ -942,6 +956,13 @@ class PeopleRepository {
       final s = Variable.withInt(sourceId);
       final t = Variable.withInt(targetId);
 
+      await _db.customInsert(
+        'INSERT OR IGNORE INTO media_album_links (media_id, person_id) '
+        'SELECT media_id, ? FROM media_album_links WHERE person_id = ?',
+        variables: [t, s],
+        updates: {_db.mediaAlbumLinks},
+      );
+
       await IdentityRescan(_db).retarget(sourceId, targetId);
 
       await mergeActionPersonReferences(_db, sourceId, targetId);
@@ -1124,6 +1145,69 @@ class PeopleRepository {
 
   // ---- bodies ---------------------------------------------------------------------
 
+  Future<List<QueryRow>> _confirmableBodies(int a, int b, int? personId) => _db
+      .customSelect(
+        '''
+          SELECT b.id, b.media_id, ${bodyOwner('b', 'f')} AS owner FROM bodies b
+          LEFT JOIN faces f ON f.id = b.face_id
+          WHERE b.id IN (?1, ?2) AND b.kind = 'person' AND b.hidden = 0
+            AND b.ownership IS NOT 'none' AND b.media_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM body_distinct d WHERE
+              (d.body_a = ?1 AND d.body_b = ?2) OR (d.body_a = ?2 AND d.body_b = ?1))
+            AND NOT ${bodyConflictWithPerson('b.id', '?3')}
+            AND NOT ${bodySharesFrameWithPerson('b.id', '?3')}
+            AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = b.id AND r.person_id = ?3)
+        ''',
+        variables: [
+          Variable.withInt(a),
+          Variable.withInt(b),
+          Variable<int>(personId),
+        ],
+      )
+      .get();
+
+  Future<void> confirmBodyAppearance(int bodyId, int personId) =>
+      _db.transaction(() async {
+        final rows = await _confirmableBodies(bodyId, bodyId, personId);
+        if (rows.isNotEmpty &&
+            rows.single.readNullable<int>('owner') == null &&
+            (await person(personId))?.kind == 'person') {
+          await linkBody(bodyId, personId);
+        }
+      });
+
+  /// Confirm just the two compared appearances. Recheck their current owners
+  /// inside the transaction because grouping can run while the picker is open.
+  Future<bool> confirmBodyPair(
+    int a,
+    int b, {
+    int? personId,
+    String? newName,
+  }) => _db.transaction(() async {
+    final rows = await _confirmableBodies(a, b, personId);
+    if (rows.length != 2 ||
+        rows.first.read<int>('media_id') == rows.last.read<int>('media_id')) {
+      return false;
+    }
+    if (rows.any(
+      (r) =>
+          r.readNullable<int>('owner') != null &&
+          r.readNullable<int>('owner') != personId,
+    )) {
+      return false;
+    }
+    if (personId != null && (await person(personId))?.kind != 'person') {
+      return false;
+    }
+    final target = personId ?? await createPerson(name: newName);
+    for (final row in rows) {
+      if (row.readNullable<int>('owner') == null) {
+        await linkBody(row.read<int>('id'), target);
+      }
+    }
+    return true;
+  });
+
   /// "This body is that person" (made by hand, so regrouping never undoes it).
   Future<void> linkBody(int bodyId, int personId) => _db.transaction(() async {
     await (_db.update(_db.bodies)..where((b) => b.id.equals(bodyId))).write(
@@ -1141,6 +1225,7 @@ class PeopleRepository {
       variables: [Variable.withInt(bodyId), Variable.withInt(personId)],
       updates: {_db.bodyRejections},
     );
+    await _requestGrouping();
   });
 
   /// "This body is not that person": remembered, so outfit matching does not suggest it again.

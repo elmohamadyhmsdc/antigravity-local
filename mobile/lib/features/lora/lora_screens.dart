@@ -29,12 +29,7 @@ import '../settings/background_screen.dart';
 
 final loraPhotosPickerProvider = Provider<Future<List<File>> Function()>(
   (ref) => () async {
-    final photos = await ImagePicker().pickMultiImage(
-      maxWidth: 2560,
-      maxHeight: 2560,
-      imageQuality: 95,
-      limit: 64,
-    );
+    final photos = await ImagePicker().pickMultiImage(limit: 64);
     return photos.map((photo) => File(photo.path)).toList();
   },
 );
@@ -408,33 +403,6 @@ class ModelDetailScreen extends ConsumerWidget {
                     icon: const Icon(Icons.share_outlined),
                     label: Text(l.resultShare),
                   ),
-                  TextButton(
-                    onPressed: ready
-                        ? () async {
-                            try {
-                              final api = ref.read(mobileApiProvider);
-                              if (api == null) {
-                                if (context.mounted) {
-                                  context.push(Routes.connection);
-                                }
-                                return;
-                              }
-                              await ref
-                                  .read(loraRepositoryProvider)
-                                  .buildIdentity(model, api);
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(l.loraIdentityReady)),
-                                );
-                              }
-                            } catch (error) {
-                              if (context.mounted) studioError(context, error);
-                            }
-                          }
-                        : null,
-                    child: Text(l.loraBuildIdentity),
-                  ),
-                  Text(l.loraIdentityHint),
                 ],
               );
             },
@@ -1109,6 +1077,21 @@ class _LoraTrainScreenState extends ConsumerState<LoraTrainScreen> {
       }
       final dataset = await ref.read(loraRepositoryProvider).dataset(datasetId);
       if (dataset == null) return;
+      final studio = ref.read(studioRepositoryProvider);
+      final provenance = await studio.contextFor(datasetId);
+      final source = provenance?.mediaId;
+      if (source != null &&
+          (await ref.read(libraryRepositoryProvider).mediaById(source))
+                  ?.aiOrigin !=
+              null) {
+        throw FormatException(l.aiGeneratedExcluded);
+      }
+      final files = ref.read(fileStoreProvider);
+      final aiMedia = ref.read(aiMediaRepositoryProvider);
+      for (final item in items.where((item) => item.included)) {
+        await aiMedia.requireOriginal(files.resolve(item.path));
+      }
+      if (!mounted) return;
       final identityModel = await ref
           .read(studioRepositoryProvider)
           .identityModelForDataset(dataset.id);
@@ -1137,6 +1120,7 @@ class _LoraTrainScreenState extends ConsumerState<LoraTrainScreen> {
             serverId: caps.serverId,
             type: 'train_lora',
             context: ArtifactContext(
+              mediaId: source,
               personId: dataset.personId,
               datasetId: dataset.id,
               identityModelId: identityModel,
@@ -1146,7 +1130,8 @@ class _LoraTrainScreenState extends ConsumerState<LoraTrainScreen> {
               'trigger_word': dataset.triggerWord,
               'output_name': 'character',
               'base_checkpoint': base,
-              'epochs': customEpochs ??
+              'epochs':
+                  customEpochs ??
                   _recommendedEpochs(includedCount * dataset.repeats),
               'network_dim': dim,
               'network_alpha': dim ~/ 2,
@@ -1387,8 +1372,9 @@ class _LoraGenerateScreenState extends ConsumerState<LoraGenerateScreen> {
       final studio = ref.read(studioRepositoryProvider);
       final modelContext = await studio.contextFor(modelId);
       if (!mounted || _model != modelId) return;
-      final bases = studioCapabilities(ref.read(serverStatusProvider).value)
-          ?.loraBaseCheckpoints;
+      final bases = studioCapabilities(
+        ref.read(serverStatusProvider).value,
+      )?.loraBaseCheckpoints;
       setState(() {
         _character = modelContext?.identityModelId == characterEmbeddingModelId;
         if (_character) _fullBody = false;

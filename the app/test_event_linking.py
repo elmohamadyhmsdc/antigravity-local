@@ -77,6 +77,49 @@ def test_same_outfit_within_the_window_links_in_another_photo():
 
 
 @test
+def test_whole_body_can_find_a_manual_identity_across_dates_without_a_face_model():
+    import base64
+    from grouping_core import plan_request
+    desc = base64.b64encode(bytes([127]) + bytes(511)).decode()
+    def row(i, media, owner):
+        return dict(id=i, media_id=media, anchor_person_id=owner, osnet_v1=desc)
+    req = dict(mode="review", stages=["bodies"], strictness="auto",
+               models=[], pending=[], distinct_pairs=[], bodies=[row(1, 10, 7), row(2, 21, None)])
+    def decisions():
+        return [(x["body_id"], x["person_id"], x["decision"], x["method"])
+                for x in plan_request(req)["body_links"]]
+    check(decisions() == [(2, 7, "suggest", "body_reid")], decisions())
+    req["bodies"][1]["rejected_person_ids"] = [7]
+    check(not decisions(), "rejection")
+    req["bodies"][1].pop("rejected_person_ids")
+    req["bodies"].append(row(3, 30, 8))
+    check(not decisions(), "indistinguishable people")
+    req["bodies"] = [row(1, 10, 7), row(2, 10, None)]
+    check(not decisions(), "same file")
+
+
+@test
+def test_face_and_body_need_agreement_and_independent_files():
+    face = np.eye(1, 512, dtype=np.float32)[0]
+    weak = face.copy()
+    weak[0], weak[1] = .43, np.sqrt(1 - .43**2)
+    models = pl.build_person_models([face], [7], [1.])
+    params = pl.with_overrides(pl.params_for("balanced"), match_auto=.40)
+    vector = np.ones(512, np.int8)
+    anchors = [dict(body(i, m, None, None, anchor=7), osnet_v1=vector) for i, m in [(1, 10), (2, 11)]]
+    query = dict(body(3, 15, None, None), weak_face_embedding=weak, weak_face_quality=.1, osnet_v1=vector)
+    def decision():
+        return pl.link_faceless_bodies([*anchors, query], lambda b: b['anchor_person_id'],
+                                       models, params, adaptive=True)[0]
+    check(decision().method == "face_body" and decision().decision == "auto", decision())
+    anchors[1]["media_id"] = 10
+    check(decision().decision == "suggest", decision())
+    for anchor in anchors:
+        anchor["anchor_person_id"] = 8
+    check(decision().decision == "suggest", decision())
+
+
+@test
 def test_outside_the_window_or_a_different_outfit_never_links():
     anchor = body(1, 10, T0, BLUE, anchor=7)
     check(link([anchor, body(2, 11, T0 + 2 * 24 * HOUR, WHITE)]) == [], "two days later")

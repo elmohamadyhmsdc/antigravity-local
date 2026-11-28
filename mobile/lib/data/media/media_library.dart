@@ -31,6 +31,7 @@ class AssetInfo {
     this.kind = 'photo',
     this.durationMs,
     this.illustrated = false,
+    this.studioGenerated = false,
   });
 
   final String id;
@@ -43,6 +44,7 @@ class AssetInfo {
 
   /// In an album the user marked as anime/cartoon.
   final bool illustrated;
+  final bool studioGenerated;
 
   AssetInfo withIllustrated(bool value) => AssetInfo(
     id: id,
@@ -53,6 +55,7 @@ class AssetInfo {
     kind: kind,
     durationMs: durationMs,
     illustrated: value,
+    studioGenerated: studioGenerated,
   );
 
   /// The scan's "did this file change?" signature: modified time + pixel size. (File size would
@@ -154,6 +157,8 @@ class PhotoManagerLibrary
   }
 
   FilterOptionGroup get _newestFirst => FilterOptionGroup(
+    imageOption: const FilterOption(needTitle: true),
+    videoOption: const FilterOption(needTitle: true),
     orders: const [OrderOption(type: OrderOptionType.createDate)],
   );
 
@@ -205,6 +210,8 @@ class PhotoManagerLibrary
                 takenAt:
                     (a.createDateSecond ?? a.modifiedDateSecond ?? 0) * 1000,
                 kind: a.type == AssetType.video ? 'video' : 'photo',
+                studioGenerated:
+                    a.title?.startsWith('Antigravity-AI-') ?? false,
                 durationMs: a.type == AssetType.video
                     ? a.duration * 1000
                     : null,
