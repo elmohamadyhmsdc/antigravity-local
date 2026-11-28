@@ -93,23 +93,22 @@ Future<void> _open(WidgetTester tester, TestEnv env, String location) async {
 
 void main() {
   group('Review', () {
-    appTest(
-      'the header counts grouped decisions and the tabs count items',
-      (tester, env) async {
-        await _seed(env);
-        await _open(tester, env, '/review?view=all');
-        expect(
-          find.text('Review (5)'),
-          findsOneWidget,
-          reason: '2 match batches + 1 group + 1 duplicate + 1 body link',
-        );
-        expect(find.text('Faces (3)'), findsOneWidget);
-        expect(find.text('New people (1)'), findsOneWidget);
-        expect(find.text('Same person? (1)'), findsOneWidget);
-        expect(find.text('Bodies (1)'), findsOneWidget);
-      },
-      session: testSession,
-    );
+    appTest('the header counts grouped decisions and the tabs count items', (
+      tester,
+      env,
+    ) async {
+      await _seed(env);
+      await _open(tester, env, '/review?view=all');
+      expect(
+        find.text('Review (5)'),
+        findsOneWidget,
+        reason: '2 match batches + 1 group + 1 duplicate + 1 body link',
+      );
+      expect(find.text('Faces (3)'), findsOneWidget);
+      expect(find.text('New people (1)'), findsOneWidget);
+      expect(find.text('Same person? (1)'), findsOneWidget);
+      expect(find.text('Bodies (1)'), findsOneWidget);
+    }, session: testSession);
 
     appTest('an empty review says there is nothing to do', (tester, env) async {
       await _open(tester, env, '/review?view=all');
@@ -168,67 +167,63 @@ void main() {
         );
       }, session: testSession);
 
-      appTest(
-        '"Not them" remembers the rejection and the suggestion is gone',
-        (tester, env) async {
-          final l = await _seed(env);
-          await _open(tester, env, '/review?view=all');
-          await tester.scrollUntilVisible(
-            find.byKey(Key('match-card-${l.anna}')),
-            160,
-            scrollable: find
-                .descendant(
-                  of: find.byKey(const Key('review-matches')),
-                  matching: find.byType(Scrollable),
-                )
-                .first,
-          );
-          await tester.ensureVisible(find.byKey(Key('match-reject-${l.anna}')));
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(Key('match-reject-${l.anna}')));
-          await _settle(tester);
-          final rejections = await env.db.select(env.db.faceRejections).get();
-          expect(rejections.map((r) => (r.faceId, r.personId)), [
-            (l.f3, l.anna),
-          ]);
-          expect(find.byKey(Key('match-card-${l.anna}')), findsNothing);
-        },
-        session: testSession,
-      );
+      appTest('"Not them" remembers the rejection and the suggestion is gone', (
+        tester,
+        env,
+      ) async {
+        final l = await _seed(env);
+        await _open(tester, env, '/review?view=all');
+        await tester.scrollUntilVisible(
+          find.byKey(Key('match-card-${l.anna}')),
+          160,
+          scrollable: find
+              .descendant(
+                of: find.byKey(const Key('review-matches')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.ensureVisible(find.byKey(Key('match-reject-${l.anna}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('match-reject-${l.anna}')));
+        await _settle(tester);
+        final rejections = await env.db.select(env.db.faceRejections).get();
+        expect(rejections.map((r) => (r.faceId, r.personId)), [(l.f3, l.anna)]);
+        expect(find.byKey(Key('match-card-${l.anna}')), findsNothing);
+      }, session: testSession);
 
-      appTest(
-        '"Accept all" asks first, then sorts every suggested face',
-        (tester, env) async {
-          final l = await _seed(env);
-          await _open(tester, env, '/review?view=all');
-          await tester.tap(find.byKey(const Key('accept-all-matches')));
-          await _settle(tester);
-          await tester.tap(find.text('Cancel'));
-          await _settle(tester);
-          expect(
-            (await env.db.select(env.db.faces).get())
-                .where((f) => f.personId != null)
-                .length,
-            2,
-            reason: 'cancel changes nothing',
-          );
+      appTest('"Accept all" asks first, then sorts every suggested face', (
+        tester,
+        env,
+      ) async {
+        final l = await _seed(env);
+        await _open(tester, env, '/review?view=all');
+        await tester.tap(find.byKey(const Key('accept-all-matches')));
+        await _settle(tester);
+        await tester.tap(find.text('Cancel'));
+        await _settle(tester);
+        expect(
+          (await env.db.select(env.db.faces).get())
+              .where((f) => f.personId != null)
+              .length,
+          2,
+          reason: 'cancel changes nothing',
+        );
 
-          await tester.tap(find.byKey(const Key('accept-all-matches')));
-          await _settle(tester);
-          await tester.tap(find.text('Accept').last);
-          await _settle(tester);
-          final owner = {
-            for (final f in await env.db.select(env.db.faces).get())
-              f.id: f.personId,
-          };
-          expect(
-            (owner[l.f1], owner[l.f2], owner[l.f3]),
-            (l.sara, l.sara, l.anna),
-          );
-          expect(find.text('No faces waiting to be matched'), findsOneWidget);
-        },
-        session: testSession,
-      );
+        await tester.tap(find.byKey(const Key('accept-all-matches')));
+        await _settle(tester);
+        await tester.tap(find.text('Accept').last);
+        await _settle(tester);
+        final owner = {
+          for (final f in await env.db.select(env.db.faces).get())
+            f.id: f.personId,
+        };
+        expect(
+          (owner[l.f1], owner[l.f2], owner[l.f3]),
+          (l.sara, l.sara, l.anna),
+        );
+        expect(find.text('No faces waiting to be matched'), findsOneWidget);
+      }, session: testSession);
     });
 
     group('New groups', () {
@@ -263,25 +258,24 @@ void main() {
         expect(find.text('No new groups to review'), findsOneWidget);
       }, session: testSession);
 
-      appTest(
-        '"Not a person" hides the faces from later suggestions',
-        (tester, env) async {
-          await _seed(env);
-          await _open(tester, env, '/review?view=all');
-          await groupsTab(tester);
-          final id = (await env.db.select(env.db.reviewGroups).get()).single.id;
-          await tester.ensureVisible(find.byKey(Key('group-dismiss-$id')));
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(Key('group-dismiss-$id')));
-          await _settle(tester);
-          final dismissed = (await env.db.select(env.db.faces).get())
-              .where((f) => f.reviewDismissed)
-              .length;
-          expect(dismissed, 3);
-          expect(find.text('No new groups to review'), findsOneWidget);
-        },
-        session: testSession,
-      );
+      appTest('"Not a person" hides the faces from later suggestions', (
+        tester,
+        env,
+      ) async {
+        await _seed(env);
+        await _open(tester, env, '/review?view=all');
+        await groupsTab(tester);
+        final id = (await env.db.select(env.db.reviewGroups).get()).single.id;
+        await tester.ensureVisible(find.byKey(Key('group-dismiss-$id')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('group-dismiss-$id')));
+        await _settle(tester);
+        final dismissed = (await env.db.select(env.db.faces).get())
+            .where((f) => f.reviewDismissed)
+            .length;
+        expect(dismissed, 3);
+        expect(find.text('No new groups to review'), findsOneWidget);
+      }, session: testSession);
 
       appTest('add the whole group to someone who already exists', (
         tester,
@@ -307,19 +301,18 @@ void main() {
         );
       }, session: testSession);
 
-      appTest(
-        '"Create N people" turns every group into a person at once',
-        (tester, env) async {
-          await _seed(env);
-          await _open(tester, env, '/review?view=all');
-          await groupsTab(tester);
-          await tester.tap(find.byKey(const Key('create-all-groups')));
-          await _settle(tester);
-          expect((await env.db.select(env.db.persons).get()).length, 3);
-          expect(find.text('No new groups to review'), findsOneWidget);
-        },
-        session: testSession,
-      );
+      appTest('"Create N people" turns every group into a person at once', (
+        tester,
+        env,
+      ) async {
+        await _seed(env);
+        await _open(tester, env, '/review?view=all');
+        await groupsTab(tester);
+        await tester.tap(find.byKey(const Key('create-all-groups')));
+        await _settle(tester);
+        expect((await env.db.select(env.db.persons).get()).length, 3);
+        expect(find.text('No new groups to review'), findsOneWidget);
+      }, session: testSession);
     });
 
     group('Duplicates and S11 Merge', () {
@@ -375,14 +368,14 @@ void main() {
           );
 
           await tester.scrollUntilVisible(
-            find.text('Keep B'),
+            find.text('Keep Anna'),
             160,
             scrollable: find.byType(Scrollable).first,
           );
-          await tester.tap(find.text('Keep B'));
+          await tester.tap(find.text('Keep Anna'));
           await tester.pumpAndSettle();
           expect(find.text('Merge Sara into Anna'), findsOneWidget);
-          await tester.tap(find.text('Keep A'));
+          await tester.tap(find.text('Keep Sara'));
           await tester.pumpAndSettle();
 
           await tester.tap(find.byKey(const Key('merge-confirm')));
@@ -408,32 +401,29 @@ void main() {
         session: testSession,
       );
 
-      appTest(
-        '"They are different people" on the merge screen records it and leaves',
-        (tester, env) async {
-          final l = await _seed(env);
-          await _open(tester, env, '/merge/${l.sara}/${l.anna}');
-          await tester.tap(find.byKey(const Key('merge-distinct')));
-          await _settle(tester);
-          expect(
-            await env.db.select(env.db.personDistinct).get(),
-            hasLength(1),
-          );
-          expect(await env.db.select(env.db.persons).get(), hasLength(2));
-        },
-        session: testSession,
-      );
+      appTest('the merge comparison can record different people directly', (
+        tester,
+        env,
+      ) async {
+        final l = await _seed(env);
+        await _open(tester, env, '/merge/${l.sara}/${l.anna}');
+        await tester.tap(find.byKey(Key('merge-view-all-${l.sara}')));
+        await _settle(tester);
+        await tester.tap(find.byKey(const Key('review-viewer-no')));
+        await _settle(tester);
+        expect(await env.db.select(env.db.personDistinct).get(), hasLength(1));
+        expect(await env.db.select(env.db.persons).get(), hasLength(2));
+      }, session: testSession);
 
-      appTest(
-        'a pair the PC did not flag can still be compared and says so',
-        (tester, env) async {
-          final a = await seedPerson(env.db, name: 'Ola');
-          final b = await seedPerson(env.db, name: 'Mona');
-          await _open(tester, env, '/merge/$a/$b');
-          expect(find.text('Not flagged by your PC'), findsOneWidget);
-        },
-        session: testSession,
-      );
+      appTest('a pair the PC did not flag can still be compared and says so', (
+        tester,
+        env,
+      ) async {
+        final a = await seedPerson(env.db, name: 'Ola');
+        final b = await seedPerson(env.db, name: 'Mona');
+        await _open(tester, env, '/merge/$a/$b');
+        expect(find.text('Not flagged by your PC'), findsOneWidget);
+      }, session: testSession);
     });
 
     group('Outfit links', () {

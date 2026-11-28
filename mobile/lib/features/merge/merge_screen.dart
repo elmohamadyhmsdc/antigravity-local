@@ -11,6 +11,7 @@ import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
 import '../shared/screen_layout.dart';
 import '../review/review_media_viewer.dart';
+import '../review/review_action_scope.dart';
 import '../review/review_words.dart';
 import '../../data/repositories/review_questions.dart';
 
@@ -41,6 +42,7 @@ class MergeScreen extends ConsumerStatefulWidget {
 class _MergeScreenState extends ConsumerState<MergeScreen> {
   var _keepA = true; // true: B is merged into A
   var _busy = false;
+  var _saving = false;
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +76,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_saving) const ReviewSavingIndicator(),
               FilledButton.icon(
                 key: const Key('merge-confirm'),
                 icon: const Icon(Icons.merge_type),
@@ -85,7 +88,13 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                 ),
                 onPressed: _busy
                     ? null
-                    : () => _run(() => _merge(context, keep, drop)),
+                    : () => _run(() async {
+                        final commit = await _prepareMerge(context, keep, drop);
+                        if (commit == null || !context.mounted) return;
+                        setState(() => _saving = true);
+                        if (await commit() && context.mounted)
+                          _openMergedPerson(keep.id);
+                      }),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -95,6 +104,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                 onPressed: _busy
                     ? null
                     : () => _run(() async {
+                        setState(() => _saving = true);
                         await ref
                             .read(peopleRepositoryProvider)
                             .markDistinct(a.id, b.id);
@@ -116,16 +126,16 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
             ),
             AdaptivePair(
               first: _Side(
-                label: 'A',
                 person: a,
-                reference: b,
                 highlighted: _keepA,
+                onKeep: _busy ? null : () => setState(() => _keepA = true),
+                onCompare: (face) => _openComparison(a, b, keep, drop, face),
               ),
               second: _Side(
-                label: 'B',
                 person: b,
-                reference: a,
                 highlighted: !_keepA,
+                onKeep: _busy ? null : () => setState(() => _keepA = false),
+                onCompare: (face) => _openComparison(b, a, keep, drop, face),
               ),
             ),
             Padding(
@@ -142,17 +152,6 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                       ),
                 textAlign: TextAlign.center,
               ),
-            ),
-            SegmentedButton<bool>(
-              key: const Key('merge-direction'),
-              segments: [
-                ButtonSegment(value: true, label: Text(l10n.keepPerson('A'))),
-                ButtonSegment(value: false, label: Text(l10n.keepPerson('B'))),
-              ],
-              selected: {_keepA},
-              onSelectionChanged: _busy
-                  ? null
-                  : (s) => setState(() => _keepA = s.first),
             ),
             const SizedBox(height: 16),
             TextButton(
@@ -181,26 +180,73 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted)
+        setState(() {
+          _busy = false;
+          _saving = false;
+        });
     }
   }
 
-  Future<void> _merge(
+  void _openMergedPerson(int id) =>
+      context.pushReplacement('${Routes.people}/$id');
+
+  Future<void> _openComparison(
+    PersonSummary side,
+    PersonSummary reference,
+    PersonSummary keep,
+    PersonSummary drop,
+    int? face,
+  ) async {
+    final l = AppLocalizations.of(context);
+    final people = ref.read(peopleRepositoryProvider);
+    var merged = false;
+    final saved = await reviewPersonPhotos(
+      context,
+      side.id,
+      personName(l, side),
+      reference: reference,
+      initialFace: face,
+      evidence: l.keepPerson(personName(l, keep)),
+      decisions: ReviewViewerDecisions(
+        acceptLabel: l.merge,
+        rejectLabel: l.differentPeople,
+        prepare: (viewer, accept) async {
+          if (accept) {
+            final commit = await _prepareMerge(viewer, keep, drop);
+            if (commit == null) return null;
+            return () async => merged = await commit();
+          }
+          return () async {
+            await people.markDistinct(side.id, reference.id);
+            return true;
+          };
+        },
+      ),
+    );
+    if (saved != true || !mounted) return;
+    if (merged) {
+      _openMergedPerson(keep.id);
+    } else {
+      leave(context, Routes.review);
+    }
+  }
+
+  Future<ReviewViewerSave?> _prepareMerge(
     BuildContext context,
     PersonSummary keep,
     PersonSummary drop,
   ) async {
     final l10n = AppLocalizations.of(context);
-    final router = GoRouter.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final people = ref.read(peopleRepositoryProvider);
+    final guard = ref.read(bodyLinkGuardProvider);
     final impacts = await Future.wait([
-      ref.read(peopleRepositoryProvider).impactOf(keep.id),
-      ref.read(peopleRepositoryProvider).impactOf(drop.id),
+      people.impactOf(keep.id),
+      people.impactOf(drop.id),
     ]);
-    final conflicts = await ref
-        .read(bodyLinkGuardProvider)
-        .findMergeConflicts(drop.id, keep.id);
-    if (!context.mounted) return;
+    final conflicts = await guard.findMergeConflicts(drop.id, keep.id);
+    if (!context.mounted) return null;
     String summary(Map<String, int> values) => values.entries
         .map((entry) => '${entry.key}: ${entry.value}')
         .join(', ');
@@ -215,38 +261,40 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
       confirmLabel: l10n.merge,
       cancelLabel: l10n.cancel,
     );
-    if (!ok) return;
-    try {
-      await ref
-          .read(peopleRepositoryProvider)
-          .mergePeople(
-            sourceId: drop.id,
-            targetId: keep.id,
-            allowSharedFrames: true,
-          );
-    } on MergeBlockedException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
-      return;
-    }
-    messenger.showSnackBar(
-      SnackBar(content: Text(l10n.mergedInto(personName(l10n, keep)))),
-    );
-    router.pushReplacement('${Routes.people}/${keep.id}');
+    if (!ok || !context.mounted) return null;
+    return () async {
+      try {
+        await people.mergePeople(
+          sourceId: drop.id,
+          targetId: keep.id,
+          allowSharedFrames: true,
+        );
+      } on MergeBlockedException catch (e) {
+        if (messenger.mounted)
+          messenger.showSnackBar(SnackBar(content: Text(e.message)));
+        return false;
+      }
+      if (messenger.mounted)
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.mergedInto(personName(l10n, keep)))),
+        );
+      return true;
+    };
   }
 }
 
 class _Side extends ConsumerWidget {
   const _Side({
-    required this.label,
     required this.person,
-    required this.reference,
     required this.highlighted,
+    required this.onKeep,
+    required this.onCompare,
   });
 
-  final String label;
   final PersonSummary person;
-  final PersonSummary reference;
   final bool highlighted;
+  final VoidCallback? onKeep;
+  final void Function(int? face) onCompare;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -256,13 +304,6 @@ class _Side extends ConsumerWidget {
         ref.watch(_comparisonFacesProvider(person.id)).value ??
         const <FaceItem>[];
     final name = personName(l10n, person);
-    void compare([int? initialFace]) => reviewPersonPhotos(
-      context,
-      person.id,
-      name,
-      reference: reference,
-      initialFace: initialFace,
-    );
     return Card(
       color: highlighted
           ? scheme.primaryContainer.withValues(alpha: 0.5)
@@ -271,8 +312,6 @@ class _Side extends ConsumerWidget {
         padding: const EdgeInsets.all(10),
         child: Column(
           children: [
-            Text(label, style: Theme.of(context).textTheme.labelSmall),
-            const SizedBox(height: 4),
             PersonAvatar(cropPath: person.avatarCropPath, radius: 36),
             const SizedBox(height: 6),
             Text(
@@ -295,18 +334,35 @@ class _Side extends ConsumerWidget {
               children: [
                 for (final f in faces)
                   InkWell(
-                    onTap: () => compare(f.id),
+                    onTap: () => onCompare(f.id),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(6),
-                      child: CropImage(path: f.cropPath, cacheWidth: 160),
+                      child: CropImage(
+                        path: f.cropPath,
+                        cacheWidth: 160,
+                        expandable: false,
+                      ),
                     ),
                   ),
               ],
             ),
             TextButton(
               key: Key('merge-view-all-${person.id}'),
-              onPressed: person.faceCount == 0 ? null : compare,
+              onPressed: person.faceCount == 0 ? null : () => onCompare(null),
               child: Text(l10n.compare),
+            ),
+            Semantics(
+              selected: highlighted,
+              child: OutlinedButton.icon(
+                key: Key('merge-keep-${person.id}'),
+                onPressed: onKeep,
+                icon: Icon(
+                  highlighted
+                      ? Icons.check_circle
+                      : Icons.radio_button_unchecked,
+                ),
+                label: Text(l10n.keepPerson(name), textAlign: TextAlign.center),
+              ),
             ),
           ],
         ),

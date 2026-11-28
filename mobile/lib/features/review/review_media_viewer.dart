@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import '../../core/router.dart';
 import '../../domain/geometry/outline.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/repositories/review_visual_repository.dart';
@@ -17,25 +19,43 @@ import 'review_action_scope.dart';
 import 'review_photo_grid.dart';
 
 typedef ReviewViewerAction = ({String label, Future<bool> Function() save});
+typedef ReviewViewerSave = Future<bool> Function();
 
 class ReviewViewerDecisions {
   const ReviewViewerDecisions({
     required this.acceptLabel,
-    required this.rejectLabel,
-    required this.save,
+    this.rejectLabel,
+    this.save,
     this.isEnabled,
     this.more = const [],
     this.selectionSummary,
-  });
+    this.prepare,
+    this.requireSelectionForAccept = false,
+  }) : assert(save != null || prepare != null);
 
-  final String acceptLabel, rejectLabel;
-  final Future<bool> Function(bool accept) save;
+  final String acceptLabel;
+  final String? rejectLabel;
+  final Future<bool> Function(bool accept)? save;
   final bool Function(bool accept)? isEnabled;
   final List<ReviewViewerAction> more;
   final String Function(int selected)? selectionSummary;
+  final Future<ReviewViewerSave?> Function(BuildContext context, bool accept)?
+  prepare;
+  final bool requireSelectionForAccept;
 }
 
-Future<void> openReviewMedia(
+Future<void> openReviewOriginal(
+  BuildContext context,
+  int mediaId, {
+  int? timestamp,
+}) => context.push<void>(
+  Uri(
+    path: '${Routes.media}/$mediaId',
+    queryParameters: {'at': ?timestamp?.toString()},
+  ).toString(),
+);
+
+Future<bool?> openReviewMedia(
   BuildContext context,
   List<ReviewTarget> targets, {
   int initialTarget = 0,
@@ -45,7 +65,8 @@ Future<void> openReviewMedia(
   ReviewViewerDecisions? decisions,
   PersonSummary? reference,
   bool compareInitially = false,
-}) => Navigator.of(context).push<void>(
+  String? Function(ReviewTarget target)? evidence,
+}) => Navigator.of(context).push<bool>(
   MaterialPageRoute(
     builder: (_) => ReviewMediaViewer(
       targets: targets,
@@ -56,17 +77,20 @@ Future<void> openReviewMedia(
       decisions: decisions,
       reference: reference,
       compareInitially: compareInitially,
+      evidence: evidence,
     ),
   ),
 );
 
-Future<void> reviewPersonPhotos(
+Future<bool?> reviewPersonPhotos(
   BuildContext context,
   int personId,
   String name, {
   PersonSummary? reference,
   int? initialFace,
-}) => Navigator.of(context).push<void>(
+  ReviewViewerDecisions? decisions,
+  String? evidence,
+}) => Navigator.of(context).push<bool>(
   MaterialPageRoute(
     builder: (_) => ReviewMediaViewer(
       targets: const [],
@@ -75,6 +99,8 @@ Future<void> reviewPersonPhotos(
       title: name,
       reference: reference,
       compareInitially: reference != null,
+      decisions: decisions,
+      evidence: evidence == null ? null : (_) => evidence,
     ),
   ),
 );
@@ -92,6 +118,7 @@ class ReviewMediaViewer extends ConsumerStatefulWidget {
     this.compareInitially = false,
     this.sourcePersonId,
     this.initialFace,
+    this.evidence,
   });
   final List<ReviewTarget> targets;
   final int initialTarget;
@@ -102,6 +129,7 @@ class ReviewMediaViewer extends ConsumerStatefulWidget {
   final PersonSummary? reference;
   final bool compareInitially;
   final int? sourcePersonId, initialFace;
+  final String? Function(ReviewTarget target)? evidence;
   @override
   ConsumerState<ReviewMediaViewer> createState() => _ReviewMediaViewerState();
 }
@@ -117,6 +145,8 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
   late bool _comparing = widget.compareInitially && widget.reference != null;
   ReviewVisual? _pinned;
   bool deciding = false;
+  bool _preparing = false;
+  bool get _busy => deciding || _preparing;
   bool searching = false;
   late final selected = {...?widget.selectedTargets};
   @override
@@ -140,8 +170,9 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
           .visiblePersonFaceIds(person);
       if (!mounted) return const [];
       targets = [for (final id in ids) ReviewTarget('f', id)];
-      if (widget.initialFace case final face?)
+      if (widget.initialFace case final face?) {
         initialTarget = ids.indexOf(face);
+      }
     }
     final items = await repository.load(
       targets,
@@ -157,6 +188,12 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
       );
       page = index < 0 ? 0 : index;
     }
+    if (widget.compareInitially &&
+        widget.reference == null &&
+        items.length > 1) {
+      _pinned = items[page];
+      page = page == items.length - 1 ? page - 1 : page + 1;
+    }
     controller = PageController(initialPage: page);
     WidgetsBinding.instance.addPostFrameCallback((_) => _revealThumbnail());
     return items;
@@ -171,7 +208,7 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
   }
 
   void _changeSelection(Iterable<(String, int)> keys, bool include) {
-    if (!mounted || deciding) return;
+    if (!mounted || _busy) return;
     setState(() {
       if (include) {
         selected.addAll(keys);
@@ -265,7 +302,7 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
     final l = AppLocalizations.of(context);
     final decisions = widget.decisions;
     return PopScope(
-      canPop: !deciding,
+      canPop: !_busy,
       child: Scaffold(
         appBar: AppBar(
           title: Text(
@@ -320,6 +357,7 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
             final items = snapshot.data!;
             if (items.isEmpty) return Center(child: Text(l.reviewNoPhotos));
             final current = items[page];
+            final evidence = widget.evidence?.call(current.target);
             final pinned = _pinned;
             final comparing = _comparing || pinned != null;
             final selectionKey = (current.target.kind, current.target.id);
@@ -343,17 +381,50 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                    child: Text(
-                      showCrop
-                          ? (current.target.kind == 'f' ? l.faceBox : l.bodyBox)
-                          : current.target.kind == 'f'
-                          ? l.reviewFaceHighlighted
-                          : l.reviewBodyHighlighted,
-                      key: const Key('review-target-label'),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                showCrop
+                                    ? (current.target.kind == 'f'
+                                          ? l.faceBox
+                                          : l.bodyBox)
+                                    : current.target.kind == 'f'
+                                    ? l.reviewFaceHighlighted
+                                    : l.reviewBodyHighlighted,
+                                key: const Key('review-target-label'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              if (evidence != null)
+                                Text(
+                                  evidence,
+                                  key: const Key('review-photo-evidence'),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (current.mediaId case final media?)
+                          IconButton(
+                            key: const Key('review-open-in-gallery'),
+                            tooltip: l.reviewOpenInGallery,
+                            onPressed: _busy
+                                ? null
+                                : () => openReviewOriginal(
+                                    context,
+                                    media,
+                                    timestamp: current.timestampMs,
+                                  ),
+                            icon: const Icon(Icons.open_in_new),
+                          ),
+                      ],
                     ),
                   ),
                   Expanded(
@@ -482,7 +553,7 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
                                     key: const Key('review-open-photo-grid'),
                                     tooltip: l.reviewBrowsePhotos,
                                     icon: const Icon(Icons.grid_view_outlined),
-                                    onPressed: deciding
+                                    onPressed: _busy
                                         ? null
                                         : () => _browsePhotos(items),
                                   ),
@@ -506,7 +577,7 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
                                 ),
                                 dense: true,
                                 value: selected.contains(selectionKey),
-                                onChanged: deciding
+                                onChanged: _busy
                                     ? null
                                     : (include) => _changeSelection([
                                         selectionKey,
@@ -531,46 +602,48 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
                                       child: FilledButton(
                                         key: const Key('review-viewer-yes'),
                                         onPressed:
-                                            deciding ||
+                                            _busy ||
+                                                (decisions
+                                                        .requireSelectionForAccept &&
+                                                    selected.isEmpty) ||
                                                 decisions.isEnabled?.call(
                                                       true,
                                                     ) ==
                                                     false
                                             ? null
-                                            : () => _decide(
-                                                () => decisions.save(true),
-                                              ),
+                                            : () => _answer(decisions, true),
                                         child: Text(
                                           decisions.acceptLabel,
                                           textAlign: TextAlign.center,
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        key: const Key('review-viewer-no'),
-                                        onPressed:
-                                            deciding ||
-                                                decisions.isEnabled?.call(
-                                                      false,
-                                                    ) ==
-                                                    false
-                                            ? null
-                                            : () => _decide(
-                                                () => decisions.save(false),
-                                              ),
-                                        child: Text(
-                                          decisions.rejectLabel,
-                                          textAlign: TextAlign.center,
+                                    if (decisions.rejectLabel
+                                        case final rejectLabel?) ...[
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: OutlinedButton(
+                                          key: const Key('review-viewer-no'),
+                                          onPressed:
+                                              _busy ||
+                                                  decisions.isEnabled?.call(
+                                                        false,
+                                                      ) ==
+                                                      false
+                                              ? null
+                                              : () => _answer(decisions, false),
+                                          child: Text(
+                                            rejectLabel,
+                                            textAlign: TextAlign.center,
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                    ],
                                     if (decisions.more.isNotEmpty)
                                       PopupMenuButton<ReviewViewerAction>(
                                         key: const Key('review-viewer-more'),
                                         tooltip: l.peopleAction('more'),
-                                        enabled: !deciding,
+                                        enabled: !_busy,
                                         onSelected: (action) =>
                                             _decide(action.save),
                                         itemBuilder: (_) => [
@@ -637,14 +710,32 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
     );
   }
 
-  Future<void> _decide(Future<bool> Function() save) async {
-    if (deciding) return;
-    setState(() => deciding = true);
+  Future<void> _answer(ReviewViewerDecisions decisions, bool accept) => _decide(
+    () => decisions.save!(accept),
+    prepare: decisions.prepare == null
+        ? null
+        : () => decisions.prepare!(context, accept),
+  );
+
+  Future<void> _decide(
+    ReviewViewerSave save, {
+    Future<ReviewViewerSave?> Function()? prepare,
+  }) async {
+    if (_busy) return;
     try {
+      if (prepare != null) {
+        setState(() => _preparing = true);
+        final prepared = await prepare();
+        if (!mounted || prepared == null) return;
+        save = prepared;
+      }
+      setState(() => deciding = true);
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
       final saved = await save();
-      if (mounted && saved) Navigator.pop(context);
+      if (mounted && saved && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, true);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -654,7 +745,12 @@ class _ReviewMediaViewerState extends ConsumerState<ReviewMediaViewer> {
         );
       }
     } finally {
-      if (mounted) setState(() => deciding = false);
+      if (mounted) {
+        setState(() {
+          deciding = false;
+          _preparing = false;
+        });
+      }
     }
   }
 }

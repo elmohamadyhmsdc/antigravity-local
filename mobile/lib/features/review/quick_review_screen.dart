@@ -14,6 +14,7 @@ import '../shared/empty_state.dart';
 import 'highlighted_photo.dart';
 import 'review_media_viewer.dart';
 import 'review_action_scope.dart';
+import 'review_group_actions.dart';
 import 'review_screen.dart';
 import 'review_words.dart';
 
@@ -279,7 +280,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
     return true;
   });
 
-  Future<void> _moveSuggested(
+  Future<bool> _moveSuggested(
     ReviewQuestion q,
     PersonSummary target,
     List<int> faceIds,
@@ -304,14 +305,14 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
     return moved > 0;
   });
 
-  Future<void> _group(ReviewQuestion q, String name, PersonSummary? person) =>
+  Future<bool> _group(ReviewQuestion q, String name, int? personId) =>
       _run(q, () async {
         await _review.answerGroup(
           groupId: q.group!.id,
           faceIds: [for (final f in q.group!.faces) f.faceId],
           excluded: {...?_marked[q.key]},
           name: name,
-          personId: person?.id,
+          personId: personId,
         );
         return true;
       });
@@ -505,7 +506,16 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
                   : l.quickMoveTo(personName(l, target), moves.length),
               onMove: target == null
                   ? null
-                  : () => _moveSuggested(q, target, moves),
+                  : () {
+                      final selection = _marked[q.key] ?? const <int>{};
+                      return _moveSuggested(q, target, [
+                        for (final face in q.doubtful!.faces)
+                          if (face.suggested?.id == target.id &&
+                              (selection.isEmpty ||
+                                  selection.contains(face.faceId)))
+                            face.faceId,
+                      ]);
+                    },
               onSelectFaces: (faceIds, include) {
                 if (_busy) return;
                 setState(() {
@@ -569,7 +579,7 @@ class _QuestionView extends ConsumerWidget {
   });
 
   final String? moveLabel;
-  final VoidCallback? onMove;
+  final Future<bool> Function()? onMove;
 
   /// Faces of an "are you sure?" question the user tapped as not that person.
   final Set<int> marked;
@@ -586,7 +596,7 @@ class _QuestionView extends ConsumerWidget {
 
   /// "Ignore" (null where the question does not offer it).
   final Future<bool> Function()? onIgnore;
-  final void Function(String name, PersonSummary? person) onGroup;
+  final Future<bool> Function(String name, int? personId) onGroup;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -613,14 +623,9 @@ class _QuestionView extends ConsumerWidget {
       ),
       ReviewQuestionKind.outfit => (
         l.reviewMatchQuestion(personName(l, q.outfit!.person)),
-        '${switch (q.outfit!.method) {
-          'appearance' => l.quickByClothes,
-          'event_outfit' => l.quickByEventOutfit,
-          'body_reid' => l.quickByBodyReid,
-          'cluster' => l.quickByCluster,
-          'tattoo' => l.quickByTattoo,
-          _ => l.quickByWeakFace,
-        }} · $likelihood',
+        advanced
+            ? likelihood
+            : '${bodyReviewMethod(l, q.outfit!.method)} · $likelihood',
         q.outfit!.person,
       ),
       ReviewQuestionKind.duplicate => (l.quickSamePerson, likelihood, null),
@@ -651,6 +656,8 @@ class _QuestionView extends ConsumerWidget {
       save: (accept) => accept ? onYes() : onNo(),
       more: [
         (label: l.quickLater, save: onNotSure),
+        if ((moveLabel, onMove) case (final label?, final move?))
+          (label: label, save: move),
         if (onIgnore case final ignore?)
           (label: l.reviewIgnoreFaces, save: ignore),
       ],
@@ -669,6 +676,8 @@ class _QuestionView extends ConsumerWidget {
                     ),
                 ],
                 help: l.reviewMatchHelp,
+                title: title,
+                evidence: subtitle,
                 reference: person,
                 decisions: decisions,
                 marked: marked,
@@ -679,14 +688,22 @@ class _QuestionView extends ConsumerWidget {
                 id: q.face!.faceId,
                 reference: person,
                 decisions: decisions,
+                title: title,
+                evidence: subtitle,
               ),
       ReviewQuestionKind.outfit => _Photo(
         kind: 'b',
         id: q.outfit!.bodyId,
         reference: person,
         decisions: decisions,
+        title: title,
+        evidence: subtitle,
       ),
-      ReviewQuestionKind.duplicate => _Pair(item: q.duplicate!),
+      ReviewQuestionKind.duplicate => _Pair(
+        item: q.duplicate!,
+        decisions: decisions,
+        evidence: subtitle,
+      ),
       ReviewQuestionKind.group => _Doubtful(
         faces: [
           for (final f in q.group!.faces)
@@ -699,7 +716,17 @@ class _QuestionView extends ConsumerWidget {
         help: l.reviewGroupHelp,
         group: true,
         marked: marked,
+        title: title,
+        evidence: subtitle,
         onSelectFaces: onSelectFaces,
+        decisions: groupViewerDecisions(
+          l,
+          kind: kind,
+          total: q.group!.faces.length,
+          assign: (choice) => onGroup(choice.newName ?? '', choice.personId),
+          dismiss: onNo,
+          more: decisions.more,
+        ),
       ),
       ReviewQuestionKind.doubtful =>
         q.doubtful!.faces.length == 1
@@ -708,10 +735,14 @@ class _QuestionView extends ConsumerWidget {
                 id: q.doubtful!.faces.single.faceId,
                 reference: person,
                 decisions: decisions,
+                title: title,
+                evidence: subtitle,
               )
             : _Doubtful(
                 faces: q.doubtful!.faces,
                 help: l.quickCheckPerson(personName(l, q.doubtful!.person)),
+                title: title,
+                evidence: subtitle,
                 reference: person,
                 decisions: decisions,
                 marked: marked,
@@ -829,7 +860,7 @@ class _QuestionView extends ConsumerWidget {
                         kind: kind,
                         busy: busy,
                         canSave: marked.length < q.group!.faces.length,
-                        onSave: onGroup,
+                        onSave: (name, person) => onGroup(name, person?.id),
                         onNotSure: onNotSure,
                         onIgnore: onIgnore,
                       ),
@@ -1143,12 +1174,15 @@ class _Photo extends StatelessWidget {
     required this.id,
     this.reference,
     required this.decisions,
+    required this.title,
+    required this.evidence,
   });
 
   final String kind;
   final int id;
   final PersonSummary? reference;
   final ReviewViewerDecisions decisions;
+  final String title, evidence;
 
   @override
   Widget build(BuildContext context) {
@@ -1184,15 +1218,23 @@ class _Photo extends StatelessWidget {
     context,
     [ReviewTarget(kind, id)],
     reference: reference,
+    title: title,
+    evidence: (_) => evidence,
     compareInitially: compare,
     decisions: decisions,
   );
 }
 
 class _Pair extends StatelessWidget {
-  const _Pair({required this.item});
+  const _Pair({
+    required this.item,
+    required this.decisions,
+    required this.evidence,
+  });
 
   final ReviewDuplicateItem item;
+  final ReviewViewerDecisions decisions;
+  final String evidence;
 
   @override
   Widget build(BuildContext context) {
@@ -1206,6 +1248,8 @@ class _Pair extends StatelessWidget {
           p.id,
           personName(l, p),
           reference: reference,
+          decisions: decisions,
+          evidence: evidence,
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1215,7 +1259,11 @@ class _Pair extends StatelessWidget {
                 aspectRatio: 1,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: CropImage(path: p.avatarCropPath, cacheWidth: 600),
+                  child: CropImage(
+                    path: p.avatarCropPath,
+                    cacheWidth: 600,
+                    expandable: false,
+                  ),
                 ),
               ),
             ),
@@ -1248,6 +1296,8 @@ class _Doubtful extends StatelessWidget {
   const _Doubtful({
     required this.faces,
     required this.help,
+    required this.title,
+    required this.evidence,
     this.group = false,
     required this.marked,
     required this.onSelectFaces,
@@ -1257,6 +1307,7 @@ class _Doubtful extends StatelessWidget {
 
   final List<ReviewDoubtfulFace> faces;
   final String help;
+  final String title, evidence;
   final bool group;
   final Set<int> marked;
   final void Function(Iterable<int> faces, bool include) onSelectFaces;
@@ -1291,6 +1342,8 @@ class _Doubtful extends StatelessWidget {
                 context,
                 [for (final f in faces) ReviewTarget('f', f.faceId)],
                 initialTarget: i,
+                title: title,
+                evidence: (_) => evidence,
                 reference: reference,
                 compareInitially: reference != null,
                 decisions: decisions,
@@ -1315,7 +1368,7 @@ class _Doubtful extends StatelessWidget {
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: CropImage(path: face.cropPath),
+                      child: CropImage(path: face.cropPath, expandable: false),
                     ),
                     PositionedDirectional(
                       top: 2,

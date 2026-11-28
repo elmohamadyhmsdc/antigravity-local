@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
+import 'package:antigravity_mobile/features/media/media_screen.dart';
 import 'package:antigravity_mobile/features/review/review_media_viewer.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
@@ -31,6 +32,139 @@ Future<void> _viewerSettle(WidgetTester tester) async {
 }
 
 void main() {
+  appTest('a new group can be assigned from its photo viewer', (
+    tester,
+    env,
+  ) async {
+    final person = await seedPerson(env.db, name: 'Sara');
+    final faces = [
+      await seedFace(env.db, seed: 1),
+      await seedFace(env.db, seed: 2),
+    ];
+    final group = await env.db
+        .into(env.db.reviewGroups)
+        .insert(
+          ReviewGroupsCompanion.insert(
+            faceIds: jsonEncode(faces),
+            cohesion: .8,
+            quality: .8,
+          ),
+        );
+    await _open(tester, env);
+    await tester.tap(find.byKey(const Key('review-tab-groups')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('group-view-all-$group')));
+    await _viewerSettle(tester);
+    await tester.tap(find.byKey(const Key('review-viewer-yes')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('person-picker-$person')));
+    await _viewerSettle(tester);
+    expect(find.byKey(const Key('review-photo-pages')), findsNothing);
+    expect(
+      (await env.db.select(env.db.faces).get()).map((face) => face.personId),
+      [person, person],
+    );
+  }, session: testSession);
+
+  appTest(
+    'dismissed face can be inspected and returned to Unsorted from its detail',
+    (tester, env) async {
+      final media = await seedMedia(env.db);
+      final face = await seedFace(env.db, mediaId: media);
+      await (env.db.update(env.db.faces)..where((row) => row.id.equals(face)))
+          .write(const FacesCompanion(reviewDismissed: Value(true)));
+      await env.pump(
+        tester,
+        extra: [
+          initialLocationProvider.overrideWithValue('/review?queue=excluded'),
+        ],
+      );
+      await tester.tap(find.byKey(const Key('excluded-facesDismissed')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('excluded-entry-$face')), findsOneWidget);
+      await tester.tap(find.text('Source photo'));
+      await _viewerSettle(tester);
+      expect(find.byKey(const Key('review-open-in-gallery')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('review-open-in-gallery')));
+      await _viewerSettle(tester);
+      expect(find.byType(MediaScreen), findsOneWidget);
+      await tester.pageBack();
+      await _viewerSettle(tester);
+      await tester.tap(find.byKey(const Key('review-viewer-yes')));
+      await _viewerSettle(tester);
+      expect(find.text('No items in this category'), findsOneWidget);
+      expect(
+        (await env.db.select(env.db.faces).get()).single.reviewDismissed,
+        isFalse,
+      );
+    },
+    session: testSession,
+  );
+
+  appTest(
+    'an unsorted face can be assigned from its photo without leaving review',
+    (tester, env) async {
+      final person = await seedPerson(env.db, name: 'Sara');
+      final face = await seedFace(env.db);
+      await env.pump(
+        tester,
+        extra: [
+          initialLocationProvider.overrideWithValue('/review?queue=unsorted'),
+        ],
+      );
+      await tester.tap(find.byKey(Key('face-$face')));
+      await _viewerSettle(tester);
+      await tester.tap(find.byKey(const Key('review-viewer-yes')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('person-picker-$person')));
+      await _viewerSettle(tester);
+      expect((await env.db.select(env.db.faces).get()).single.personId, person);
+      expect(find.byKey(const Key('review-photo-pages')), findsNothing);
+    },
+    session: testSession,
+  );
+
+  appTest('assignment comparison applies both the kept and excluded faces', (
+    tester,
+    env,
+  ) async {
+    final person = await seedPerson(env.db, name: 'Sara');
+    final keep = await seedFace(env.db, personId: person, seed: 1);
+    final remove = await seedFace(env.db, personId: person, seed: 2);
+    for (final (face, score) in [(keep, .4), (remove, .1)]) {
+      await env.db
+          .into(env.db.reviewDoubtful)
+          .insert(
+            ReviewDoubtfulCompanion.insert(
+              faceId: Value(face),
+              personId: person,
+              score: score,
+            ),
+          );
+    }
+    await env.pump(
+      tester,
+      extra: [
+        initialLocationProvider.overrideWithValue('/review?queue=doubtful'),
+      ],
+    );
+    await tester.tap(find.byKey(Key('doubtful-view-$remove')));
+    await _viewerSettle(tester);
+    await tester.tap(find.byKey(const Key('review-viewer-include')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 to keep · 1 to remove'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('review-viewer-yes')));
+    await _viewerSettle(tester);
+    expect(
+      (await env.db.select(env.db.faceRejections).get()).single.faceId,
+      remove,
+    );
+    expect(
+      (await env.db.select(env.db.faceConfirmations).get()).single.faceId,
+      keep,
+    );
+  }, session: testSession);
+
   appTest('comparison keeps the chosen reference while deciding a batch', (
     tester,
     env,

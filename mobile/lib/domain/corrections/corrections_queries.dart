@@ -2,6 +2,32 @@ import 'package:drift/drift.dart';
 
 import '../../data/db/app_database.dart';
 
+enum ExcludedCategory {
+  facesNone,
+  facesDismissed,
+  bodiesNone,
+  bodiesHidden,
+  equipmentRejected,
+  sensitiveDismissed,
+}
+
+class ExcludedEntry {
+  const ExcludedEntry({
+    required this.id,
+    this.mediaId,
+    this.mediaKind,
+    this.timestamp,
+    this.cropPath,
+    this.label,
+    this.canReturnToUnsorted = false,
+  });
+
+  final int id;
+  final int? mediaId, timestamp;
+  final String? mediaKind, cropPath, label;
+  final bool canReturnToUnsorted;
+}
+
 class ExcludedCounts {
   const ExcludedCounts({
     required this.facesNone,
@@ -26,6 +52,15 @@ class ExcludedCounts {
       bodiesHidden +
       equipmentRejected +
       sensitiveDismissed;
+
+  int forCategory(ExcludedCategory category) => switch (category) {
+    ExcludedCategory.facesNone => facesNone,
+    ExcludedCategory.facesDismissed => facesDismissed,
+    ExcludedCategory.bodiesNone => bodiesNone,
+    ExcludedCategory.bodiesHidden => bodiesHidden,
+    ExcludedCategory.equipmentRejected => equipmentRejected,
+    ExcludedCategory.sensitiveDismissed => sensitiveDismissed,
+  };
 }
 
 class MediaLinkItem {
@@ -48,8 +83,9 @@ class CorrectionsQueries {
   const CorrectionsQueries(this.db);
   final AppDatabase db;
 
-  Future<ExcludedCounts> excludedCounts() async {
-    final row = await db.customSelect('''
+  Selectable<ExcludedCounts> _excludedCounts() => db
+      .customSelect(
+        '''
       SELECT
         (SELECT COUNT(*) FROM faces WHERE ownership = 'none') AS faces_none,
         (SELECT COUNT(*) FROM faces WHERE review_dismissed = 1 AND ownership IS NULL) AS faces_dismissed,
@@ -57,16 +93,106 @@ class CorrectionsQueries {
         (SELECT COUNT(*) FROM bodies WHERE hidden = 1) AS bodies_hidden,
         (SELECT COUNT(*) FROM equipment_objects WHERE state = 'rejected') AS equipment_rejected,
         (SELECT COUNT(*) FROM sensitive_regions WHERE user_state = 'dismissed') AS sensitive_dismissed
-      ''').getSingle();
-    return ExcludedCounts(
-      facesNone: row.read<int>('faces_none'),
-      facesDismissed: row.read<int>('faces_dismissed'),
-      bodiesNone: row.read<int>('bodies_none'),
-      bodiesHidden: row.read<int>('bodies_hidden'),
-      equipmentRejected: row.read<int>('equipment_rejected'),
-      sensitiveDismissed: row.read<int>('sensitive_dismissed'),
-    );
+      ''',
+        readsFrom: {
+          db.faces,
+          db.bodies,
+          db.equipmentObjects,
+          db.sensitiveRegions,
+        },
+      )
+      .map(
+        (row) => ExcludedCounts(
+          facesNone: row.read<int>('faces_none'),
+          facesDismissed: row.read<int>('faces_dismissed'),
+          bodiesNone: row.read<int>('bodies_none'),
+          bodiesHidden: row.read<int>('bodies_hidden'),
+          equipmentRejected: row.read<int>('equipment_rejected'),
+          sensitiveDismissed: row.read<int>('sensitive_dismissed'),
+        ),
+      );
+
+  Future<ExcludedCounts> excludedCounts() => _excludedCounts().getSingle();
+
+  Stream<ExcludedCounts> watchExcludedCounts() =>
+      _excludedCounts().watchSingle();
+
+  Future<List<ExcludedEntry>> excludedPage(
+    ExcludedCategory category, {
+    int? before,
+    int limit = 61,
+  }) async {
+    final (table, predicate, columns) = switch (category) {
+      ExcludedCategory.facesNone => (
+        'faces',
+        "t.ownership = 'none'",
+        't.timestamp_ms AS timestamp, t.crop_path, NULL AS label, 0 AS can_return',
+      ),
+      ExcludedCategory.facesDismissed => (
+        'faces',
+        't.review_dismissed = 1 AND t.ownership IS NULL',
+        't.timestamp_ms AS timestamp, t.crop_path, NULL AS label, (t.person_id IS NULL AND t.hidden = 0) AS can_return',
+      ),
+      ExcludedCategory.bodiesNone => (
+        'bodies',
+        "t.ownership = 'none'",
+        't.timestamp_ms AS timestamp, t.crop_path, NULL AS label, 0 AS can_return',
+      ),
+      ExcludedCategory.bodiesHidden => (
+        'bodies',
+        't.hidden = 1',
+        't.timestamp_ms AS timestamp, t.crop_path, NULL AS label, 0 AS can_return',
+      ),
+      ExcludedCategory.equipmentRejected => (
+        'equipment_objects',
+        "t.state = 'rejected'",
+        'NULL AS timestamp, NULL AS crop_path, t.label, 0 AS can_return',
+      ),
+      ExcludedCategory.sensitiveDismissed => (
+        'sensitive_regions',
+        "t.user_state = 'dismissed'",
+        't.timestamp_ms AS timestamp, NULL AS crop_path, NULL AS label, 0 AS can_return',
+      ),
+    };
+    final rows = await db
+        .customSelect(
+          '''
+      SELECT t.id, t.media_id, m.kind AS media_kind, $columns
+      FROM $table t LEFT JOIN media m ON m.id = t.media_id
+      WHERE $predicate ${before == null ? '' : 'AND t.id < ?'}
+      ORDER BY t.id DESC LIMIT ?
+      ''',
+          variables: [
+            if (before != null) Variable.withInt(before),
+            Variable.withInt(limit),
+          ],
+        )
+        .get();
+    return [
+      for (final row in rows)
+        ExcludedEntry(
+          id: row.read<int>('id'),
+          mediaId: row.readNullable<int>('media_id'),
+          mediaKind: row.readNullable<String>('media_kind'),
+          timestamp: row.readNullable<int>('timestamp'),
+          cropPath: row.readNullable<String>('crop_path'),
+          label: row.readNullable<String>('label'),
+          canReturnToUnsorted: row.read<bool>('can_return'),
+        ),
+    ];
   }
+
+  Future<bool> returnDismissedFaceToUnsorted(int id) async =>
+      await (db.update(db.faces)..where(
+            (face) =>
+                face.id.equals(id) &
+                face.reviewDismissed.equals(true) &
+                face.ownership.isNull() &
+                face.personId.isNull() &
+                face.hidden.equals(false),
+          ))
+          .write(const FacesCompanion(reviewDismissed: Value(false))) ==
+      1;
 
   Future<List<int>> noOwnerIds(String kind) async {
     if (kind == 'face') {

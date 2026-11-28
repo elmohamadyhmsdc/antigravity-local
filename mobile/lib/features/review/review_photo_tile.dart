@@ -31,7 +31,11 @@ class ReviewPhotoTile extends StatelessWidget {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: CropImage(path: cropPath, cacheWidth: 300),
+                  child: CropImage(
+                    path: cropPath,
+                    cacheWidth: 300,
+                    expandable: false,
+                  ),
                 ),
                 const Positioned(
                   right: 4,

@@ -40,6 +40,70 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reviewSaving => 'Saving decisions…';
 
   @override
+  String get reviewOpenInGallery => 'Open in gallery';
+
+  @override
+  String get reviewOpenProfile => 'Open profile';
+
+  @override
+  String get reviewKeepSelected => 'Keep selected';
+
+  @override
+  String get reviewRemoveSelected => 'Remove selected';
+
+  @override
+  String reviewMoveToPerson(String name) {
+    return 'Move to $name';
+  }
+
+  @override
+  String reviewSuggestedPerson(String name) {
+    return 'Suggested person · $name';
+  }
+
+  @override
+  String reviewAssignmentOutcome(int kept, int removed) {
+    return '$kept to keep · $removed to remove';
+  }
+
+  @override
+  String reviewGroupSelection(int selected, int total) {
+    return '$selected of $total faces selected';
+  }
+
+  @override
+  String get reviewLoadMore => 'Load more';
+
+  @override
+  String reviewItemsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get reviewNoExcludedEntries => 'No items in this category';
+
+  @override
+  String get reviewRestoreToUnsorted => 'Return to Unsorted';
+
+  @override
+  String get reviewRestoredToUnsorted => 'Returned to Unsorted';
+
+  @override
+  String get reviewRelatedPhoto => 'Source photo';
+
+  @override
+  String get reviewRelatedVideo => 'Source video';
+
+  @override
+  String get reviewMergeReview => 'Review merge';
+
+  @override
   String get reviewPreparingPhotos => 'Preparing photo list…';
 
   @override

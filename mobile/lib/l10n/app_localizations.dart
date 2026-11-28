@@ -142,6 +142,102 @@ abstract class AppLocalizations {
   /// **'Saving decisions…'**
   String get reviewSaving;
 
+  /// No description provided for @reviewOpenInGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in gallery'**
+  String get reviewOpenInGallery;
+
+  /// No description provided for @reviewOpenProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Open profile'**
+  String get reviewOpenProfile;
+
+  /// No description provided for @reviewKeepSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep selected'**
+  String get reviewKeepSelected;
+
+  /// No description provided for @reviewRemoveSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove selected'**
+  String get reviewRemoveSelected;
+
+  /// No description provided for @reviewMoveToPerson.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to {name}'**
+  String reviewMoveToPerson(String name);
+
+  /// No description provided for @reviewSuggestedPerson.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested person · {name}'**
+  String reviewSuggestedPerson(String name);
+
+  /// No description provided for @reviewAssignmentOutcome.
+  ///
+  /// In en, this message translates to:
+  /// **'{kept} to keep · {removed} to remove'**
+  String reviewAssignmentOutcome(int kept, int removed);
+
+  /// No description provided for @reviewGroupSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'{selected} of {total} faces selected'**
+  String reviewGroupSelection(int selected, int total);
+
+  /// No description provided for @reviewLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get reviewLoadMore;
+
+  /// No description provided for @reviewItemsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}}'**
+  String reviewItemsCount(int count);
+
+  /// No description provided for @reviewNoExcludedEntries.
+  ///
+  /// In en, this message translates to:
+  /// **'No items in this category'**
+  String get reviewNoExcludedEntries;
+
+  /// No description provided for @reviewRestoreToUnsorted.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to Unsorted'**
+  String get reviewRestoreToUnsorted;
+
+  /// No description provided for @reviewRestoredToUnsorted.
+  ///
+  /// In en, this message translates to:
+  /// **'Returned to Unsorted'**
+  String get reviewRestoredToUnsorted;
+
+  /// No description provided for @reviewRelatedPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Source photo'**
+  String get reviewRelatedPhoto;
+
+  /// No description provided for @reviewRelatedVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Source video'**
+  String get reviewRelatedVideo;
+
+  /// No description provided for @reviewMergeReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Review merge'**
+  String get reviewMergeReview;
+
   /// No description provided for @reviewPreparingPhotos.
   ///
   /// In en, this message translates to:

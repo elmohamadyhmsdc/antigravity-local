@@ -35,7 +35,7 @@ class UnsortedScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: FaceGrid(personId: null, kind: kind),
+      body: FaceGrid(personId: null, kind: kind, reviewPhotos: true),
     );
   }
 }

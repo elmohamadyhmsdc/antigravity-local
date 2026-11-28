@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/repositories/people_repository.dart';
+import '../../data/repositories/review_questions.dart';
 import '../../data/repositories/review_repository.dart';
 import '../../data/repositories/review_visual_repository.dart';
 import '../../l10n/app_localizations.dart';
@@ -13,6 +14,7 @@ import '../shared/screen_layout.dart';
 import 'highlighted_photo.dart';
 import 'review_action_scope.dart';
 import 'review_media_viewer.dart';
+import 'review_words.dart';
 
 /// How many suggestions wait inside one person's album (faces by likeness, bodies by outfit).
 int albumReviewCount(WidgetRef ref, int personId, [String kind = 'person']) {
@@ -45,6 +47,7 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
   List<ReviewMatchFace>? _lastFaces;
   List<ReviewBodyLinkItem>? _lastLinks;
   Map<int, ReviewMatchFace> _matches = const {};
+  Map<int, ReviewBodyLinkItem> _bodyLinks = const {};
   List<ReviewTarget> _faces = const [], _bodies = const [], _items = const [];
   String? _filter;
   var _saving = false;
@@ -98,10 +101,11 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
     _lastLinks = links;
     _matches = {for (final face in faces) face.faceId: face};
     _faces = [for (final id in _matches.keys) ReviewTarget('f', id)];
-    _bodies = [
-      for (final b in links)
-        if (b.person.id == widget.person.id) ReviewTarget('b', b.bodyId),
-    ];
+    _bodyLinks = {
+      for (final link in links)
+        if (link.person.id == widget.person.id) link.bodyId: link,
+    };
+    _bodies = [for (final id in _bodyLinks.keys) ReviewTarget('b', id)];
     _items = [..._faces, ..._bodies];
     _selected.retainAll({for (final t in _items) (t.kind, t.id)});
   }
@@ -137,6 +141,7 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
       _ => _items,
     };
     final count = _selected.length;
+    final advanced = ref.watch(reviewAdvancedProvider);
     void openPhotos(int index, {bool compare = false}) => openReviewMedia(
       context,
       items,
@@ -144,6 +149,31 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
       title: name,
       reference: widget.person,
       compareInitially: compare,
+      evidence: (target) {
+        if (target.kind == 'f') {
+          final match = _matches[target.id];
+          return match == null
+              ? null
+              : scoreLabel(
+                  l,
+                  advanced: advanced,
+                  kind: ReviewQuestionKind.match,
+                  score: match.score,
+                );
+        }
+        final link = _bodyLinks[target.id];
+        if (link == null) return null;
+        final score = scoreLabel(
+          l,
+          advanced: advanced,
+          kind: ReviewQuestionKind.outfit,
+          score: link.confidence,
+          method: link.method,
+        );
+        return advanced
+            ? score
+            : '${bodyReviewMethod(l, link.method)} · $score';
+      },
       selectedTargets: _selected,
       onSelectionChanged: (keys, selected) {
         if (!mounted) return;

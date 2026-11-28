@@ -3,18 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
-import '../../domain/corrections/corrections_queries.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../ui/collection/segmented_bar.dart';
 import '../people/unsorted_screen.dart';
-import '../shared/empty_state.dart';
+import 'excluded_review_screen.dart';
 import 'quick_review_screen.dart';
 import 'review_screen.dart';
-
-final _excludedCountsProvider = FutureProvider.autoDispose<ExcludedCounts>(
-  (ref) => ref.watch(correctionsQueriesProvider).excludedCounts(),
-);
 
 class ReviewHubScreen extends ConsumerStatefulWidget {
   const ReviewHubScreen({
@@ -49,7 +44,7 @@ class _ReviewHubScreenState extends ConsumerState<ReviewHubScreen> {
     }
     final queue = widget.queue;
     if (queue == 'unsorted') return UnsortedScreen(kind: widget.kind);
-    if (queue == 'excluded') return const _ExcludedQueueScreen();
+    if (queue == 'excluded') return const ExcludedReviewScreen();
     final tab = switch (queue) {
       'suggestions' => 0,
       'groups' => 1,
@@ -70,7 +65,7 @@ class _ReviewHubScreenState extends ConsumerState<ReviewHubScreen> {
     final l = AppLocalizations.of(context);
     final counts = ref.watch(reviewCountsByKindProvider(_kind)).value;
     final unsorted = ref.watch(reviewUnsortedCountByKindProvider(_kind)).value;
-    final excluded = ref.watch(_excludedCountsProvider).value;
+    final excluded = ref.watch(reviewExcludedCountsProvider).value;
     final queues = [
       (
         'suggestions',
@@ -178,68 +173,6 @@ class _QueueCount extends StatelessWidget {
         const SizedBox(width: 8),
         const Icon(Icons.chevron_right),
       ],
-    );
-  }
-}
-
-class _ExcludedQueueScreen extends ConsumerWidget {
-  const _ExcludedQueueScreen();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = AppLocalizations.of(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(l.reviewQueueExcluded)),
-      body: ref
-          .watch(_excludedCountsProvider)
-          .when(
-            loading: () => const LoadingBox(),
-            error: (_, _) => RetryState(
-              onRetry: () => ref.invalidate(_excludedCountsProvider),
-            ),
-            data: (counts) => ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                for (final (icon, label, count) in [
-                  (
-                    Icons.face_retouching_off,
-                    l.reviewExcludedFaces,
-                    counts.facesNone,
-                  ),
-                  (
-                    Icons.cancel_outlined,
-                    l.reviewDismissedFaces,
-                    counts.facesDismissed,
-                  ),
-                  (
-                    Icons.person_off_outlined,
-                    l.reviewExcludedBodies,
-                    counts.bodiesNone,
-                  ),
-                  (
-                    Icons.visibility_off_outlined,
-                    l.reviewHiddenBodies,
-                    counts.bodiesHidden,
-                  ),
-                  (
-                    Icons.category_outlined,
-                    l.reviewRejectedEquipment,
-                    counts.equipmentRejected,
-                  ),
-                  (
-                    Icons.hide_image_outlined,
-                    l.reviewDismissedRegions,
-                    counts.sensitiveDismissed,
-                  ),
-                ])
-                  ListTile(
-                    leading: Icon(icon),
-                    title: Text(label),
-                    trailing: Text('$count'),
-                  ),
-              ],
-            ),
-          ),
     );
   }
 }

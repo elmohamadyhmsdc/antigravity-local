@@ -18,6 +18,9 @@ import '../shared/empty_state.dart';
 import '../shared/person_picker.dart';
 import 'review_media_viewer.dart';
 import 'review_action_scope.dart';
+import 'review_assignment_card.dart';
+import 'review_case_card.dart';
+import 'review_group_actions.dart';
 import 'review_photo_tile.dart';
 import 'review_words.dart';
 
@@ -375,18 +378,33 @@ class _MatchCard extends ConsumerStatefulWidget {
   ConsumerState<_MatchCard> createState() => _MatchCardState();
 }
 
-class _MatchCardState extends ConsumerState<_MatchCard> {
+class _MatchCardState extends ConsumerState<_MatchCard>
+    with AutomaticKeepAliveClientMixin<_MatchCard> {
   final _off = <int>{};
+
+  @override
+  bool get wantKeepAlive => _off.isNotEmpty;
 
   void _openPhotos([int index = 0, bool compare = false]) {
     final g = widget.group;
     final l = AppLocalizations.of(context);
+    final advanced = ref.read(reviewAdvancedProvider);
+    final scores = {for (final face in g.faces) face.faceId: face.score};
     openReviewMedia(
       context,
       [for (final f in g.faces) ReviewTarget('f', f.faceId)],
       initialTarget: index,
       reference: g.person,
       compareInitially: compare,
+      evidence: (target) => switch (scores[target.id]) {
+        final score? => scoreLabel(
+          l,
+          advanced: advanced,
+          kind: ReviewQuestionKind.match,
+          score: score,
+        ),
+        null => null,
+      },
       title: AppLocalizations.of(
         context,
       ).reviewMatchQuestion(personName(AppLocalizations.of(context), g.person)),
@@ -421,6 +439,7 @@ class _MatchCardState extends ConsumerState<_MatchCard> {
         _off.addAll(faces);
       }
     });
+    updateKeepAlive();
   }
 
   Future<void> _saveSelection(
@@ -444,111 +463,93 @@ class _MatchCardState extends ConsumerState<_MatchCard> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final l10n = AppLocalizations.of(context);
     final g = widget.group;
     final chosen = [
       for (final f in g.faces)
         if (!_off.contains(f.faceId)) f.faceId,
     ];
-    return Card(
+    return ReviewCaseCard(
       key: Key('match-card-${g.person.id}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            InkWell(
-              onTap: () => context.push('${Routes.people}/${g.person.id}'),
-              child: Row(
-                children: [
-                  PersonAvatar(cropPath: g.person.avatarCropPath, radius: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      l10n.reviewMatchQuestion(personName(l10n, g.person)),
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 128,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: g.faces.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) {
-                  final f = g.faces[i];
-                  return ReviewPhotoTile(
-                    photoKey: Key('match-face-${f.faceId}'),
-                    selectionKey: Key('match-select-${f.faceId}'),
-                    cropPath: f.cropPath,
-                    selected: !_off.contains(f.faceId),
-                    onOpen: () => _openPhotos(i),
-                    onSelect: () =>
-                        _setSelected([f.faceId], _off.contains(f.faceId)),
-                  );
-                },
-              ),
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                TextButton.icon(
-                  key: Key('match-compare-${g.person.id}'),
-                  icon: const Icon(Icons.compare_outlined),
-                  label: Text(l10n.compare),
-                  onPressed: () => _openPhotos(0, true),
-                ),
-                TextButton.icon(
-                  key: Key('match-view-all-${g.person.id}'),
-                  icon: const Icon(Icons.fullscreen),
-                  label: Text(l10n.reviewViewAll(g.faces.length)),
-                  onPressed: _openPhotos,
-                ),
-              ],
-            ),
-            Text(
-              l10n.reviewSelectionOutcome(
-                chosen.length,
-                g.faces.length - chosen.length,
-              ),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton(
-                  key: Key('match-accept-${g.person.id}'),
-                  onPressed: () => ReviewActionScope.run(
-                    context,
-                    () => _saveSelection(g, accept: true),
-                  ),
-                  child: Text(
-                    chosen.isEmpty
-                        ? l10n.notThem(g.faces.length)
-                        : l10n.addFacesTo(chosen.length),
-                  ),
-                ),
-                OutlinedButton(
-                  key: Key('match-reject-${g.person.id}'),
-                  onPressed: chosen.isEmpty
-                      ? null
-                      : () => ReviewActionScope.run(
-                          context,
-                          () => _saveSelection(g, accept: false),
-                        ),
-                  child: Text(l10n.notThem(chosen.length)),
-                ),
-              ],
+      heading: ReviewCaseHeading(
+        title: l10n.reviewMatchQuestion(personName(l10n, g.person)),
+        subtitle: l10n.reviewSelectionOutcome(
+          chosen.length,
+          g.faces.length - chosen.length,
+        ),
+        leading: PersonAvatar(cropPath: g.person.avatarCropPath, radius: 20),
+        trailing: PopupMenuButton<bool>(
+          tooltip: l10n.peopleAction('more'),
+          onSelected: (profile) {
+            if (profile) {
+              context.push('${Routes.people}/${g.person.id}');
+            } else {
+              _openPhotos();
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(value: true, child: Text(l10n.reviewOpenProfile)),
+            PopupMenuItem(
+              value: false,
+              key: Key('match-view-all-${g.person.id}'),
+              child: Text(l10n.reviewViewAll(g.faces.length)),
             ),
           ],
         ),
+      ),
+      evidence: SizedBox(
+        height: 128,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: g.faces.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (_, i) {
+            final f = g.faces[i];
+            return ReviewPhotoTile(
+              photoKey: Key('match-face-${f.faceId}'),
+              selectionKey: Key('match-select-${f.faceId}'),
+              cropPath: f.cropPath,
+              selected: !_off.contains(f.faceId),
+              onOpen: () => _openPhotos(i),
+              onSelect: () => _setSelected([f.faceId], _off.contains(f.faceId)),
+            );
+          },
+        ),
+      ),
+      actions: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          TextButton.icon(
+            key: Key('match-compare-${g.person.id}'),
+            icon: const Icon(Icons.compare_outlined),
+            label: Text(l10n.compare),
+            onPressed: () => _openPhotos(0, true),
+          ),
+          FilledButton(
+            key: Key('match-accept-${g.person.id}'),
+            onPressed: () => ReviewActionScope.run(
+              context,
+              () => _saveSelection(g, accept: true),
+            ),
+            child: Text(
+              chosen.isEmpty
+                  ? l10n.notThem(g.faces.length)
+                  : l10n.addFacesTo(chosen.length),
+            ),
+          ),
+          OutlinedButton(
+            key: Key('match-reject-${g.person.id}'),
+            onPressed: chosen.isEmpty
+                ? null
+                : () => ReviewActionScope.run(
+                    context,
+                    () => _saveSelection(g, accept: false),
+                  ),
+            child: Text(l10n.notThem(chosen.length)),
+          ),
+        ],
       ),
     );
   }
@@ -620,34 +621,80 @@ class _GroupCard extends ConsumerStatefulWidget {
   ConsumerState<_GroupCard> createState() => _GroupCardState();
 }
 
-class _GroupCardState extends ConsumerState<_GroupCard> {
+class _GroupCardState extends ConsumerState<_GroupCard>
+    with AutomaticKeepAliveClientMixin<_GroupCard> {
   final _name = TextEditingController();
   final _off = <int>{};
 
+  @override
+  bool get wantKeepAlive => _off.isNotEmpty || _name.text.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _name.addListener(updateKeepAlive);
+  }
+
+  void _include(Iterable<int> ids, bool include) {
+    if (!mounted) return;
+    setState(() {
+      if (include) {
+        _off.removeAll(ids);
+      } else {
+        _off.addAll(ids);
+      }
+    });
+    updateKeepAlive();
+  }
+
   void _openPhotos([int index = 0]) {
     final g = widget.group;
+    final l = AppLocalizations.of(context);
+    final repo = reviewRepositoryFor(ref, widget.kind);
     openReviewMedia(
       context,
       [for (final f in g.faces) ReviewTarget('f', f.faceId)],
       initialTarget: index,
-      title: AppLocalizations.of(context).reviewGroupQuestion,
+      title: l.reviewGroupQuestion,
       selectedTargets: {
         for (final f in g.faces)
           if (!_off.contains(f.faceId)) ('f', f.faceId),
       },
-      onSelectionChanged: (keys, selected) {
-        if (mounted) {
-          setState(() {
-            if (selected) {
-              _off.removeAll(keys.map((key) => key.$2));
-            } else {
-              _off.addAll(keys.map((key) => key.$2));
-            }
-          });
-        }
-      },
+      onSelectionChanged: (keys, selected) =>
+          _include(keys.map((key) => key.$2), selected),
+      decisions: groupViewerDecisions(
+        l,
+        kind: widget.kind,
+        total: g.faces.length,
+        assign: (choice) async {
+          await _saveGroup(
+            repo,
+            g,
+            name: choice.newName,
+            personId: choice.personId,
+          );
+          return true;
+        },
+        dismiss: () async {
+          await repo.dismissGroup(g.id);
+          return true;
+        },
+      ),
     );
   }
+
+  Future<int> _saveGroup(
+    ReviewRepository repo,
+    ReviewGroupItem group, {
+    String? name,
+    int? personId,
+  }) => repo.answerGroup(
+    groupId: group.id,
+    faceIds: [for (final f in group.faces) f.faceId],
+    excluded: {..._off},
+    name: name,
+    personId: personId,
+  );
 
   @override
   void dispose() {
@@ -657,136 +704,122 @@ class _GroupCardState extends ConsumerState<_GroupCard> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final l10n = AppLocalizations.of(context);
     final g = widget.group;
     final ids = [
       for (final f in g.faces)
         if (!_off.contains(f.faceId)) f.faceId,
     ];
-    return Card(
+    return ReviewCaseCard(
       key: Key('group-card-${g.id}'),
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.reviewGroupQuestion,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.reviewGroupHelp,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 128,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: g.faces.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) {
-                  final f = g.faces[i];
-                  return ReviewPhotoTile(
-                    photoKey: Key('group-face-${f.faceId}'),
-                    selectionKey: Key('group-select-${f.faceId}'),
-                    cropPath: f.cropPath,
-                    selected: !_off.contains(f.faceId),
-                    onSelect: () => setState(() {
-                      if (!_off.remove(f.faceId)) _off.add(f.faceId);
-                    }),
-                    onOpen: () => _openPhotos(i),
-                  );
-                },
-              ),
-            ),
-            TextButton.icon(
-              key: Key('group-view-all-${g.id}'),
-              icon: const Icon(Icons.fullscreen),
-              label: Text(l10n.reviewViewAll(g.faces.length)),
-              onPressed: _openPhotos,
-            ),
-            Text(
-              l10n.reviewSelectionOutcome(
-                ids.length,
-                g.faces.length - ids.length,
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: Key('group-name-${g.id}'),
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                isDense: true,
-                border: const OutlineInputBorder(),
-                labelText: l10n.personNameLabel,
-                hintText: l10n.personNameOptional,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                FilledButton(
-                  key: Key('group-create-${g.id}'),
-                  onPressed: ids.isEmpty
-                      ? null
-                      : () => ReviewActionScope.run(context, () async {
-                          await reviewRepositoryFor(
-                            ref,
-                            widget.kind,
-                          ).answerGroup(
-                            groupId: g.id,
-                            faceIds: [for (final f in g.faces) f.faceId],
-                            excluded: {..._off},
-                            name: _name.text,
-                          );
-                        }),
-                  child: Text(l10n.createPerson),
-                ),
-                OutlinedButton(
-                  key: Key('group-add-${g.id}'),
-                  onPressed: ids.isEmpty
-                      ? null
-                      : () async {
-                          final choice = await pickPerson(
-                            context,
-                            allowNew: false,
-                            title: l10n.addToPerson,
-                            kind: widget.kind,
-                          );
-                          if (choice?.personId == null) return;
-                          final review = reviewRepositoryFor(ref, widget.kind);
-                          if (!context.mounted) return;
-                          await ReviewActionScope.run(context, () async {
-                            await review.answerGroup(
-                              groupId: g.id,
-                              faceIds: [for (final f in g.faces) f.faceId],
-                              excluded: {..._off},
-                              personId: choice!.personId!,
-                            );
-                          });
-                        },
-                  child: Text(l10n.addToPerson),
-                ),
-                TextButton(
-                  key: Key('group-dismiss-${g.id}'),
-                  onPressed: () => ReviewActionScope.run(context, () async {
-                    await reviewRepositoryFor(
-                      ref,
-                      widget.kind,
-                    ).dismissGroup(g.id);
-                  }),
-                  child: Text(l10n.notAPerson),
-                ),
-              ],
-            ),
-          ],
+      heading: ReviewCaseHeading(
+        leading: const Icon(Icons.group_add_outlined),
+        title: l10n.reviewGroupQuestion,
+        subtitle: l10n.reviewSelectionOutcome(
+          ids.length,
+          g.faces.length - ids.length,
         ),
+      ),
+      evidence: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 128,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: g.faces.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, i) {
+                final f = g.faces[i];
+                return ReviewPhotoTile(
+                  photoKey: Key('group-face-${f.faceId}'),
+                  selectionKey: Key('group-select-${f.faceId}'),
+                  cropPath: f.cropPath,
+                  selected: !_off.contains(f.faceId),
+                  onSelect: () => _include([f.faceId], _off.contains(f.faceId)),
+                  onOpen: () => _openPhotos(i),
+                );
+              },
+            ),
+          ),
+          TextButton.icon(
+            key: Key('group-view-all-${g.id}'),
+            icon: const Icon(Icons.fullscreen),
+            label: Text(l10n.reviewViewAll(g.faces.length)),
+            onPressed: _openPhotos,
+          ),
+        ],
+      ),
+      actions: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: Key('group-name-${g.id}'),
+            controller: _name,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(
+              isDense: true,
+              border: const OutlineInputBorder(),
+              labelText: l10n.personNameLabel,
+              hintText: l10n.personNameOptional,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              FilledButton(
+                key: Key('group-create-${g.id}'),
+                onPressed: ids.isEmpty
+                    ? null
+                    : () => ReviewActionScope.run(context, () async {
+                        await _saveGroup(
+                          reviewRepositoryFor(ref, widget.kind),
+                          g,
+                          name: _name.text,
+                        );
+                      }),
+                child: Text(l10n.createPerson),
+              ),
+              OutlinedButton(
+                key: Key('group-add-${g.id}'),
+                onPressed: ids.isEmpty
+                    ? null
+                    : () async {
+                        final choice = await pickPerson(
+                          context,
+                          allowNew: false,
+                          title: l10n.addToPerson,
+                          kind: widget.kind,
+                        );
+                        if (choice?.personId == null) return;
+                        if (!context.mounted) return;
+                        final review = reviewRepositoryFor(ref, widget.kind);
+                        await ReviewActionScope.run(context, () async {
+                          await _saveGroup(
+                            review,
+                            g,
+                            personId: choice!.personId!,
+                          );
+                        });
+                      },
+                child: Text(l10n.addToPerson),
+              ),
+              TextButton(
+                key: Key('group-dismiss-${g.id}'),
+                onPressed: () => ReviewActionScope.run(context, () async {
+                  await reviewRepositoryFor(
+                    ref,
+                    widget.kind,
+                  ).dismissGroup(g.id);
+                }),
+                child: Text(l10n.notAPerson),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -844,61 +877,75 @@ class _DuplicatesTab extends ConsumerWidget {
             itemCount: pairs.length,
             itemBuilder: (context, index) {
               final d = pairs[index];
+              final evidence = scoreLabel(
+                l10n,
+                advanced: ref.watch(reviewAdvancedProvider),
+                kind: ReviewQuestionKind.duplicate,
+                score: d.score,
+              );
+              final people = peopleRepositoryFor(ref, kind);
+              final mergePath = '${Routes.merge}/${d.a.id}/${d.b.id}';
+              final decisions = ReviewViewerDecisions(
+                acceptLabel: l10n.reviewMergeReview,
+                rejectLabel: l10n.differentPeople,
+                prepare: (viewer, accept) async {
+                  if (accept) {
+                    await viewer.push(mergePath);
+                    return null;
+                  }
+                  return () async {
+                    await people.markDistinct(d.a.id, d.b.id);
+                    return true;
+                  };
+                },
+              );
               return selection.tile(
                 d,
-                child: Card(
+                child: ReviewCaseCard(
                   key: Key('dup-card-${d.a.id}-${d.b.id}'),
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _PersonChip(person: d.a, reference: d.b),
-                            ),
-                            const Icon(Icons.compare_arrows),
-                            Expanded(
-                              child: _PersonChip(person: d.b, reference: d.a),
-                            ),
-                          ],
+                  heading: ReviewCaseHeading(
+                    title: l10n.quickSamePerson,
+                    subtitle: evidence,
+                    leading: const Icon(Icons.compare_arrows),
+                  ),
+                  evidence: Row(
+                    children: [
+                      Expanded(
+                        child: _PersonChip(
+                          person: d.a,
+                          reference: d.b,
+                          decisions: decisions,
+                          evidence: evidence,
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          scoreLabel(
-                            l10n,
-                            advanced: ref.watch(reviewAdvancedProvider),
-                            kind: ReviewQuestionKind.duplicate,
-                            score: d.score,
-                          ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _PersonChip(
+                          person: d.b,
+                          reference: d.a,
+                          decisions: decisions,
+                          evidence: evidence,
                         ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            FilledButton(
-                              key: Key('dup-compare-${d.a.id}-${d.b.id}'),
-                              onPressed: () => context.push(
-                                '${Routes.merge}/${d.a.id}/${d.b.id}',
-                              ),
-                              child: Text(l10n.compare),
-                            ),
-                            OutlinedButton(
-                              key: Key('dup-distinct-${d.a.id}-${d.b.id}'),
-                              onPressed: () => ReviewActionScope.run(
-                                context,
-                                () => peopleRepositoryFor(
-                                  ref,
-                                  kind,
-                                ).markDistinct(d.a.id, d.b.id),
-                              ),
-                              child: Text(l10n.differentPeople),
-                            ),
-                          ],
+                      ),
+                    ],
+                  ),
+                  actions: Wrap(
+                    spacing: 8,
+                    children: [
+                      FilledButton(
+                        key: Key('dup-compare-${d.a.id}-${d.b.id}'),
+                        onPressed: () => context.push(mergePath),
+                        child: Text(l10n.compare),
+                      ),
+                      OutlinedButton(
+                        key: Key('dup-distinct-${d.a.id}-${d.b.id}'),
+                        onPressed: () => ReviewActionScope.run(
+                          context,
+                          () => people.markDistinct(d.a.id, d.b.id),
                         ),
-                      ],
-                    ),
+                        child: Text(l10n.differentPeople),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -911,10 +958,17 @@ class _DuplicatesTab extends ConsumerWidget {
 }
 
 class _PersonChip extends StatelessWidget {
-  const _PersonChip({required this.person, required this.reference});
+  const _PersonChip({
+    required this.person,
+    required this.reference,
+    required this.decisions,
+    required this.evidence,
+  });
 
   final PersonSummary person;
   final PersonSummary reference;
+  final ReviewViewerDecisions decisions;
+  final String evidence;
 
   @override
   Widget build(BuildContext context) {
@@ -938,6 +992,8 @@ class _PersonChip extends StatelessWidget {
             person.id,
             personName(l10n, person),
             reference: reference,
+            decisions: decisions,
+            evidence: evidence,
           ),
           child: Text(l10n.reviewViewAll(person.faceCount)),
         ),
@@ -1010,97 +1066,9 @@ class _DoubtfulTab extends ConsumerWidget {
               final b = batches[index];
               return selection.tile(
                 b,
-                child: Card(
+                child: ReviewAssignmentCard(
                   key: Key('doubtful-${b.person.id}-${b.faces.first.faceId}'),
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            PersonAvatar(
-                              cropPath: b.person.avatarCropPath,
-                              radius: 20,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Are you sure these are ${personName(AppLocalizations.of(context), b.person)}? '
-                                '(${b.faces.length} of ${b.remaining})',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (var i = 0; i < b.faces.length; i++)
-                              InkWell(
-                                onTap: () => openReviewMedia(
-                                  context,
-                                  [
-                                    for (final f in b.faces)
-                                      ReviewTarget('f', f.faceId),
-                                  ],
-                                  initialTarget: i,
-                                  reference: b.person,
-                                  compareInitially: true,
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: SizedBox(
-                                    width: 64,
-                                    height: 64,
-                                    child: CropImage(path: b.faces[i].cropPath),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                key: Key('doubtful-remove-${b.person.id}'),
-                                onPressed: () => ReviewActionScope.run(
-                                  context,
-                                  () => repo.removeDoubtful([
-                                    for (final f in b.faces) f.faceId,
-                                  ], b.person.id),
-                                ),
-                                child: Text(
-                                  AppLocalizations.of(
-                                    context,
-                                  ).notThem(b.faces.length),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: FilledButton(
-                                key: Key('doubtful-confirm-${b.person.id}'),
-                                onPressed: () => ReviewActionScope.run(
-                                  context,
-                                  () => repo.confirmDoubtful([
-                                    for (final f in b.faces) f.faceId,
-                                  ], b.person.id),
-                                ),
-                                child: Text(
-                                  AppLocalizations.of(context).accept,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                  batch: b,
                 ),
               );
             },
@@ -1198,123 +1166,110 @@ class _OutfitCard extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final name = personName(l, link.person);
     final repo = reviewRepositoryFor(ref, link.person.kind);
+    final advanced = ref.watch(reviewAdvancedProvider);
+    final score = scoreLabel(
+      l,
+      advanced: advanced,
+      kind: ReviewQuestionKind.outfit,
+      score: link.confidence,
+      method: link.method,
+    );
+    final evidence = advanced
+        ? score
+        : '${bodyReviewMethod(l, link.method)} · $score';
+    Future<bool> save(bool yes) async {
+      if (yes) {
+        await repo.acceptBodyLink(link.bodyId, link.person.id);
+      } else {
+        await repo.rejectBodyLink(link.bodyId, link.person.id);
+      }
+      return true;
+    }
+
     void view({bool compare = false}) => openReviewMedia(
       context,
       [ReviewTarget('b', link.bodyId)],
       title: l.reviewOutfitQuestion(name),
       reference: link.person,
       compareInitially: compare,
+      evidence: (_) => evidence,
       decisions: ReviewViewerDecisions(
         acceptLabel: l.reviewYesPerson(name),
         rejectLabel: l.reviewNotPerson,
-        save: (yes) async {
-          if (yes) {
-            await repo.acceptBodyLink(link.bodyId, link.person.id);
-          } else {
-            await repo.rejectBodyLink(link.bodyId, link.person.id);
-          }
-          return true;
-        },
+        save: save,
       ),
     );
-    return Card(
+    return ReviewCaseCard(
       key: Key('outfit-card-${link.bodyId}'),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l.reviewOutfitQuestion(name),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l.reviewOutfitHelp,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                InkWell(
-                  onTap: view,
-                  child: SizedBox(
-                    width: 96,
-                    height: 128,
-                    child: CropImage(
-                      path: link.cropPath,
-                      placeholderIcon: Icons.accessibility_new,
-                    ),
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Icon(Icons.compare_arrows),
-                ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      PersonAvatar(
-                        cropPath: link.person.avatarCropPath,
-                        radius: 36,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(name),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            Text(
-              scoreLabel(
-                l,
-                advanced: ref.watch(reviewAdvancedProvider),
-                kind: ReviewQuestionKind.outfit,
-                score: link.confidence,
-                method: link.method,
-              ),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                TextButton.icon(
-                  key: Key('outfit-view-${link.bodyId}'),
-                  onPressed: view,
-                  icon: const Icon(Icons.fullscreen),
-                  label: Text(l.reviewFullPhoto),
-                ),
-                TextButton.icon(
-                  icon: const Icon(Icons.compare_outlined),
-                  onPressed: () => view(compare: true),
-                  label: Text(l.compare),
-                ),
-              ],
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton(
-                  key: Key('outfit-accept-${link.bodyId}'),
-                  onPressed: () => ReviewActionScope.run(
-                    context,
-                    () => repo.acceptBodyLink(link.bodyId, link.person.id),
-                  ),
-                  child: Text(l.reviewYesPerson(name)),
-                ),
-                OutlinedButton(
-                  key: Key('outfit-reject-${link.bodyId}'),
-                  onPressed: () => ReviewActionScope.run(
-                    context,
-                    () => repo.rejectBodyLink(link.bodyId, link.person.id),
-                  ),
-                  child: Text(l.reviewNotPerson),
-                ),
-              ],
-            ),
-          ],
+      heading: ReviewCaseHeading(
+        title: l.reviewOutfitQuestion(name),
+        subtitle: evidence,
+        trailing: IconButton(
+          tooltip: l.reviewOpenProfile,
+          icon: const Icon(Icons.person_outline),
+          onPressed: () => context.push('${Routes.people}/${link.person.id}'),
         ),
+      ),
+      evidence: Row(
+        children: [
+          InkWell(
+            onTap: () => view(compare: true),
+            child: SizedBox(
+              width: 96,
+              height: 128,
+              child: CropImage(
+                path: link.cropPath,
+                cacheWidth: 280,
+                expandable: false,
+                placeholderIcon: Icons.accessibility_new,
+              ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Icon(Icons.compare_arrows),
+          ),
+          Expanded(
+            child: Column(
+              children: [
+                PersonAvatar(cropPath: link.person.avatarCropPath, radius: 36),
+                const SizedBox(height: 8),
+                Text(l.reviewCompareReference, textAlign: TextAlign.center),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          TextButton.icon(
+            key: Key('outfit-view-${link.bodyId}'),
+            onPressed: view,
+            icon: const Icon(Icons.fullscreen),
+            label: Text(l.reviewFullPhoto),
+          ),
+          TextButton.icon(
+            icon: const Icon(Icons.compare_outlined),
+            onPressed: () => view(compare: true),
+            label: Text(l.compare),
+          ),
+          FilledButton(
+            key: Key('outfit-accept-${link.bodyId}'),
+            onPressed: () => ReviewActionScope.run(context, () async {
+              await save(true);
+            }),
+            child: Text(l.reviewYesPerson(name)),
+          ),
+          OutlinedButton(
+            key: Key('outfit-reject-${link.bodyId}'),
+            onPressed: () => ReviewActionScope.run(context, () async {
+              await save(false);
+            }),
+            child: Text(l.reviewNotPerson),
+          ),
+        ],
       ),
     );
   }

@@ -15,6 +15,15 @@ String likelihoodWord(AppLocalizations l, Likelihood value) => switch (value) {
   Likelihood.maybe => l.likelihoodMaybe,
 };
 
+String bodyReviewMethod(AppLocalizations l, String? method) => switch (method) {
+  'appearance' => l.quickByClothes,
+  'event_outfit' => l.quickByEventOutfit,
+  'body_reid' => l.quickByBodyReid,
+  'cluster' => l.quickByCluster,
+  'tattoo' => l.quickByTattoo,
+  _ => l.quickByWeakFace,
+};
+
 /// How sure the PC is: a word by default, the percentage (and for bodies how they were linked)
 /// with Advanced details.
 String scoreLabel(
@@ -29,10 +38,7 @@ String scoreLabel(
   }
   final percent = (score * 100).round();
   if (kind == ReviewQuestionKind.outfit) {
-    return l.bodyLinkDetail(
-      method == 'appearance' ? l.linkOutfit : l.linkWeakFace,
-      percent,
-    );
+    return l.bodyLinkDetail(bodyReviewMethod(l, method), percent);
   }
   return l.similarityPercent(percent);
 }

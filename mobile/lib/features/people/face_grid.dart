@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/repositories/people_repository.dart';
+import '../../data/repositories/review_visual_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
+import '../../providers.dart';
+import '../review/review_media_viewer.dart';
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
 import '../shared/person_picker.dart';
@@ -30,12 +33,18 @@ final unsortedFacesProvider = StreamProvider.autoDispose
 /// Tap a face to open its photo; long-press (or tap once something is selected) to select faces and
 /// assign, move, reject, delete them or make one the person's cover.
 class FaceGrid extends ConsumerStatefulWidget {
-  const FaceGrid({super.key, required this.personId, this.kind = 'person'});
+  const FaceGrid({
+    super.key,
+    required this.personId,
+    this.kind = 'person',
+    this.reviewPhotos = false,
+  });
 
   final int? personId;
 
   /// 'person' or 'character': which unsorted pool and which people the faces can be assigned to.
   final String kind;
+  final bool reviewPhotos;
 
   @override
   ConsumerState<FaceGrid> createState() => _FaceGridState();
@@ -46,7 +55,8 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
   var _selectMode = false;
   var _hidden = false;
 
-  Future<void> _menu(List<FaceItem> faces) async {
+  Future<void> _menu(List<FaceItem> faces, {BuildContext? surface}) async {
+    final context = surface ?? this.context;
     final l = AppLocalizations.of(context);
     final action = await showPeopleActionSheet(
       context,
@@ -54,7 +64,7 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
       cropPath: faces.length == 1 ? faces.single.cropPath : null,
       actions: faceMenuActions(faces),
     );
-    if (action == null || !mounted) return;
+    if (action == null || !mounted || !context.mounted) return;
     if (action == 'select') {
       setState(() {
         _selectMode = true;
@@ -64,6 +74,86 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
     }
     await runFaceAction(context, ref, faces, action);
     if (mounted) _clearSelection();
+  }
+
+  Future<void> _review(List<FaceItem> faces, {bool batch = false}) async {
+    if (faces.isEmpty) return;
+    final l = AppLocalizations.of(context);
+    final repo = peopleRepositoryFor(ref, widget.kind);
+    final database = ref.read(databaseProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final selection = {for (final face in faces) ('f', face.id)};
+    final saved = await openReviewMedia(
+      context,
+      [for (final face in faces) ReviewTarget('f', face.id)],
+      title: l.unsortedCardTitle,
+      compareInitially: batch,
+      selectedTargets: selection,
+      onSelectionChanged: batch
+          ? (keys, include) {
+              if (!mounted) return;
+              setState(() {
+                if (include) {
+                  selection.addAll(keys);
+                  _selected.addAll(keys.map((key) => key.$2));
+                } else {
+                  selection.removeAll(keys);
+                  _selected.removeAll(keys.map((key) => key.$2));
+                }
+              });
+            }
+          : null,
+      decisions: ReviewViewerDecisions(
+        acceptLabel: l.assignTo,
+        rejectLabel: l.peopleAction('more'),
+        isEnabled: (_) => selection.isNotEmpty,
+        prepare: (viewer, assign) async {
+          if (!assign) {
+            await _menu([
+              for (final face in faces)
+                if (selection.contains(('f', face.id))) face,
+            ], surface: viewer);
+            return null;
+          }
+          final ids = [for (final key in selection) key.$2];
+          final choice = await pickPerson(
+            viewer,
+            title: l.assignFacesTitle(ids.length),
+            kind: widget.kind,
+          );
+          if (choice == null) return null;
+          return () async {
+            final moved = await database.transaction(() async {
+              final eligible = [
+                for (final face in await repo.facesByIds(ids))
+                  if (face.personId == null && face.kind == widget.kind)
+                    face.id,
+              ];
+              if (eligible.isEmpty) return 0;
+              if (choice.isNew) {
+                await repo.createPerson(
+                  name: choice.newName,
+                  faceIds: eligible,
+                );
+              } else {
+                await repo.assignFaces(eligible, choice.personId!);
+              }
+              return eligible.length;
+            });
+            if (messenger.mounted)
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    moved == 0 ? l.quickSuggestionChanged : l.facesMoved(moved),
+                  ),
+                ),
+              );
+            return moved > 0;
+          };
+        },
+      ),
+    );
+    if (saved == true && mounted) _clearSelection();
   }
 
   bool get _selecting => _selectMode || _selected.isNotEmpty;
@@ -161,12 +251,16 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
                       itemCount: items.length,
                       itemBuilder: (context, i) => _FaceTile(
                         face: items[i],
+                        reviewPhoto: widget.reviewPhotos,
                         selected: _selected.contains(items[i].id),
                         selecting: _selecting,
                         onToggle: () => _toggle(items[i].id),
                         onMenu: () => _menu([items[i]]),
-                        onOpen: () =>
-                            runFaceAction(context, ref, [items[i]], 'original'),
+                        onOpen: () => widget.reviewPhotos
+                            ? _review([items[i]])
+                            : runFaceAction(context, ref, [
+                                items[i],
+                              ], 'original'),
                       ),
                     ),
             ),
@@ -181,6 +275,14 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
                 onReject: () => _reject(context),
                 onDelete: () => _delete(context),
                 onCover: () => _cover(context),
+                onCompare: widget.reviewPhotos && _selected.length > 1
+                    ? () => _review(
+                        items
+                            .where((face) => _selected.contains(face.id))
+                            .toList(),
+                        batch: true,
+                      )
+                    : null,
                 onMore: () => _menu(
                   items.where((f) => _selected.contains(f.id)).toList(),
                 ),
@@ -261,6 +363,7 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
 class _FaceTile extends StatelessWidget {
   const _FaceTile({
     required this.face,
+    required this.reviewPhoto,
     required this.selected,
     required this.selecting,
     required this.onToggle,
@@ -269,6 +372,7 @@ class _FaceTile extends StatelessWidget {
   });
 
   final FaceItem face;
+  final bool reviewPhoto;
   final bool selected;
   final bool selecting;
   final VoidCallback onToggle;
@@ -287,7 +391,7 @@ class _FaceTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            CropImage(path: face.cropPath),
+            CropImage(path: face.cropPath, expandable: !reviewPhoto),
             if (selected)
               ColoredBox(color: scheme.primary.withValues(alpha: 0.35)),
             if (selecting)
@@ -300,7 +404,7 @@ class _FaceTile extends StatelessWidget {
                   size: 22,
                 ),
               ),
-            if (!selecting)
+            if (!selecting && !reviewPhoto)
               Positioned(
                 bottom: 0,
                 right: 0,
@@ -340,6 +444,7 @@ class _SelectionBar extends StatelessWidget {
     required this.onDelete,
     required this.onCover,
     required this.onMore,
+    this.onCompare,
   });
 
   final int count;
@@ -352,6 +457,7 @@ class _SelectionBar extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onCover;
   final VoidCallback onMore;
+  final VoidCallback? onCompare;
 
   @override
   Widget build(BuildContext context) {
@@ -383,6 +489,13 @@ class _SelectionBar extends StatelessWidget {
                 icon: const Icon(Icons.drive_file_move_outline),
                 onPressed: onAssign,
               ),
+              if (onCompare != null)
+                IconButton(
+                  key: const Key('selection-compare'),
+                  tooltip: l10n.compare,
+                  icon: const Icon(Icons.compare_outlined),
+                  onPressed: onCompare,
+                ),
               if (inPerson)
                 IconButton(
                   key: const Key('selection-reject'),
