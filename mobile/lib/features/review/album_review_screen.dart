@@ -16,17 +16,6 @@ import 'review_action_scope.dart';
 import 'review_media_viewer.dart';
 import 'review_words.dart';
 
-/// How many suggestions wait inside one person's album (faces by likeness, bodies by outfit).
-int albumReviewCount(WidgetRef ref, int personId, [String kind = 'person']) {
-  final faces = ref.watch(personMatchesProvider(personId)).value?.length ?? 0;
-  final bodies =
-      (ref.watch(personBodyLinksProvider(personId)).value ??
-              const <ReviewBodyLinkItem>[])
-          .where((l) => l.person.id == personId)
-          .length;
-  return faces + bodies;
-}
-
 Future<void> openAlbumReview(BuildContext context, PersonSummary person) =>
     Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => AlbumReviewScreen(person: person)),

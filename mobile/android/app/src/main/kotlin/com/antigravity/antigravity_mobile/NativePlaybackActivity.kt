@@ -32,6 +32,7 @@ class NativePlaybackActivity : Activity() {
         playWhenResumed = savedInstanceState?.getBoolean(PLAYING) ?: true
         playerView = PlayerView(this).apply {
             setBackgroundColor(Color.BLACK)
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
         }
         setContentView(playerView)
         ViewCompat.setOnApplyWindowInsetsListener(playerView) { view, insets ->

@@ -388,6 +388,16 @@ class ReviewRepository {
 
   Stream<List<ReviewMatchGroup>> watchMatches() => _watch(() => matches());
 
+  String _matchCandidates({required bool forPerson}) =>
+      '''
+    FROM review_matches m JOIN faces f ON f.id = m.face_id
+    WHERE f.person_id IS NULL AND f.review_dismissed = 0 AND f.kind = ?
+      ${forPerson ? 'AND m.person_id = ?' : ''}
+      AND f.hidden = 0 AND (f.ownership IS NULL OR f.ownership != 'none')
+      AND EXISTS (SELECT 1 FROM persons p WHERE p.id = m.person_id AND p.hidden = 0 AND p.grouping_locked = 0)
+      AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.face_id = f.id AND r.person_id = m.person_id)
+  ''';
+
   Future<List<ReviewMatchGroup>> matches({
     Map<int, PersonSummary>? peopleById,
     int? personId,
@@ -398,12 +408,7 @@ class ReviewRepository {
         .customSelect(
           '''
           SELECT m.face_id, m.person_id, m.score, m.margin, m.decision, f.quality_score, f.face_px, f.crop_path, f.track_id
-          FROM review_matches m JOIN faces f ON f.id = m.face_id
-          WHERE f.person_id IS NULL AND f.review_dismissed = 0 AND f.kind = ?
-            ${personId == null ? '' : 'AND m.person_id = ?'}
-            AND f.hidden = 0 AND (f.ownership IS NULL OR f.ownership != 'none')
-            AND EXISTS (SELECT 1 FROM persons p WHERE p.id = m.person_id AND p.hidden = 0 AND p.grouping_locked = 0)
-            AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.face_id = f.id AND r.person_id = m.person_id)
+          ${_matchCandidates(forPerson: personId != null)}
           ORDER BY m.person_id, m.score DESC, f.quality_score DESC, m.face_id
           ''',
           variables: [
@@ -538,6 +543,19 @@ class ReviewRepository {
   Stream<List<ReviewBodyLinkItem>> watchBodyLinks() =>
       _watch(() => bodyLinks());
 
+  String _bodyLinkCandidates({required bool forPerson}) =>
+      '''
+    FROM review_body_links l JOIN bodies b ON b.id = l.body_id
+    LEFT JOIN faces f ON f.id = b.face_id
+    WHERE f.person_id IS NULL AND b.person_id IS NULL AND b.kind = ?
+      ${forPerson ? 'AND l.person_id = ?' : ''}
+      AND l.method NOT IN ('appearance', 'event_outfit')
+      AND b.hidden = 0 AND (b.ownership IS NULL OR b.ownership != 'none')
+      AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = b.id AND r.person_id = l.person_id)
+      AND NOT ${bodyConflictWithPerson('b.id', 'l.person_id')}
+      AND NOT ${bodySharesFrameWithPerson('b.id', 'l.person_id')}
+  ''';
+
   Future<List<ReviewBodyLinkItem>> bodyLinks({
     Map<int, PersonSummary>? peopleById,
     int? personId,
@@ -548,15 +566,7 @@ class ReviewRepository {
         .customSelect(
           '''
           SELECT l.body_id, l.person_id, l.method, l.confidence, b.media_id, b.crop_path, b.track_id
-          FROM review_body_links l JOIN bodies b ON b.id = l.body_id
-          LEFT JOIN faces f ON f.id = b.face_id
-          WHERE f.person_id IS NULL AND b.person_id IS NULL AND b.kind = ?
-            ${personId == null ? '' : 'AND l.person_id = ?'}
-            AND l.method NOT IN ('appearance', 'event_outfit')
-            AND NOT ${bodyConflictWithPerson('b.id', 'l.person_id')}
-            AND NOT ${bodySharesFrameWithPerson('b.id', 'l.person_id')}
-            AND b.hidden = 0 AND (b.ownership IS NULL OR b.ownership != 'none')
-            AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = b.id AND r.person_id = l.person_id)
+          ${_bodyLinkCandidates(forPerson: personId != null)}
           ORDER BY l.confidence DESC
           ''',
           variables: [
@@ -598,6 +608,39 @@ class ReviewRepository {
 
   Stream<List<ReviewMatchFace>> watchMatchesFor(int personId) =>
       _watch(() => matchesFor(personId));
+
+  /// Count the same eligible items as album review, once per video track.
+  Stream<int> watchAlbumCount(int personId) => _db
+      .customSelect(
+        '''
+        SELECT
+          (SELECT COUNT(*) - COUNT(f.track_id) + COUNT(DISTINCT f.track_id)
+           ${_matchCandidates(forPerson: true)}) +
+          (SELECT COUNT(*) - COUNT(b.track_id) + COUNT(DISTINCT b.track_id)
+           ${_bodyLinkCandidates(forPerson: true)}) AS n
+        ''',
+        variables: [
+          Variable.withString(kind),
+          Variable.withInt(personId),
+          Variable.withString(kind),
+          Variable.withInt(personId),
+        ],
+        readsFrom: {
+          _db.reviewMatches,
+          _db.reviewBodyLinks,
+          _db.persons,
+          _db.faces,
+          _db.bodies,
+          _db.faceRejections,
+          _db.bodyRejections,
+          _db.bodyDistinct,
+          _db.media,
+          _db.mediaDetections,
+        },
+      )
+      .watchSingle()
+      .map((row) => row.read<int>('n'))
+      .distinct();
 
   Stream<List<ReviewBodyLinkItem>> watchBodyLinksFor(int personId) => _watch(
     () async {

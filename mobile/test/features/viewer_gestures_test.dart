@@ -61,13 +61,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(tester.state(pages), same(state));
     expect(controller.page, closeTo(1, .01));
-    expect(
-      tester
-          .widgetList<MediaPageViewItem>(find.byType(MediaPageViewItem))
-          .singleWhere((page) => page.isActive)
-          .mediaId,
-      slow,
-    );
+    final activePage = tester
+        .widgetList<MediaPageViewItem>(find.byType(MediaPageViewItem))
+        .singleWhere((page) => page.isActive);
+    expect((activePage.key as ValueKey).value, slow);
+    expect(activePage.media.isLoading, isTrue);
     await tester.fling(pages, swipe, 1600);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));

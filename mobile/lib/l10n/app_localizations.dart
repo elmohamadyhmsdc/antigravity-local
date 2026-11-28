@@ -358,6 +358,258 @@ abstract class AppLocalizations {
   /// **'Review queues'**
   String get reviewQueues;
 
+  /// No description provided for @reviewFacesTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Faces'**
+  String get reviewFacesTab;
+
+  /// No description provided for @reviewGroupsTab.
+  ///
+  /// In en, this message translates to:
+  /// **'New people'**
+  String get reviewGroupsTab;
+
+  /// No description provided for @reviewDuplicatesTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Same person?'**
+  String get reviewDuplicatesTab;
+
+  /// No description provided for @reviewBodiesTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Bodies'**
+  String get reviewBodiesTab;
+
+  /// No description provided for @reviewCheckTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Check'**
+  String get reviewCheckTab;
+
+  /// No description provided for @reviewSearchQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Search this tab'**
+  String get reviewSearchQueue;
+
+  /// No description provided for @reviewSearchName.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name'**
+  String get reviewSearchName;
+
+  /// No description provided for @reviewSelectCases.
+  ///
+  /// In en, this message translates to:
+  /// **'Select'**
+  String get reviewSelectCases;
+
+  /// No description provided for @reviewSuggestedOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested order'**
+  String get reviewSuggestedOrder;
+
+  /// No description provided for @reviewMostFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Most faces first'**
+  String get reviewMostFaces;
+
+  /// No description provided for @reviewLargestGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'Largest groups first'**
+  String get reviewLargestGroups;
+
+  /// No description provided for @reviewSmallestGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'Smallest groups first'**
+  String get reviewSmallestGroups;
+
+  /// No description provided for @reviewAllEvidence.
+  ///
+  /// In en, this message translates to:
+  /// **'All evidence'**
+  String get reviewAllEvidence;
+
+  /// No description provided for @reviewEvidenceClothes.
+  ///
+  /// In en, this message translates to:
+  /// **'Clothing'**
+  String get reviewEvidenceClothes;
+
+  /// No description provided for @reviewEvidenceEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'Same event'**
+  String get reviewEvidenceEvent;
+
+  /// No description provided for @reviewEvidenceBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Body appearance'**
+  String get reviewEvidenceBody;
+
+  /// No description provided for @reviewEvidenceArea.
+  ///
+  /// In en, this message translates to:
+  /// **'Body area'**
+  String get reviewEvidenceArea;
+
+  /// No description provided for @reviewEvidenceTattoo.
+  ///
+  /// In en, this message translates to:
+  /// **'Tattoo'**
+  String get reviewEvidenceTattoo;
+
+  /// No description provided for @reviewEvidenceFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Face evidence'**
+  String get reviewEvidenceFace;
+
+  /// No description provided for @reviewWithMove.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested moves'**
+  String get reviewWithMove;
+
+  /// No description provided for @reviewWithoutMove.
+  ///
+  /// In en, this message translates to:
+  /// **'No suggested move'**
+  String get reviewWithoutMove;
+
+  /// No description provided for @reviewAllChecks.
+  ///
+  /// In en, this message translates to:
+  /// **'All checks'**
+  String get reviewAllChecks;
+
+  /// No description provided for @reviewNoFilteredCases.
+  ///
+  /// In en, this message translates to:
+  /// **'No cases match these filters'**
+  String get reviewNoFilteredCases;
+
+  /// No description provided for @reviewResetFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset filters'**
+  String get reviewResetFilters;
+
+  /// No description provided for @reviewNoAssignmentsToCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'No assignments to check'**
+  String get reviewNoAssignmentsToCheck;
+
+  /// No description provided for @reviewFaceOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'{faces, plural, =1{1 face} other{{faces} faces}} · {people, plural, =1{1 person} other{{people} people}}'**
+  String reviewFaceOverview(int faces, int people);
+
+  /// No description provided for @reviewGroupsOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'{groups, plural, =1{1 group} other{{groups} groups}} · {faces, plural, =1{1 face} other{{faces} faces}}'**
+  String reviewGroupsOverview(int groups, int faces);
+
+  /// No description provided for @reviewPairsOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'{pairs, plural, =1{1 pair to compare} other{{pairs} pairs to compare}}'**
+  String reviewPairsOverview(int pairs);
+
+  /// No description provided for @reviewBodyOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'{bodies, plural, =1{1 body} other{{bodies} bodies}} · {people, plural, =1{1 person} other{{people} people}}'**
+  String reviewBodyOverview(int bodies, int people);
+
+  /// No description provided for @reviewKnownFaceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Known face'**
+  String get reviewKnownFaceLabel;
+
+  /// No description provided for @reviewCandidatesLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested faces'**
+  String get reviewCandidatesLabel;
+
+  /// No description provided for @reviewSuggestedMovesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 suggested move} other{{count} suggested moves}}'**
+  String reviewSuggestedMovesCount(int count);
+
+  /// No description provided for @reviewBodyCandidate.
+  ///
+  /// In en, this message translates to:
+  /// **'Body in review'**
+  String get reviewBodyCandidate;
+
+  /// No description provided for @reviewPersonPair.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare identities'**
+  String get reviewPersonPair;
+
+  /// No description provided for @reviewAcceptShownBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Add all matches in these results to their suggested profiles, including any faces unchecked within a case.'**
+  String get reviewAcceptShownBody;
+
+  /// No description provided for @reviewAcceptCases.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept matches in these cases'**
+  String get reviewAcceptCases;
+
+  /// No description provided for @reviewRejectCases.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject matches in these cases'**
+  String get reviewRejectCases;
+
+  /// No description provided for @reviewRejectCasesBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark every face in the chosen cases as someone else.'**
+  String get reviewRejectCasesBody;
+
+  /// No description provided for @reviewCreateSelectedGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'Create one profile per group'**
+  String get reviewCreateSelectedGroups;
+
+  /// No description provided for @reviewDismissGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss these groups'**
+  String get reviewDismissGroups;
+
+  /// No description provided for @reviewAcceptSelectedBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept selected links'**
+  String get reviewAcceptSelectedBodies;
+
+  /// No description provided for @reviewRejectSelectedBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject selected links'**
+  String get reviewRejectSelectedBodies;
+
   /// No description provided for @reviewQueueMatches.
   ///
   /// In en, this message translates to:

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../data/db/app_database.dart';
 import '../data/media/media_library.dart';
 import '../data/repositories/media_queries.dart';
+import '../data/repositories/people_repository.dart';
 import '../domain/targets/target_ref.dart';
 import '../features/activity/activity_screen.dart';
 import '../features/activity/job_detail_screen.dart';
@@ -305,6 +306,9 @@ GoRouter createRouter({
         builder: (context, state) => PersonDetailScreen(
           personId: int.parse(state.pathParameters['id']!),
           initialTab: int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0,
+          initialPerson: state.extra is PersonSummary
+              ? state.extra as PersonSummary
+              : null,
         ),
       ),
       GoRoute(

@@ -725,6 +725,44 @@ void main() {
       expect((await after.select(after.mediaAlbumLinks).getSingle()).personId, person);
     });
     test(
+      'v22 upgrade indexes a populated library without changing its rows',
+      () async {
+        final file = File(p.join(dir.path, 'v22.db'));
+        final before = AppDatabase(NativeDatabase(file));
+        final id = await before
+            .into(before.persons)
+            .insert(
+              PersonsCompanion.insert(name: const Value('Keep'), createdAt: 1),
+            );
+        await _addFace(before, personId: id);
+        await before.close();
+
+        const indexes = [
+          'review_matches_person',
+          'review_body_links_person',
+          'faces_person_cover',
+        ];
+        final legacy = raw.sqlite3.open(file.path);
+        for (final index in indexes) {
+          legacy.execute('DROP INDEX $index');
+        }
+        legacy.execute('PRAGMA user_version = 22');
+        legacy.close();
+
+        final after = AppDatabase(NativeDatabase(file));
+        addTearDown(after.close);
+        expect((await after.select(after.persons).getSingle()).name, 'Keep');
+        expect((await after.select(after.faces).getSingle()).personId, id);
+        final saved = await after
+            .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
+            .get();
+        expect(
+          saved.map((row) => row.read<String>('name')),
+          containsAll(indexes),
+        );
+      },
+    );
+    test(
       'v8 upgrade preserves people and faces with visible unlocked defaults',
       () async {
         final file = File(p.join(dir.path, 'v8.db'));
@@ -738,7 +776,7 @@ void main() {
         await before.close();
         final legacy = raw.sqlite3.open(file.path);
         legacy.execute(
-          'ALTER TABLE faces DROP COLUMN hidden; ALTER TABLE persons DROP COLUMN hidden; ALTER TABLE persons DROP COLUMN favorite; ALTER TABLE persons DROP COLUMN pinned; ALTER TABLE persons DROP COLUMN grouping_locked; PRAGMA user_version = 8;',
+          'DROP INDEX faces_person_cover; ALTER TABLE faces DROP COLUMN hidden; ALTER TABLE persons DROP COLUMN hidden; ALTER TABLE persons DROP COLUMN favorite; ALTER TABLE persons DROP COLUMN pinned; ALTER TABLE persons DROP COLUMN grouping_locked; PRAGMA user_version = 8;',
         );
         legacy.close();
         final after = AppDatabase(NativeDatabase(file));

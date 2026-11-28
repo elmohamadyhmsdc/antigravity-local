@@ -104,11 +104,102 @@ void main() {
         findsOneWidget,
         reason: '2 match batches + 1 group + 1 duplicate + 1 body link',
       );
-      expect(find.text('Faces (3)'), findsOneWidget);
-      expect(find.text('New people (1)'), findsOneWidget);
-      expect(find.text('Same person? (1)'), findsOneWidget);
-      expect(find.text('Bodies (1)'), findsOneWidget);
+      for (final (id, label, count) in [
+        ('matches', 'Faces', '3'),
+        ('groups', 'New people', '1'),
+        ('duplicates', 'Same person?', '1'),
+        ('outfits', 'Bodies', '1'),
+        ('doubtful', 'Check', '0'),
+      ]) {
+        final tab = find.byKey(Key('review-tab-$id'));
+        expect(tab.hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(of: tab, matching: find.text(label)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: tab, matching: find.text(count)),
+          findsOneWidget,
+        );
+      }
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _settle(tester);
+      for (final id in [
+        'matches',
+        'groups',
+        'duplicates',
+        'outfits',
+        'doubtful',
+      ]) {
+        expect(find.byKey(Key('review-tab-$id')).hitTestable(), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
     }, session: testSession);
+
+    appTest('face search scopes the accept-all decision to the listed cases', (
+      tester,
+      env,
+    ) async {
+      final library = await _seed(env);
+      await _open(tester, env, '/review?view=all');
+      await tester.tap(find.byKey(const Key('review-matches-search-toggle')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('review-matches-search')),
+        'ANNA',
+      );
+      await _settle(tester);
+      expect(find.byKey(Key('match-card-${library.sara}')), findsNothing);
+      expect(find.text('1 face · 1 person'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('accept-all-matches')));
+      await _settle(tester);
+      await tester.tap(find.text('Accept').last);
+      await _settle(tester);
+      final owners = {
+        for (final face in await env.db.select(env.db.faces).get())
+          face.id: face.personId,
+      };
+      expect(
+        (owners[library.f1], owners[library.f2], owners[library.f3]),
+        (null, null, library.anna),
+      );
+    }, session: testSession);
+
+    appTest(
+      'body evidence filter retains only the chosen method in batch actions',
+      (tester, env) async {
+        final library = await _seed(env);
+        final other = await seedBody(env.db, appearance: outfit(2));
+        await env.db
+            .into(env.db.reviewBodyLinks)
+            .insert(
+              ReviewBodyLinksCompanion.insert(
+                bodyId: Value(other),
+                personId: library.anna,
+                method: 'body_reid',
+                confidence: .86,
+              ),
+            );
+        await _open(tester, env, '/review?queue=bodyLinks');
+        await tester.tap(find.byKey(const Key('review-outfits-options')));
+        await _settle(tester);
+        await tester.tap(find.byKey(const Key('review-outfits-option-face')));
+        await _settle(tester);
+        expect(find.byKey(Key('outfit-card-$other')), findsNothing);
+        expect(find.text('1 body · 1 person'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('accept-all-outfits')));
+        await _settle(tester);
+        final owners = {
+          for (final body in await env.db.select(env.db.bodies).get())
+            body.id: body.personId,
+        };
+        expect((owners[library.body], owners[other]), (library.sara, null));
+      },
+      session: testSession,
+    );
 
     appTest('an empty review says there is nothing to do', (tester, env) async {
       await _open(tester, env, '/review?view=all');
@@ -157,7 +248,13 @@ void main() {
         };
         expect(owner[l.f1], l.sara);
         expect(owner[l.f2], isNull);
-        expect(find.text('Faces (1)'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('review-tab-matches')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
         expect(find.byKey(Key('match-card-${l.sara}')), findsNothing);
         expect(
           (await env.db.select(env.db.faceRejections).get()).map(

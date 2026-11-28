@@ -49,12 +49,12 @@ class ViewerImageCache {
     return image;
   }
 
-  Future<LoadedImage?> get(String id) {
+  Future<LoadedImage?> get(String id, {int? width, int? height}) {
     final cached = peek(id);
     if (cached != null) return Future.value(cached);
     return _pending.putIfAbsent(id, () {
       final generation = _generation;
-      return _load(id).then((image) {
+      return _load(id, width, height).then((image) {
         if (generation != _generation) return image;
         _pending.remove(id);
         if (image != null && image.bytes.lengthInBytes <= maxBytes) {
@@ -69,9 +69,21 @@ class ViewerImageCache {
     });
   }
 
-  Future<LoadedImage?> _load(String id) async {
+  Future<LoadedImage?> _load(String id, int? width, int? height) async {
     try {
-      var bytes = await library.viewerImage(id);
+      final source = library;
+      var bytes =
+          source is PhotoManagerLibrary &&
+              width != null &&
+              width > 0 &&
+              height != null &&
+              height > 0
+          ? await source.viewerImageWithDimensions(
+              id,
+              width: width,
+              height: height,
+            )
+          : await source.viewerImage(id);
       final fallback = bytes == null;
       bytes ??= await thumbnails.get(id);
       if (bytes == null || bytes.isEmpty) return null;

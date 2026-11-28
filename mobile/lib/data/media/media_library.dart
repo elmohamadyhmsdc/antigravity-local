@@ -228,7 +228,15 @@ class PhotoManagerLibrary
   @override
   Future<String?> videoUri(String assetId) async {
     try {
-      final entity = await AssetEntity.fromId(assetId);
+      // On Android the media URL is derived by the plugin from the ID and type.
+      final entity = Platform.isAndroid && int.tryParse(assetId) != null
+          ? AssetEntity(
+              id: assetId,
+              typeInt: AssetType.video.index,
+              width: 0,
+              height: 0,
+            )
+          : await AssetEntity.fromId(assetId);
       if (entity == null) return null;
       return await entity.getMediaUrl();
     } catch (_) {
@@ -376,6 +384,33 @@ class PhotoManagerLibrary
     } catch (_) {
       return null;
     }
+  }
+
+  /// Use dimensions already obtained from MediaStore to avoid a metadata read.
+  Future<Uint8List?> viewerImageWithDimensions(
+    String assetId, {
+    required int width,
+    required int height,
+    int maxSide = 1800,
+  }) async {
+    final scale = math.min(1.0, maxSide / math.max(width, height));
+    final size = ThumbnailSize(
+      math.max(1, (width * scale).round()),
+      math.max(1, (height * scale).round()),
+    );
+    try {
+      final option = Platform.isIOS || Platform.isMacOS
+          ? ThumbnailOption.ios(size: size, quality: 90)
+          : ThumbnailOption(size: size, quality: 90);
+      final bytes = await PhotoManager.plugin.getThumbnail(
+        id: assetId,
+        option: option,
+      );
+      if (bytes != null && bytes.isNotEmpty) return bytes;
+    } catch (_) {
+      // An older catalog entry may need a fresh asset lookup.
+    }
+    return viewerImage(assetId, maxSide: maxSide);
   }
 
   @override

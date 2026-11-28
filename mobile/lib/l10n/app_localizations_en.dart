@@ -168,6 +168,192 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reviewQueues => 'Review queues';
 
   @override
+  String get reviewFacesTab => 'Faces';
+
+  @override
+  String get reviewGroupsTab => 'New people';
+
+  @override
+  String get reviewDuplicatesTab => 'Same person?';
+
+  @override
+  String get reviewBodiesTab => 'Bodies';
+
+  @override
+  String get reviewCheckTab => 'Check';
+
+  @override
+  String get reviewSearchQueue => 'Search this tab';
+
+  @override
+  String get reviewSearchName => 'Search by name';
+
+  @override
+  String get reviewSelectCases => 'Select';
+
+  @override
+  String get reviewSuggestedOrder => 'Suggested order';
+
+  @override
+  String get reviewMostFaces => 'Most faces first';
+
+  @override
+  String get reviewLargestGroups => 'Largest groups first';
+
+  @override
+  String get reviewSmallestGroups => 'Smallest groups first';
+
+  @override
+  String get reviewAllEvidence => 'All evidence';
+
+  @override
+  String get reviewEvidenceClothes => 'Clothing';
+
+  @override
+  String get reviewEvidenceEvent => 'Same event';
+
+  @override
+  String get reviewEvidenceBody => 'Body appearance';
+
+  @override
+  String get reviewEvidenceArea => 'Body area';
+
+  @override
+  String get reviewEvidenceTattoo => 'Tattoo';
+
+  @override
+  String get reviewEvidenceFace => 'Face evidence';
+
+  @override
+  String get reviewWithMove => 'Suggested moves';
+
+  @override
+  String get reviewWithoutMove => 'No suggested move';
+
+  @override
+  String get reviewAllChecks => 'All checks';
+
+  @override
+  String get reviewNoFilteredCases => 'No cases match these filters';
+
+  @override
+  String get reviewResetFilters => 'Reset filters';
+
+  @override
+  String get reviewNoAssignmentsToCheck => 'No assignments to check';
+
+  @override
+  String reviewFaceOverview(int faces, int people) {
+    String _temp0 = intl.Intl.pluralLogic(
+      faces,
+      locale: localeName,
+      other: '$faces faces',
+      one: '1 face',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      people,
+      locale: localeName,
+      other: '$people people',
+      one: '1 person',
+    );
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String reviewGroupsOverview(int groups, int faces) {
+    String _temp0 = intl.Intl.pluralLogic(
+      groups,
+      locale: localeName,
+      other: '$groups groups',
+      one: '1 group',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      faces,
+      locale: localeName,
+      other: '$faces faces',
+      one: '1 face',
+    );
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String reviewPairsOverview(int pairs) {
+    String _temp0 = intl.Intl.pluralLogic(
+      pairs,
+      locale: localeName,
+      other: '$pairs pairs to compare',
+      one: '1 pair to compare',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String reviewBodyOverview(int bodies, int people) {
+    String _temp0 = intl.Intl.pluralLogic(
+      bodies,
+      locale: localeName,
+      other: '$bodies bodies',
+      one: '1 body',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      people,
+      locale: localeName,
+      other: '$people people',
+      one: '1 person',
+    );
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String get reviewKnownFaceLabel => 'Known face';
+
+  @override
+  String get reviewCandidatesLabel => 'Suggested faces';
+
+  @override
+  String reviewSuggestedMovesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count suggested moves',
+      one: '1 suggested move',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get reviewBodyCandidate => 'Body in review';
+
+  @override
+  String get reviewPersonPair => 'Compare identities';
+
+  @override
+  String get reviewAcceptShownBody =>
+      'Add all matches in these results to their suggested profiles, including any faces unchecked within a case.';
+
+  @override
+  String get reviewAcceptCases => 'Accept matches in these cases';
+
+  @override
+  String get reviewRejectCases => 'Reject matches in these cases';
+
+  @override
+  String get reviewRejectCasesBody =>
+      'Mark every face in the chosen cases as someone else.';
+
+  @override
+  String get reviewCreateSelectedGroups => 'Create one profile per group';
+
+  @override
+  String get reviewDismissGroups => 'Dismiss these groups';
+
+  @override
+  String get reviewAcceptSelectedBodies => 'Accept selected links';
+
+  @override
+  String get reviewRejectSelectedBodies => 'Reject selected links';
+
+  @override
   String get reviewQueueMatches => 'Suggested matches';
 
   @override

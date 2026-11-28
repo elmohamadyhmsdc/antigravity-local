@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -43,6 +45,7 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
   static const _pageSize = 90;
 
   int? _count;
+  var _hasTotal = false;
   var _failed = false;
   var _selectionActive = false;
   var _refreshPending = false;
@@ -70,6 +73,9 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
     if (old.filter != widget.filter) {
       _selectionActive = false;
       _refreshPending = false;
+      _count = null;
+      _pages.clear();
+      _loaded.clear();
       _reload();
     }
   }
@@ -87,25 +93,51 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
       return;
     }
     final generation = ++_loadGeneration;
+    final filter = widget.filter;
     if (_failed && mounted) {
       setState(() {
         _failed = false;
         _count = null;
       });
     }
+    late final List<MediaListItem> first;
     try {
-      final count = await _queries.count(widget.filter);
+      first = await _queries.page(filter, offset: 0, limit: _pageSize);
       if (!mounted || generation != _loadGeneration) return;
+      if (_selectionActive) {
+        _refreshPending = true;
+        return;
+      }
       setState(() {
         _failed = false;
-        _count = count;
-        _pages.clear();
-        _loaded.clear();
+        _hasTotal = first.length < _pageSize;
+        _count = _hasTotal ? first.length : math.max(_count ?? 0, _pageSize);
+        _pages
+          ..clear()
+          ..[0] = SynchronousFuture(first);
+        _loaded
+          ..clear()
+          ..addEntries(first.map((row) => MapEntry(row.id, row)));
       });
     } catch (_) {
       if (mounted && generation == _loadGeneration) {
         setState(() => _failed = true);
       }
+      return;
+    }
+    if (first.length < _pageSize) return;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || generation != _loadGeneration) return;
+    try {
+      final count = await _queries.count(filter);
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          _count = count;
+          _hasTotal = true;
+        });
+      }
+    } catch (_) {
+      // The page remains usable. A later database update retries the count.
     }
   }
 
@@ -143,7 +175,7 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
       },
       items: _loaded.values.toList(),
       idOf: (m) => m.id,
-      partial: _loaded.length < count,
+      partial: !_hasTotal || _loaded.length < count,
       actions: (_) => mediaCollectionActions<MediaListItem>(
         ref,
         (items) => selectedMedia(ref, items.map((m) => m.id)),

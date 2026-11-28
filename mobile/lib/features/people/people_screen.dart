@@ -1159,7 +1159,8 @@ class _PersonCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: selecting
             ? onToggle
-            : () => context.push('${Routes.people}/${person.id}'),
+            : () =>
+                  context.push('${Routes.people}/${person.id}', extra: person),
         onLongPress: () {
           HapticFeedback.mediumImpact();
           if (selecting) {

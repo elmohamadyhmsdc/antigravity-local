@@ -79,6 +79,7 @@ class _ReviewAssignmentCardState extends ConsumerState<ReviewAssignmentCard>
               .whereType<PersonSummary>())
         person.id: person,
     };
+    final moves = batch.faces.where((face) => face.suggested != null).length;
     final messenger = ScaffoldMessenger.of(context);
     final more = <ReviewViewerAction>[
       for (final suggestion in suggestions.values)
@@ -143,7 +144,6 @@ class _ReviewAssignmentCardState extends ConsumerState<ReviewAssignmentCard>
           selected.length,
           total - selected.length,
         ),
-        leading: PersonAvatar(cropPath: person.avatarCropPath, radius: 20),
         trailing: more.isEmpty
             ? null
             : PopupMenuButton<int>(
@@ -157,55 +157,54 @@ class _ReviewAssignmentCardState extends ConsumerState<ReviewAssignmentCard>
                 ],
               ),
       ),
-      evidence: SizedBox(
-        height: 116,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: total,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (context, index) {
-            final face = batch.faces[index];
-            return ReviewPhotoTile(
-              photoKey: Key('doubtful-view-${face.faceId}'),
-              selectionKey: Key('doubtful-select-${face.faceId}'),
-              cropPath: face.cropPath,
-              selected: selected.contains(face.faceId),
-              onOpen: () => open(index),
-              onSelect: () =>
-                  _include([face.faceId], _out.contains(face.faceId)),
-            );
-          },
+      evidence: ReviewEvidenceStrip(
+        label: moves == 0 ? null : l.reviewSuggestedMovesCount(moves),
+        reference: ReviewEvidenceTile(
+          title: l.reviewKnownFaceLabel,
+          subtitle: l.compare,
+          cropPath: person.avatarCropPath,
+          onTap: open,
         ),
+        itemCount: total,
+        itemBuilder: (context, index) {
+          final face = batch.faces[index];
+          return ReviewPhotoTile(
+            photoKey: Key('doubtful-view-${face.faceId}'),
+            selectionKey: Key('doubtful-select-${face.faceId}'),
+            cropPath: face.cropPath,
+            selected: selected.contains(face.faceId),
+            caption: switch (face.suggested) {
+              final suggested? => l.reviewMoveToPerson(
+                personName(l, suggested),
+              ),
+              null => null,
+            },
+            onOpen: () => open(index),
+            onSelect: () => _include([face.faceId], _out.contains(face.faceId)),
+          );
+        },
       ),
-      actions: Wrap(
-        spacing: 8,
-        children: [
-          TextButton.icon(
-            onPressed: open,
-            icon: const Icon(Icons.compare_outlined),
-            label: Text(l.compare),
+      actions: ReviewCaseActions(
+        primary: FilledButton(
+          key: Key('doubtful-confirm-${person.id}'),
+          onPressed: () => ReviewActionScope.run(context, () async {
+            await decide(true);
+          }),
+          child: Text(
+            selected.length == total
+                ? l.reviewKeepSelected
+                : l.reviewApplySelection,
           ),
-          FilledButton(
-            key: Key('doubtful-confirm-${person.id}'),
-            onPressed: () => ReviewActionScope.run(context, () async {
-              await decide(true);
-            }),
-            child: Text(
-              selected.length == total
-                  ? l.reviewKeepSelected
-                  : l.reviewApplySelection,
-            ),
-          ),
-          OutlinedButton(
-            key: Key('doubtful-remove-${person.id}'),
-            onPressed: selected.isEmpty
-                ? null
-                : () => ReviewActionScope.run(context, () async {
-                    await decide(false);
-                  }),
-            child: Text(l.reviewRemoveSelected),
-          ),
-        ],
+        ),
+        secondary: OutlinedButton(
+          key: Key('doubtful-remove-${person.id}'),
+          onPressed: selected.isEmpty
+              ? null
+              : () => ReviewActionScope.run(context, () async {
+                  await decide(false);
+                }),
+          child: Text(l.reviewRemoveSelected),
+        ),
       ),
     );
   }

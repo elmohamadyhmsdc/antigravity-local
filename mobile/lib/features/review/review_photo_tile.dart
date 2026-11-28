@@ -12,11 +12,13 @@ class ReviewPhotoTile extends StatelessWidget {
     required this.selected,
     required this.onOpen,
     required this.onSelect,
+    this.caption,
   });
   final Key photoKey, selectionKey;
   final String? cropPath;
   final bool selected;
   final VoidCallback onOpen, onSelect;
+  final String? caption;
   @override
   Widget build(BuildContext context) => SizedBox(
     width: 88,
@@ -46,6 +48,34 @@ class ReviewPhotoTile extends StatelessWidget {
                     shadows: [Shadow(blurRadius: 4)],
                   ),
                 ),
+                if (caption case final label?)
+                  PositionedDirectional(
+                    top: 4,
+                    start: 4,
+                    end: 4,
+                    child: Tooltip(
+                      message: label,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: .75),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

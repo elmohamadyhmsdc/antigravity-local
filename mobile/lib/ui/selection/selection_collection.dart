@@ -87,6 +87,8 @@ class SelectionCollection<T> extends StatefulWidget {
     this.onCompleted,
     this.embedded = false,
     this.onSelectionChanged,
+    this.showSelectButton = true,
+    this.manageBack = true,
   });
 
   final List<T> items;
@@ -97,6 +99,8 @@ class SelectionCollection<T> extends StatefulWidget {
   // "All" never silently means an entire unbounded, unloaded phone library.
   final bool partial;
   final bool embedded;
+  final bool showSelectButton;
+  final bool manageBack;
   final ValueChanged<bool>? onSelectionChanged;
   final Future<void> Function()? onCompleted;
 
@@ -115,6 +119,7 @@ class CollectionSelection<T> {
   bool selected(T item) => _state._ids.contains(_state.widget.idOf(item));
   void toggle(T item) => _state._toggle(item);
   void start(T item) => _state._start(item);
+  void begin() => _state._enter();
 
   Future<void> menu(T item, {VoidCallback? onOpen, VoidCallback? onMore}) =>
       _state._menu([item], onOpen: onOpen, onMore: onMore);
@@ -371,15 +376,15 @@ class _SelectionCollectionState<T> extends State<SelectionCollection<T>> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return PopScope(
-      canPop: !_active && !_busy,
+      canPop: !widget.manageBack || (!_active && !_busy),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_busy) _close();
+        if (widget.manageBack && !didPop && !_busy) _close();
       },
       child: _CollectionScope<T>(
         value: _selection,
         child: Column(
           children: [
-            if (widget.items.isNotEmpty || _active)
+            if (_active || (widget.showSelectButton && widget.items.isNotEmpty))
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(

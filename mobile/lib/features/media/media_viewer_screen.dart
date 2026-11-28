@@ -47,13 +47,15 @@ import 'detection_actions.dart';
 
 class MediaCollectionContext {
   const MediaCollectionContext({
-    required this.ids,
+    required this.assets,
+    required this.initialIndex,
+    required this.initialMedia,
     this.loadMore,
-    this.source = 'library',
   });
-  final List<int> ids;
-  final Future<List<int>> Function()? loadMore;
-  final String source;
+  final List<AssetInfo> assets;
+  final int initialIndex;
+  final MediaRow initialMedia;
+  final Future<List<AssetInfo>> Function()? loadMore;
 }
 
 /// L3 / P5b — MediaViewerScreen: Full screen viewer for photos and videos with layers,
@@ -78,6 +80,7 @@ class MediaViewerScreen extends ConsumerStatefulWidget {
 
 class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   late List<int> _mediaIds;
+  late List<AssetInfo> _assets;
   int _currentIndex = 0;
   late PageController _pageController;
   var _openingVideo = false;
@@ -92,29 +95,47 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   var _layers = const ViewerLayers(faces: false, bodies: false);
   var _targetedBusy = false;
 
+  int get _pageCount =>
+      widget.collection == null ? _mediaIds.length : _assets.length;
+
+  StreamProvider<MediaRow?> _rowAt(int index) {
+    final collection = widget.collection;
+    if (collection == null) return mediaRowProvider(_mediaIds[index]);
+    if (index == collection.initialIndex)
+      return mediaRowProvider(widget.mediaId);
+    return galleryMediaRowProvider(_assets[index]);
+  }
+
+  int? get _activeId => _currentIndex == widget.collection?.initialIndex
+      ? widget.mediaId
+      : ref.read(_rowAt(_currentIndex)).value?.id;
+
   @override
   void initState() {
     super.initState();
-    _mediaIds = List.of(widget.collection?.ids ?? [widget.mediaId]);
-    _currentIndex = _mediaIds.indexOf(widget.mediaId);
-    if (_currentIndex < 0) {
-      _mediaIds = [widget.mediaId];
-      _currentIndex = 0;
-    }
+    _mediaIds = [widget.mediaId];
+    _assets = widget.collection?.assets ?? const [];
+    _currentIndex = widget.collection?.initialIndex ?? 0;
     _pageController = PageController(
       initialPage: _currentIndex,
       keepPage: false,
     );
-    if (widget.collection == null) unawaited(_loadIds());
-    if (_currentIndex >= _mediaIds.length - 3) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _loadMore();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.collection == null) {
+        unawaited(_loadIds());
+      } else if (_currentIndex >= _pageCount - 1) {
+        unawaited(_loadMore());
+      }
+    });
   }
 
   Future<void> _loadIds() async {
     try {
+      final media = await ref.read(mediaRowProvider(widget.mediaId).future);
+      if (!mounted || media == null) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
       final queries = ref.read(mediaQueriesProvider);
       final filter = widget.filter ?? const MediaFilter();
       final list = await queries.ids(filter);
@@ -145,11 +166,10 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     if (load == null || _loadingMore) return;
     _loadingMore = true;
     try {
-      final ids = await load();
-      if (mounted && ids.isNotEmpty) {
+      final assets = await load();
+      if (mounted && assets.isNotEmpty) {
         setState(() {
-          final seen = _mediaIds.toSet();
-          _mediaIds.addAll(ids.where(seen.add));
+          _assets = [..._assets, ...assets];
         });
       }
     } catch (_) {
@@ -188,16 +208,14 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     int? positionMs,
   }) async {
     if (_openingVideo) return;
-    _openingVideo = true;
+    setState(() => _openingVideo = true);
     final l10n = AppLocalizations.of(context);
     try {
       final uri = await resolveVideoSource(
         ref.read(mediaLibraryProvider),
         media.assetId,
       );
-      if (!context.mounted ||
-          !mounted ||
-          _mediaIds[_currentIndex] != media.id) {
+      if (!context.mounted || !mounted || _activeId != media.id) {
         return;
       }
       if (uri != null) {
@@ -215,9 +233,9 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     } catch (_) {
       // A revoked permission or missing player is reported below.
     } finally {
-      _openingVideo = false;
+      if (mounted) setState(() => _openingVideo = false);
     }
-    if (context.mounted && mounted && _mediaIds[_currentIndex] == media.id) {
+    if (context.mounted && mounted && _activeId == media.id) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(l10n.videoUnavailable)));
@@ -592,7 +610,8 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     final l10n = AppLocalizations.of(context);
     final repo = ref.read(peopleRepositoryProvider);
 
-    final activeId = _mediaIds[_currentIndex];
+    final activeId = _activeId;
+    if (activeId == null) return;
     switch (action) {
       case ActionId.open:
         if (d.personId != null) {
@@ -829,7 +848,7 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     });
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    if (_mediaIds[_currentIndex] != media.id) return;
+    if (_activeId != media.id) return;
     final first = response.detections.firstOrNull;
     if (kind == 'anime_face' &&
         (first?.embedding == null || first?.cropJpeg == null)) {
@@ -904,22 +923,25 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final activeId = (_mediaIds.isNotEmpty && _currentIndex < _mediaIds.length)
-        ? _mediaIds[_currentIndex]
-        : widget.mediaId;
-    final row = ref.watch(mediaRowProvider(activeId));
-    final detections =
-        ref.watch(detectionsProvider(activeId)).value ??
-        const <MediaDetection>[];
-    final people = {
-      for (final p in [
-        ...ref.watch(peopleProvider).value ?? const <PersonSummary>[],
-        ...ref.watch(charactersProvider).value ?? const <PersonSummary>[],
-      ])
-        p.id: p,
-    };
-
+    final watchedRow = ref.watch(_rowAt(_currentIndex));
+    final collection = widget.collection;
+    final row =
+        watchedRow.isLoading && _currentIndex == collection?.initialIndex
+        ? AsyncData<MediaRow?>(collection!.initialMedia)
+        : watchedRow;
     final media = row.value;
+    final detections = media == null
+        ? const <MediaDetection>[]
+        : ref.watch(detectionsProvider(media.id)).value ??
+              const <MediaDetection>[];
+    final personIds = {
+      for (final d in detections)
+        if (d.personId != null) d.personId!,
+    }.toList()..sort();
+    final people = personIds.isEmpty
+        ? const <int, PersonSummary>{}
+        : ref.watch(mediaPeopleProvider(personIds.join(','))).value ??
+              const <int, PersonSummary>{};
     final videoCoverage = media?.kind == 'video'
         ? ref.watch(videoCoverageModeProvider(media!)).value
         : null;
@@ -1056,9 +1078,9 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
                           physics: _zoomed
                               ? const NeverScrollableScrollPhysics()
                               : null,
-                          itemCount: _mediaIds.length,
+                          itemCount: _pageCount,
                           onPageChanged: (i) {
-                            if (i >= _mediaIds.length || i == _currentIndex) {
+                            if (i >= _pageCount || i == _currentIndex) {
                               return;
                             }
                             setState(() {
@@ -1066,30 +1088,40 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
                               _selectedDetectionId = null;
                               _zoomed = false;
                             });
-                            if (i >= _mediaIds.length - 3) {
+                            if (i >= _pageCount - 3) {
                               unawaited(_loadMore());
                             }
                           },
                           itemBuilder: (context, i) {
-                            final itemMediaId = _mediaIds[i];
+                            final asset = widget.collection == null
+                                ? null
+                                : _assets[i];
+                            final isActive = i == _currentIndex;
                             return MediaPageViewItem(
-                              key: ValueKey(itemMediaId),
-                              mediaId: itemMediaId,
-                              isActive: i == _currentIndex,
+                              key: ValueKey(asset?.id ?? _mediaIds[i]),
+                              media: isActive ? row : const AsyncLoading(),
+                              asset: asset,
+                              inactiveMediaId: asset == null
+                                  ? _mediaIds[i]
+                                  : null,
+                              isActive: isActive,
                               layers: _layers,
                               people: people,
+                              detections: isActive ? detections : const [],
+                              openingVideo: _openingVideo,
+                              onRetry: () => ref.invalidate(_rowAt(i)),
                               onToggleChrome: () => setState(
                                 () => _chromeVisible = !_chromeVisible,
                               ),
                               onZoomChanged: (zoomed) {
-                                if (_zoomed != zoomed &&
-                                    itemMediaId == _mediaIds[_currentIndex]) {
+                                if (_zoomed != zoomed && i == _currentIndex) {
                                   setState(() => _zoomed = zoomed);
                                 }
                               },
                               onTapBox: (d) =>
                                   _showDetectionActions(context, d, people),
-                              initialTimestampMs: itemMediaId == widget.mediaId
+                              initialTimestampMs:
+                                  media?.id == widget.mediaId && isActive
                                   ? widget.initialTimestampMs
                                   : null,
                               onPlayVideo: (row, position) => _playVideo(

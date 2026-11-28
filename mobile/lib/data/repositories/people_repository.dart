@@ -214,6 +214,17 @@ class PeopleRepository {
       .watch()
       .map((rows) => rows.isEmpty ? null : _person(rows.first));
 
+  Stream<Map<int, PersonSummary>> watchPeopleByIds(Iterable<int> ids) => _db
+      .customSelect(
+        '$_personSql WHERE p.id IN (SELECT value FROM json_each(?))',
+        variables: [Variable.withString(jsonEncode(ids.toList()))],
+        readsFrom: {_db.persons, _db.faces, _db.identityGroups},
+      )
+      .watch()
+      .map(
+        (rows) => {for (final row in rows) row.read<int>('id'): _person(row)},
+      );
+
   Future<PersonSummary?> person(int id) async {
     final rows = await _db
         .customSelect(

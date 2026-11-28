@@ -42,7 +42,8 @@ final personBodiesProvider = StreamProvider.autoDispose
 
 final personMatchesProvider = StreamProvider.autoDispose
     .family<List<ReviewMatchFace>, int>((ref, id) {
-      final kind = ref.watch(personProvider(id)).value?.kind ?? 'person';
+      final kind = ref.watch(personProvider(id).select((p) => p.value?.kind));
+      if (kind == null) return const Stream.empty();
       return ref
           .watch(reviewRepositoryByKindProvider(kind))
           .watchMatchesFor(id);
@@ -51,10 +52,19 @@ final personMatchesProvider = StreamProvider.autoDispose
 /// Possible duplicate people / outfit links of one kind ('person' | 'character').
 final personBodyLinksProvider = StreamProvider.autoDispose
     .family<List<ReviewBodyLinkItem>, int>((ref, id) {
-      final kind = ref.watch(personProvider(id)).value?.kind ?? 'person';
+      final kind = ref.watch(personProvider(id).select((p) => p.value?.kind));
+      if (kind == null) return const Stream.empty();
       return ref
           .watch(reviewRepositoryByKindProvider(kind))
           .watchBodyLinksFor(id);
+    });
+
+final _albumReviewCountProvider = StreamProvider.autoDispose
+    .family<int, (int, String)>((ref, album) async* {
+      final (id, kind) = album;
+      final repo = ref.watch(reviewRepositoryByKindProvider(kind));
+      await WidgetsBinding.instance.endOfFrame;
+      if (ref.mounted) yield* repo.watchAlbumCount(id);
     });
 
 final reviewDuplicatesProvider = StreamProvider.autoDispose
@@ -75,21 +85,22 @@ class PersonDetailScreen extends ConsumerWidget {
     super.key,
     required this.personId,
     this.initialTab = 0,
+    this.initialPerson,
   });
 
   final int personId;
   final int initialTab;
+  final PersonSummary? initialPerson;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final person = ref.watch(personProvider(personId));
-    final pending = albumReviewCount(
-      ref,
-      personId,
-      person.value?.kind ?? 'person',
-    );
-    return person.when(
+    final seed = initialPerson;
+    final summary = person.isLoading && !person.hasValue && seed?.id == personId
+        ? AsyncData<PersonSummary?>(seed)
+        : person;
+    return summary.when(
       loading: () => Scaffold(appBar: AppBar(), body: const LoadingBox()),
       error: (e, _) => Scaffold(
         appBar: AppBar(),
@@ -185,14 +196,7 @@ class PersonDetailScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
-                if (pending > 0)
-                  ReviewBanner(
-                    key: const Key('album-review-banner'),
-                    icon: Icons.photo_library_outlined,
-                    title: l10n.albumReviewBanner(pending),
-                    body: l10n.albumReviewBannerBody(personName(l10n, p)),
-                    onTap: () => openAlbumReview(context, p),
-                  ),
+                _AlbumReviewBanner(person: p),
                 Expanded(
                   child: TabBarView(
                     children: [
@@ -743,6 +747,28 @@ class _BodyLinkTile extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AlbumReviewBanner extends ConsumerWidget {
+  const _AlbumReviewBanner({required this.person});
+
+  final PersonSummary person;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count =
+        ref.watch(_albumReviewCountProvider((person.id, person.kind))).value ??
+        0;
+    if (count == 0) return const SizedBox.shrink();
+    final l = AppLocalizations.of(context);
+    return ReviewBanner(
+      key: const Key('album-review-banner'),
+      icon: Icons.photo_library_outlined,
+      title: l.albumReviewBanner(count),
+      body: l.albumReviewBannerBody(personName(l, person)),
+      onTap: () => openAlbumReview(context, person),
     );
   }
 }

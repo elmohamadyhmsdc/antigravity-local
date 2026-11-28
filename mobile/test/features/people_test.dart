@@ -1,7 +1,11 @@
 // S07 People, S08 Person detail and S09 Face picker.
 
+import 'dart:async';
+
 import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
+import 'package:antigravity_mobile/data/repositories/media_queries.dart';
+import 'package:antigravity_mobile/library_providers.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +13,15 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/fakes.dart';
 import '../support/harness.dart';
 import '../support/seed.dart';
+
+class _DelayedCountQueries extends MediaQueries {
+  _DelayedCountQueries(super.db);
+
+  final total = Completer<int>();
+
+  @override
+  Future<int> count(MediaFilter filter) => total.future;
+}
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 80));
@@ -144,6 +157,43 @@ void main() {
   });
 
   group('S08 Person detail', () {
+    appTest('shows album media while the total is still loading', (
+      tester,
+      env,
+    ) async {
+      final person = await seedPerson(env.db, name: 'Sara');
+      int? newest;
+      for (var i = 1; i <= 91; i++) {
+        newest = await seedMedia(env.db, asset: 'photo-$i', takenAt: i);
+        await env.db
+            .into(env.db.mediaAlbumLinks)
+            .insert(
+              MediaAlbumLinksCompanion.insert(
+                mediaId: newest,
+                personId: person,
+              ),
+            );
+      }
+      final queries = _DelayedCountQueries(env.db);
+      await env.pump(
+        tester,
+        extra: [
+          initialLocationProvider.overrideWithValue('/people/$person'),
+          mediaQueriesProvider.overrideWithValue(queries),
+        ],
+      );
+      expect(find.byKey(Key('media-$newest')), findsOneWidget);
+      expect(queries.total.isCompleted, isFalse);
+      queries.total.complete(91);
+      await _settle(tester);
+      expect(
+        tester
+            .widget<GridView>(find.byKey(const Key('media-grid')))
+            .childrenDelegate
+            .estimatedChildCount,
+        91,
+      );
+    }, session: testSession);
     appTest('rename, then delete (the faces survive, unsorted)', (
       tester,
       env,
@@ -230,6 +280,7 @@ void main() {
         await _settle(tester);
 
         expect(find.text('2 faces may be Sara'), findsOneWidget);
+        expect(find.byKey(const Key('album-review-banner')), findsOneWidget);
         await tester.tap(find.byKey(const Key('suggestions-open-album')));
         await _settle(tester);
         await tester.tap(find.byKey(Key('album-review-f-$a')));
@@ -254,6 +305,7 @@ void main() {
           [(b, sara)],
         );
         expect(find.byKey(const Key('album-review-grid')), findsNothing);
+        expect(find.byKey(const Key('album-review-banner')), findsNothing);
       },
       session: testSession,
     );

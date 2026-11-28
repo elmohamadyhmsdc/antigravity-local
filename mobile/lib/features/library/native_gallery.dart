@@ -19,7 +19,7 @@ import '../shared/empty_state.dart';
 import '../../ui/selection/selection_collection.dart';
 import '../../ui/selection/collection_actions.dart';
 
-/// Browses MediaStore independently of analysis; only loaded assets are registered.
+/// Browses MediaStore independently of analysis; assets are registered on demand.
 class NativeGalleryState {
   const NativeGalleryState({
     this.assets = const [],
@@ -167,11 +167,6 @@ class NativeGalleryNotifier extends Notifier<NativeGalleryState> {
         loading: false,
       );
       _albumCache[state.albumId ?? 'all'] = state;
-      if (batch.isNotEmpty) {
-        ref.read(thumbnailServiceProvider).preheat([
-          for (final a in batch) a.id,
-        ]);
-      }
       return batch;
     } catch (error) {
       state = state.copyWith(error: error, loading: false);
@@ -247,47 +242,38 @@ class _NativeGalleryState extends ConsumerState<NativeGallery> {
   Future<void> _openAsset(AssetInfo asset) async {
     try {
       final gallery = ref.read(nativeGalleryProvider);
-      final visible = gallery.assets
-          .where((asset) => widget.kind == null || asset.kind == widget.kind)
-          .toList();
+      final kind = widget.kind;
       var registered = gallery.assets.length;
-      final rows = await ref
+      final row = await ref
           .read(libraryRepositoryProvider)
-          .ensureBrowsableAssets(visible);
+          .ensureBrowsableAsset(asset);
       if (!mounted) return;
+      final visible = kind == null
+          ? gallery.assets
+          : gallery.assets.where((a) => a.kind == kind).toList();
       final index = visible.indexWhere((a) => a.id == asset.id);
-      if (index < 0 || index >= rows.length) return;
-      final ids = [for (final row in rows) row.id];
-      final repo = ref.read(libraryRepositoryProvider);
+      if (index < 0) return;
       await context.push(
-        '${Routes.media}/${rows[index].id}',
+        '${Routes.media}/${row.id}',
         extra: MediaCollectionContext(
-          ids: ids,
+          assets: visible,
+          initialIndex: index,
+          initialMedia: row,
           loadMore: () async {
+            if (!mounted) return const [];
             final notifier = ref.read(nativeGalleryProvider.notifier);
-            var end = ref.read(nativeGalleryProvider).assets.length;
-            var assets = ref
-                .read(nativeGalleryProvider)
-                .assets
-                .skip(registered)
-                .where(
-                  (asset) => widget.kind == null || asset.kind == widget.kind,
-                )
-                .toList();
-            while (assets.isEmpty && ref.read(nativeGalleryProvider).more) {
-              await notifier.loadNext();
-              final currentAssets = ref.read(nativeGalleryProvider).assets;
-              end = currentAssets.length;
-              assets = currentAssets
+            while (mounted) {
+              final current = ref.read(nativeGalleryProvider);
+              if (current.albumId != gallery.albumId) return const [];
+              final assets = current.assets
                   .skip(registered)
-                  .where(
-                    (asset) => widget.kind == null || asset.kind == widget.kind,
-                  )
+                  .where((a) => kind == null || a.kind == kind)
                   .toList();
+              registered = current.assets.length;
+              if (assets.isNotEmpty || !current.more) return assets;
+              if ((await notifier.loadNext()).isEmpty) return const [];
             }
-            final nextRows = await repo.ensureBrowsableAssets(assets);
-            registered = end;
-            return [for (final row in nextRows) row.id];
+            return const [];
           },
         ),
       );

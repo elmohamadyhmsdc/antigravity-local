@@ -108,6 +108,12 @@ class LibraryRepository {
     _db.media,
   )..where((m) => m.assetId.equals(assetId))).getSingleOrNull();
 
+  Future<MediaRow> ensureBrowsableAsset(AssetInfo asset) async {
+    final row = await mediaByAssetId(asset.id);
+    if (row != null && (row.aiOrigin == null || row.width != null)) return row;
+    return (await ensureBrowsableAssets([asset])).single;
+  }
+
   /// Registers visible originals for the viewer without enrolling them in a scan.
   /// Existing analysis, corrections, checkpoints and queue states stay untouched.
   /// Explicit source enumeration later promotes skipped records through syncAssets.

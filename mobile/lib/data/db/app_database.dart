@@ -99,14 +99,17 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump together with a new `if (from < N)` step in [migration] and a test in
   /// test/data/app_database_test.dart.
-  static const currentSchemaVersion = 22;
+  static const currentSchemaVersion = 23;
 
   @override
   int get schemaVersion => currentSchemaVersion;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      await _createBrowseIndexes();
+    },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         await m.createTable(uploadQueue);
@@ -398,11 +401,25 @@ class AppDatabase extends _$AppDatabase {
           'CREATE INDEX IF NOT EXISTS media_album_links_person ON media_album_links (person_id)',
         );
       }
+      if (from < 23) await _createBrowseIndexes();
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  Future<void> _createBrowseIndexes() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS review_matches_person ON review_matches (person_id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS review_body_links_person ON review_body_links (person_id)',
+    );
+    await customStatement('''
+      CREATE INDEX IF NOT EXISTS faces_person_cover ON faces (person_id, quality_score DESC)
+      WHERE crop_path IS NOT NULL AND hidden = 0
+    ''');
+  }
 
   /// Live library counts for Home.
   Stream<LibraryStats> watchLibraryStats() {

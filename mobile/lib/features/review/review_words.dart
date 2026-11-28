@@ -24,6 +24,24 @@ String bodyReviewMethod(AppLocalizations l, String? method) => switch (method) {
   _ => l.quickByWeakFace,
 };
 
+String bodyEvidenceCategory(String method) => switch (method) {
+  'appearance' ||
+  'event_outfit' ||
+  'body_reid' ||
+  'cluster' ||
+  'tattoo' => method,
+  _ => 'face',
+};
+
+String bodyEvidenceLabel(AppLocalizations l, String method) => switch (method) {
+  'appearance' => l.reviewEvidenceClothes,
+  'event_outfit' => l.reviewEvidenceEvent,
+  'body_reid' => l.reviewEvidenceBody,
+  'cluster' => l.reviewEvidenceArea,
+  'tattoo' => l.reviewEvidenceTattoo,
+  _ => l.reviewEvidenceFace,
+};
+
 /// How sure the PC is: a word by default, the percentage (and for bodies how they were linked)
 /// with Advanced details.
 String scoreLabel(

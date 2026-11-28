@@ -48,6 +48,27 @@ Future<void> _capture(WidgetTester tester, String name) async {
   });
 }
 
+Future<void> _captureReviewTabs(
+  WidgetTester tester, {
+  bool largeText = false,
+}) async {
+  for (final (tab, queue) in [
+    ('matches', 'matches'),
+    ('groups', 'groups'),
+    ('duplicates', 'duplicates'),
+    ('outfits', 'outfits'),
+    ('doubtful', 'doubtful'),
+  ]) {
+    await tester.tap(find.byKey(Key('review-tab-$tab')));
+    await _settle(tester);
+    expect(find.byKey(Key('review-$queue-heading')), findsOneWidget);
+    expect(find.byKey(Key('review-$queue-summary')), findsOneWidget);
+    await _capture(tester, '22-$tab${largeText ? '-large-text' : ''}');
+  }
+  await tester.tap(find.byKey(const Key('review-tab-matches')));
+  await _settle(tester);
+}
+
 Future<void> _seed(WidgetTester tester, TestEnv env) async {
   final bytes = await tester.runAsync(() async {
     final recorder = ui.PictureRecorder();
@@ -215,6 +236,62 @@ void main() {
                 decision: 'suggest',
               ),
             );
+        final groupFaces = [
+          for (final seed in [3, 4, 5])
+            await seedFace(
+              env.db,
+              mediaId: 1,
+              cropPath: 'faces/audit.jpg',
+              seed: seed,
+            ),
+        ];
+        await env.db
+            .into(env.db.reviewGroups)
+            .insert(
+              ReviewGroupsCompanion.insert(
+                faceIds: '[${groupFaces.join(',')}]',
+                cohesion: .72,
+                quality: .81,
+              ),
+            );
+        await env.db
+            .into(env.db.reviewDuplicates)
+            .insert(
+              ReviewDuplicatesCompanion.insert(
+                personA: 1,
+                personB: 2,
+                score: .68,
+              ),
+            );
+        final separatePhoto = await seedMedia(
+          env.db,
+          asset: 'audit-body-photo',
+        );
+        final body = await seedBody(
+          env.db,
+          mediaId: separatePhoto,
+          cropPath: 'faces/audit.jpg',
+        );
+        await env.db
+            .into(env.db.reviewBodyLinks)
+            .insert(
+              ReviewBodyLinksCompanion.insert(
+                bodyId: Value(body),
+                personId: 1,
+                method: 'weak_face',
+                confidence: .86,
+              ),
+            );
+        await env.db
+            .into(env.db.reviewDoubtful)
+            .insert(
+              ReviewDoubtfulCompanion.insert(
+                faceId: const Value(1),
+                personId: 1,
+                score: .14,
+                suggestedPersonId: const Value(2),
+              ),
+            );
       }
       await env.pump(
         tester,
@@ -253,6 +330,7 @@ void main() {
         await _capture(tester, '12b-person-actions');
       }
       if (screen.$1 == '22-review-details') {
+        await _captureReviewTabs(tester);
         await tester.tap(find.byKey(const Key('match-compare-1')));
         await _settle(tester);
         expect(find.byKey(const Key('review-reference-pane')), findsOneWidget);
@@ -267,6 +345,9 @@ void main() {
       await _settle(tester);
       await _capture(tester, '${screen.$1}-large-text');
       if (screen.$1 == '22-review-details') {
+        await _captureReviewTabs(tester, largeText: true);
+        await tester.ensureVisible(find.byKey(const Key('match-compare-1')));
+        await _settle(tester);
         await tester.tap(find.byKey(const Key('match-compare-1')));
         await _settle(tester);
         expect(find.byKey(const Key('review-reference-pane')), findsOneWidget);
