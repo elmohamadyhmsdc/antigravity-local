@@ -41,8 +41,7 @@ final reviewDoubtfulProvider = StreamProvider.autoDispose
           ref.watch(reviewRepositoryByKindProvider(kind)).watchDoubtful(),
     );
 
-/// S10 - everything the PC wants a decision on, in four tabs: faces that look like a known person,
-/// new groups of faces, people who may be the same, bodies matched by outfit.
+/// The detailed review lists for one identity kind.
 class ReviewScreen extends ConsumerWidget {
   const ReviewScreen({super.key, this.kind = 'person', this.initialTab = 0});
   final int initialTab;
@@ -78,6 +77,13 @@ class ReviewScreen extends ConsumerWidget {
                 ),
               ),
               IconButton(
+                key: const Key('review-open-queues'),
+                tooltip: l10n.reviewQueues,
+                icon: const Icon(Icons.playlist_play),
+                onPressed: () =>
+                    context.push('${Routes.review}?view=hub&kind=$kind'),
+              ),
+              IconButton(
                 key: const Key('review-sort-now'),
                 tooltip: sorting ? l10n.sorting : l10n.sortNow,
                 icon: sorting
@@ -111,20 +117,13 @@ class ReviewScreen extends ConsumerWidget {
                 ),
                 Tab(
                   key: const Key('review-tab-doubtful'),
-                  text: 'Sure? (${counts.doubtful})',
+                  text: l10n.reviewTabDoubtful(counts.doubtful),
                 ),
               ],
             ),
           ),
           body: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                child: Text(
-                  l10n.reviewIntro,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ),
               if (kind == 'person') const _CompactVideosBanner(),
               Expanded(
                 child: TabBarView(
@@ -311,7 +310,8 @@ class _MatchesTab extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final groups = ref.watch(reviewMatchesProvider(kind));
     return groups.when(
-      loading: () => const LoadingBox(),
+      loading: () =>
+          ReviewLoadingIndicator(label: l10n.reviewLoadingSuggestions),
       error: (_, _) => RetryState(
         onRetry: () => ref.invalidate(reviewMatchesProvider(kind)),
       ),
@@ -378,33 +378,68 @@ class _MatchCard extends ConsumerStatefulWidget {
 class _MatchCardState extends ConsumerState<_MatchCard> {
   final _off = <int>{};
 
-  void _openPhotos([int index = 0]) {
+  void _openPhotos([int index = 0, bool compare = false]) {
     final g = widget.group;
+    final l = AppLocalizations.of(context);
     openReviewMedia(
       context,
       [for (final f in g.faces) ReviewTarget('f', f.faceId)],
       initialTarget: index,
+      reference: g.person,
+      compareInitially: compare,
       title: AppLocalizations.of(
         context,
       ).reviewMatchQuestion(personName(AppLocalizations.of(context), g.person)),
-      selectedFaceIds: g.faces
-          .map((f) => f.faceId)
-          .where((id) => !_off.contains(id))
-          .toSet(),
-      onSelectionChanged: (selected) {
-        if (mounted) {
-          setState(() {
-            _off
-              ..clear()
-              ..addAll(
-                g.faces
-                    .map((f) => f.faceId)
-                    .where((id) => !selected.contains(id)),
-              );
-          });
-        }
+      selectedTargets: {
+        for (final f in g.faces)
+          if (!_off.contains(f.faceId)) ('f', f.faceId),
       },
+      onSelectionChanged: (keys, selected) =>
+          _setSelected(keys.map((key) => key.$2), selected),
+      decisions: ReviewViewerDecisions(
+        acceptLabel: l.reviewApplySelection,
+        rejectLabel: l.reject,
+        selectionSummary: (selected) =>
+            l.reviewSelectionOutcome(selected, g.faces.length - selected),
+        isEnabled: (accept) =>
+            accept || g.faces.any((f) => !_off.contains(f.faceId)),
+        save: (accept) async {
+          if (!mounted) return false;
+          await _saveSelection(g, accept: accept);
+          return true;
+        },
+      ),
     );
+  }
+
+  void _setSelected(Iterable<int> faces, bool selected) {
+    if (!mounted) return;
+    setState(() {
+      if (selected) {
+        _off.removeAll(faces);
+      } else {
+        _off.addAll(faces);
+      }
+    });
+  }
+
+  Future<void> _saveSelection(
+    ReviewMatchGroup g, {
+    required bool accept,
+  }) async {
+    final repo = reviewRepositoryFor(ref, g.person.kind);
+    if (accept) {
+      await repo.answerMatchBatch(
+        [for (final f in g.faces) f.faceId],
+        g.person.id,
+        excluded: {..._off},
+      );
+    } else {
+      await repo.rejectMatches([
+        for (final f in g.faces)
+          if (!_off.contains(f.faceId)) f.faceId,
+      ], g.person.id);
+    }
   }
 
   @override
@@ -415,12 +450,11 @@ class _MatchCardState extends ConsumerState<_MatchCard> {
       for (final f in g.faces)
         if (!_off.contains(f.faceId)) f.faceId,
     ];
-    final repo = reviewRepositoryFor(ref, g.person.kind);
     return Card(
       key: Key('match-card-${g.person.id}'),
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -439,20 +473,6 @@ class _MatchCardState extends ConsumerState<_MatchCard> {
                 ],
               ),
             ),
-            TextButton.icon(
-              onPressed: () => reviewPersonPhotos(
-                context,
-                ref,
-                g.person.id,
-                personName(l10n, g.person),
-              ),
-              icon: const Icon(Icons.photo_library_outlined),
-              label: Text(l10n.reviewReferencePhotos),
-            ),
-            Text(
-              l10n.reviewMatchHelp,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
             const SizedBox(height: 10),
             SizedBox(
               height: 128,
@@ -468,18 +488,28 @@ class _MatchCardState extends ConsumerState<_MatchCard> {
                     cropPath: f.cropPath,
                     selected: !_off.contains(f.faceId),
                     onOpen: () => _openPhotos(i),
-                    onSelect: () => setState(() {
-                      if (!_off.remove(f.faceId)) _off.add(f.faceId);
-                    }),
+                    onSelect: () =>
+                        _setSelected([f.faceId], _off.contains(f.faceId)),
                   );
                 },
               ),
             ),
-            TextButton.icon(
-              key: Key('match-view-all-${g.person.id}'),
-              icon: const Icon(Icons.fullscreen),
-              label: Text(l10n.reviewViewAll(g.faces.length)),
-              onPressed: _openPhotos,
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  key: Key('match-compare-${g.person.id}'),
+                  icon: const Icon(Icons.compare_outlined),
+                  label: Text(l10n.compare),
+                  onPressed: () => _openPhotos(0, true),
+                ),
+                TextButton.icon(
+                  key: Key('match-view-all-${g.person.id}'),
+                  icon: const Icon(Icons.fullscreen),
+                  label: Text(l10n.reviewViewAll(g.faces.length)),
+                  onPressed: _openPhotos,
+                ),
+              ],
             ),
             Text(
               l10n.reviewSelectionOutcome(
@@ -497,11 +527,7 @@ class _MatchCardState extends ConsumerState<_MatchCard> {
                   key: Key('match-accept-${g.person.id}'),
                   onPressed: () => ReviewActionScope.run(
                     context,
-                    () => repo.answerMatchBatch(
-                      [for (final f in g.faces) f.faceId],
-                      g.person.id,
-                      excluded: {..._off},
-                    ),
+                    () => _saveSelection(g, accept: true),
                   ),
                   child: Text(
                     chosen.isEmpty
@@ -515,7 +541,7 @@ class _MatchCardState extends ConsumerState<_MatchCard> {
                       ? null
                       : () => ReviewActionScope.run(
                           context,
-                          () => repo.rejectMatches(chosen, g.person.id),
+                          () => _saveSelection(g, accept: false),
                         ),
                   child: Text(l10n.notThem(chosen.length)),
                 ),
@@ -540,7 +566,8 @@ class _GroupsTab extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final groups = ref.watch(reviewGroupsProvider(kind));
     return groups.when(
-      loading: () => const LoadingBox(),
+      loading: () =>
+          ReviewLoadingIndicator(label: l10n.reviewLoadingSuggestions),
       error: (_, _) =>
           RetryState(onRetry: () => ref.invalidate(reviewGroupsProvider(kind))),
       data: (items) {
@@ -604,20 +631,18 @@ class _GroupCardState extends ConsumerState<_GroupCard> {
       [for (final f in g.faces) ReviewTarget('f', f.faceId)],
       initialTarget: index,
       title: AppLocalizations.of(context).reviewGroupQuestion,
-      selectedFaceIds: g.faces
-          .map((f) => f.faceId)
-          .where((id) => !_off.contains(id))
-          .toSet(),
-      onSelectionChanged: (selected) {
+      selectedTargets: {
+        for (final f in g.faces)
+          if (!_off.contains(f.faceId)) ('f', f.faceId),
+      },
+      onSelectionChanged: (keys, selected) {
         if (mounted) {
           setState(() {
-            _off
-              ..clear()
-              ..addAll(
-                g.faces
-                    .map((f) => f.faceId)
-                    .where((id) => !selected.contains(id)),
-              );
+            if (selected) {
+              _off.removeAll(keys.map((key) => key.$2));
+            } else {
+              _off.addAll(keys.map((key) => key.$2));
+            }
           });
         }
       },
@@ -779,7 +804,8 @@ class _DuplicatesTab extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final items = ref.watch(reviewDuplicatesProvider(kind));
     return items.when(
-      loading: () => const LoadingBox(),
+      loading: () =>
+          ReviewLoadingIndicator(label: l10n.reviewLoadingSuggestions),
       error: (_, _) => RetryState(
         onRetry: () => ref.invalidate(reviewDuplicatesProvider(kind)),
       ),
@@ -829,9 +855,13 @@ class _DuplicatesTab extends ConsumerWidget {
                       children: [
                         Row(
                           children: [
-                            Expanded(child: _PersonChip(person: d.a)),
+                            Expanded(
+                              child: _PersonChip(person: d.a, reference: d.b),
+                            ),
                             const Icon(Icons.compare_arrows),
-                            Expanded(child: _PersonChip(person: d.b)),
+                            Expanded(
+                              child: _PersonChip(person: d.b, reference: d.a),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -880,13 +910,14 @@ class _DuplicatesTab extends ConsumerWidget {
   }
 }
 
-class _PersonChip extends ConsumerWidget {
-  const _PersonChip({required this.person});
+class _PersonChip extends StatelessWidget {
+  const _PersonChip({required this.person, required this.reference});
 
   final PersonSummary person;
+  final PersonSummary reference;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Column(
       children: [
@@ -904,9 +935,9 @@ class _PersonChip extends ConsumerWidget {
         TextButton(
           onPressed: () => reviewPersonPhotos(
             context,
-            ref,
             person.id,
             personName(l10n, person),
+            reference: reference,
           ),
           child: Text(l10n.reviewViewAll(person.faceCount)),
         ),
@@ -928,7 +959,9 @@ class _DoubtfulTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final items = ref.watch(reviewDoubtfulProvider(kind));
     return items.when(
-      loading: () => const LoadingBox(),
+      loading: () => ReviewLoadingIndicator(
+        label: AppLocalizations.of(context).reviewLoadingSuggestions,
+      ),
       error: (_, _) => RetryState(
         onRetry: () => ref.invalidate(reviewDoubtfulProvider(kind)),
       ),
@@ -1008,10 +1041,16 @@ class _DoubtfulTab extends ConsumerWidget {
                           children: [
                             for (var i = 0; i < b.faces.length; i++)
                               InkWell(
-                                onTap: () => openReviewMedia(context, [
-                                  for (final f in b.faces)
-                                    ReviewTarget('f', f.faceId),
-                                ], initialTarget: i),
+                                onTap: () => openReviewMedia(
+                                  context,
+                                  [
+                                    for (final f in b.faces)
+                                      ReviewTarget('f', f.faceId),
+                                  ],
+                                  initialTarget: i,
+                                  reference: b.person,
+                                  compareInitially: true,
+                                ),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(8),
                                   child: SizedBox(
@@ -1082,7 +1121,8 @@ class _OutfitsTab extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final items = ref.watch(reviewBodyLinksProvider(kind));
     return items.when(
-      loading: () => const LoadingBox(),
+      loading: () =>
+          ReviewLoadingIndicator(label: l10n.reviewLoadingSuggestions),
       error: (_, _) => RetryState(
         onRetry: () => ref.invalidate(reviewBodyLinksProvider(kind)),
       ),
@@ -1158,14 +1198,24 @@ class _OutfitCard extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final name = personName(l, link.person);
     final repo = reviewRepositoryFor(ref, link.person.kind);
-    void view() => openReviewMedia(
+    void view({bool compare = false}) => openReviewMedia(
       context,
       [ReviewTarget('b', link.bodyId)],
       title: l.reviewOutfitQuestion(name),
-      personName: name,
-      onBodyDecision: (yes) => yes
-          ? repo.acceptBodyLink(link.bodyId, link.person.id)
-          : repo.rejectBodyLink(link.bodyId, link.person.id),
+      reference: link.person,
+      compareInitially: compare,
+      decisions: ReviewViewerDecisions(
+        acceptLabel: l.reviewYesPerson(name),
+        rejectLabel: l.reviewNotPerson,
+        save: (yes) async {
+          if (yes) {
+            await repo.acceptBodyLink(link.bodyId, link.person.id);
+          } else {
+            await repo.rejectBodyLink(link.bodyId, link.person.id);
+          }
+          return true;
+        },
+      ),
     );
     return Card(
       key: Key('outfit-card-${link.bodyId}'),
@@ -1234,10 +1284,10 @@ class _OutfitCard extends ConsumerWidget {
                   icon: const Icon(Icons.fullscreen),
                   label: Text(l.reviewFullPhoto),
                 ),
-                TextButton(
-                  onPressed: () =>
-                      reviewPersonPhotos(context, ref, link.person.id, name),
-                  child: Text(l.reviewReferencePhotos),
+                TextButton.icon(
+                  icon: const Icon(Icons.compare_outlined),
+                  onPressed: () => view(compare: true),
+                  label: Text(l.compare),
                 ),
               ],
             ),

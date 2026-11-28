@@ -49,34 +49,22 @@ class CorrectionsQueries {
   final AppDatabase db;
 
   Future<ExcludedCounts> excludedCounts() async {
-    final facesNone = await (db.select(
-      db.faces,
-    )..where((f) => f.ownership.equals('none'))).get();
-    final facesDismissed =
-        await (db.select(db.faces)..where(
-              (f) => f.reviewDismissed.equals(true) & f.ownership.isNull(),
-            ))
-            .get();
-    final bodiesNone = await (db.select(
-      db.bodies,
-    )..where((b) => b.ownership.equals('none'))).get();
-    final bodiesHidden = await (db.select(
-      db.bodies,
-    )..where((b) => b.hidden.equals(true))).get();
-    final equipmentRejected = await (db.select(
-      db.equipmentObjects,
-    )..where((e) => e.state.equals('rejected'))).get();
-    final sensitiveDismissed = await (db.select(
-      db.sensitiveRegions,
-    )..where((s) => s.userState.equals('dismissed'))).get();
-
+    final row = await db.customSelect('''
+      SELECT
+        (SELECT COUNT(*) FROM faces WHERE ownership = 'none') AS faces_none,
+        (SELECT COUNT(*) FROM faces WHERE review_dismissed = 1 AND ownership IS NULL) AS faces_dismissed,
+        (SELECT COUNT(*) FROM bodies WHERE ownership = 'none') AS bodies_none,
+        (SELECT COUNT(*) FROM bodies WHERE hidden = 1) AS bodies_hidden,
+        (SELECT COUNT(*) FROM equipment_objects WHERE state = 'rejected') AS equipment_rejected,
+        (SELECT COUNT(*) FROM sensitive_regions WHERE user_state = 'dismissed') AS sensitive_dismissed
+      ''').getSingle();
     return ExcludedCounts(
-      facesNone: facesNone.length,
-      facesDismissed: facesDismissed.length,
-      bodiesNone: bodiesNone.length,
-      bodiesHidden: bodiesHidden.length,
-      equipmentRejected: equipmentRejected.length,
-      sensitiveDismissed: sensitiveDismissed.length,
+      facesNone: row.read<int>('faces_none'),
+      facesDismissed: row.read<int>('faces_dismissed'),
+      bodiesNone: row.read<int>('bodies_none'),
+      bodiesHidden: row.read<int>('bodies_hidden'),
+      equipmentRejected: row.read<int>('equipment_rejected'),
+      sensitiveDismissed: row.read<int>('sensitive_dismissed'),
     );
   }
 

@@ -197,6 +197,25 @@ void main() {
   ]) {
     appTest('walk through ${screen.$1}', (tester, env) async {
       await _seed(tester, env);
+      if (screen.$1 == '22-review-details') {
+        final face = await seedFace(
+          env.db,
+          mediaId: 1,
+          cropPath: 'faces/audit.jpg',
+          seed: 2,
+        );
+        await env.db
+            .into(env.db.reviewMatches)
+            .insert(
+              ReviewMatchesCompanion.insert(
+                faceId: Value(face),
+                personId: 1,
+                score: .82,
+                margin: .12,
+                decision: 'suggest',
+              ),
+            );
+      }
       await env.pump(
         tester,
         settle: false,
@@ -233,12 +252,26 @@ void main() {
         await _settle(tester);
         await _capture(tester, '12b-person-actions');
       }
+      if (screen.$1 == '22-review-details') {
+        await tester.tap(find.byKey(const Key('match-compare-1')));
+        await _settle(tester);
+        expect(find.byKey(const Key('review-reference-pane')), findsOneWidget);
+        await _capture(tester, '22b-review-compare');
+        await tester.pageBack();
+        await _settle(tester);
+      }
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
       tester.platformDispatcher.textScaleFactorTestValue = 1.8;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await _settle(tester);
       await _capture(tester, '${screen.$1}-large-text');
+      if (screen.$1 == '22-review-details') {
+        await tester.tap(find.byKey(const Key('match-compare-1')));
+        await _settle(tester);
+        expect(find.byKey(const Key('review-reference-pane')), findsOneWidget);
+        await _capture(tester, '22b-review-compare-large-text');
+      }
     }, session: testSession);
   }
 

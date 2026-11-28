@@ -40,6 +40,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reviewSaving => 'Saving decisions…';
 
   @override
+  String get reviewPreparingPhotos => 'Preparing photo list…';
+
+  @override
+  String reviewPreparingProgress(int loaded, int total) {
+    return 'Preparing photo list · $loaded of $total items';
+  }
+
+  @override
+  String get reviewLoadingOriginal => 'Loading original…';
+
+  @override
+  String get reviewLoadingReference => 'Loading reference…';
+
+  @override
+  String get reviewLoadingSuggestions => 'Loading suggestions…';
+
+  @override
+  String get reviewBrowsePhotos => 'Photo grid';
+
+  @override
+  String get reviewDeselectVisible => 'Deselect all shown';
+
+  @override
   String reviewSelectionOutcome(int added, int rejected) {
     return '$added selected · $rejected marked as someone else';
   }
@@ -76,6 +99,85 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reviewPhotos => 'Review photos';
+
+  @override
+  String get reviewQueues => 'Review queues';
+
+  @override
+  String get reviewQueueMatches => 'Suggested matches';
+
+  @override
+  String get reviewQueueGroups => 'New identities';
+
+  @override
+  String get reviewQueueDuplicates => 'Possible duplicates';
+
+  @override
+  String get reviewQueueBodies => 'Body matches';
+
+  @override
+  String get reviewQueueDoubtful => 'Check assignments';
+
+  @override
+  String reviewTabDoubtful(int count) {
+    return 'Check ($count)';
+  }
+
+  @override
+  String get reviewQueueExcluded => 'Excluded & corrected';
+
+  @override
+  String get reviewExcludedFaces => 'Faces with no owner';
+
+  @override
+  String get reviewDismissedFaces => 'Dismissed faces';
+
+  @override
+  String get reviewExcludedBodies => 'Bodies with no owner';
+
+  @override
+  String get reviewHiddenBodies => 'Hidden bodies';
+
+  @override
+  String get reviewRejectedEquipment => 'Rejected equipment';
+
+  @override
+  String get reviewDismissedRegions => 'Dismissed regions';
+
+  @override
+  String get reviewCompareToggle => 'Compare with known photos';
+
+  @override
+  String get reviewCompareCandidate => 'In review';
+
+  @override
+  String get reviewCompareReference => 'Known face';
+
+  @override
+  String get reviewNoReference => 'No known photo available';
+
+  @override
+  String get reviewPreviousReference => 'Previous known photo';
+
+  @override
+  String get reviewNextReference => 'Next known photo';
+
+  @override
+  String get reviewCloseComparison => 'Close comparison';
+
+  @override
+  String get reviewPinPhoto => 'Pin this photo for comparison';
+
+  @override
+  String get reviewPinnedPhoto => 'Pinned photo';
+
+  @override
+  String get reviewJumpPhoto => 'Go to photo';
+
+  @override
+  String reviewPhotoNumber(int count) {
+    return 'Photo number (1–$count)';
+  }
 
   @override
   String get reviewFullPhoto => 'Show full photo';
@@ -162,6 +264,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reviewIncludeFace => 'Include this face';
+
+  @override
+  String get reviewIncludeBody => 'Include this body';
+
+  @override
+  String get reviewApplySelection => 'Apply selection';
+
+  @override
+  String get reviewIgnoreFaces => 'Ignore these faces';
+
+  @override
+  String get reviewSelectVisible => 'Select all shown';
+
+  @override
+  String get reviewAlbumFaces => 'Faces';
+
+  @override
+  String get reviewAlbumBodies => 'Bodies';
 
   @override
   String get reviewReferencePhotos => 'Known photos';

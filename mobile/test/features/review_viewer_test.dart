@@ -31,6 +31,95 @@ Future<void> _viewerSettle(WidgetTester tester) async {
 }
 
 void main() {
+  appTest('comparison keeps the chosen reference while deciding a batch', (
+    tester,
+    env,
+  ) async {
+    final person = await seedPerson(env.db, name: 'Sara');
+    final media = await seedMedia(env.db, asset: 'comparison-source');
+    env.library.bytes['comparison-source'] = _photo;
+    await seedFace(env.db, personId: person, mediaId: media, seed: 1);
+    await seedFace(env.db, personId: person, mediaId: media, seed: 2);
+    final first = await seedFace(env.db, mediaId: media, seed: 3, quality: .9);
+    final second = await seedFace(env.db, mediaId: media, seed: 4, quality: .8);
+    for (final (face, score) in [(first, .9), (second, .8)]) {
+      await env.db
+          .into(env.db.reviewMatches)
+          .insert(
+            ReviewMatchesCompanion.insert(
+              faceId: Value(face),
+              personId: person,
+              score: score,
+              margin: .1,
+              decision: 'suggest',
+            ),
+          );
+    }
+    await _open(tester, env);
+    await tester.tap(find.byKey(Key('match-compare-$person')));
+    await _viewerSettle(tester);
+    final reference = find.byKey(const Key('review-reference-pane'));
+    final previousReference = find.descendant(
+      of: reference,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton && widget.tooltip == 'Previous known photo',
+      ),
+    );
+    await tester.tap(find.byTooltip('Next known photo'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(previousReference).onPressed, isNotNull);
+
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('1 / 2'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '2');
+    await tester.tap(find.widgetWithText(FilledButton, 'Go to photo'));
+    await _viewerSettle(tester);
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(tester.widget<IconButton>(previousReference).onPressed, isNotNull);
+
+    await tester.tap(find.byKey(const Key('review-open-photo-grid')));
+    await tester.pumpAndSettle();
+    final secondCheck = find.byKey(const Key('review-grid-select-1'));
+    await tester.tap(find.byKey(const Key('review-grid-deselect-all')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Checkbox>(secondCheck).value, isFalse);
+    await tester.tap(find.byKey(const Key('review-grid-select-all')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Checkbox>(secondCheck).value, isTrue);
+    await tester.tap(secondCheck);
+    await tester.tap(find.byKey(const Key('review-grid-photo-1')));
+    await _viewerSettle(tester);
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(tester.widget<IconButton>(previousReference).onPressed, isNotNull);
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const Key('review-viewer-include')),
+          )
+          .value,
+      isFalse,
+    );
+    await tester.tap(find.byKey(const Key('review-viewer-yes')));
+    await _viewerSettle(tester);
+    expect(reference, findsNothing);
+    expect(
+      (await env.db.select(env.db.faceRejections).get()).single.faceId,
+      second,
+    );
+    final kept = await (env.db.select(
+      env.db.faces,
+    )..where((f) => f.id.equals(first))).getSingle();
+    expect(kept.personId, person);
+  }, session: testSession);
+
   appTest('album review automatically shows context for a small video face', (
     tester,
     env,
@@ -74,14 +163,13 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('album-review-banner')));
     await _viewerSettle(tester);
-    expect(
-      frameRequests,
-      [{
+    expect(frameRequests, [
+      {
         'assetId': 'review-video',
         'timesMs': [800],
         'maxSide': 512,
-      }],
-    );
+      },
+    ]);
     expect(find.byKey(Key('highlight-f-$face')), findsOneWidget);
     expect(find.byTooltip('Show full photo'), findsOneWidget);
   }, session: testSession);

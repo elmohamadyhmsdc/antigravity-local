@@ -10,6 +10,7 @@ import '../../library_providers.dart';
 import '../../providers.dart';
 import '../shared/crop_image.dart';
 import '../shared/image_preview.dart';
+import 'review_action_scope.dart';
 import 'review_media_viewer.dart';
 
 /// Where a face or body was found (its first occurrence).
@@ -59,6 +60,7 @@ class HighlightedPhoto extends ConsumerWidget {
     this.inset = true,
     this.label = true,
     this.inlinePreview = false,
+    this.onExpand,
   });
 
   final String kind;
@@ -67,6 +69,7 @@ class HighlightedPhoto extends ConsumerWidget {
   final bool inset;
   final bool label;
   final bool inlinePreview;
+  final VoidCallback? onExpand;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -86,7 +89,9 @@ class HighlightedPhoto extends ConsumerWidget {
       ),
     );
     return visual.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => inlinePreview
+          ? crop(null)
+          : ReviewLoadingIndicator(label: l.reviewLoadingOriginal),
       error: (_, _) => crop(null),
       data: (v) {
         if (v == null) return crop(null);
@@ -108,7 +113,7 @@ class HighlightedPhoto extends ConsumerWidget {
         return photo.when(
           loading: () => inlinePreview
               ? crop(v.cropPath)
-              : const Center(child: CircularProgressIndicator()),
+              : ReviewLoadingIndicator(label: l.reviewLoadingOriginal),
           error: (_, _) => crop(v.cropPath),
           data: (image) {
             if (image == null) return crop(v.cropPath);
@@ -173,8 +178,10 @@ class HighlightedPhoto extends ConsumerWidget {
                 ? preview
                 : ImageExpand(
                     source: ImagePreviewSource.asset(v.assetId!),
-                    onExpand: () =>
-                        openReviewMedia(context, [ReviewTarget(kind, id)]),
+                    onExpand:
+                        onExpand ??
+                        () =>
+                            openReviewMedia(context, [ReviewTarget(kind, id)]),
                     child: preview,
                   );
           },

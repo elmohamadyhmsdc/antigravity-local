@@ -11,6 +11,7 @@ import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
 import '../shared/screen_layout.dart';
 import 'highlighted_photo.dart';
+import 'review_action_scope.dart';
 import 'review_media_viewer.dart';
 
 /// How many suggestions wait inside one person's album (faces by likeness, bodies by outfit).
@@ -41,10 +42,15 @@ class AlbumReviewScreen extends ConsumerStatefulWidget {
 
 class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
   final _selected = <(String, int)>{};
+  List<ReviewMatchFace>? _lastFaces;
+  List<ReviewBodyLinkItem>? _lastLinks;
+  Map<int, ReviewMatchFace> _matches = const {};
+  List<ReviewTarget> _faces = const [], _bodies = const [], _items = const [];
+  String? _filter;
   var _saving = false;
 
-  Future<void> _save({required bool reject}) async {
-    if (_saving || _selected.isEmpty) return;
+  Future<bool> _save({required bool reject}) async {
+    if (_saving || _selected.isEmpty) return false;
     final l = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final review = reviewRepositoryFor(ref, widget.person.kind);
@@ -66,22 +72,38 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
         bodyIds: bodies,
         excludedBodies: reject ? bodies.toSet() : const {},
       );
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(_selected.clear);
       messenger.showSnackBar(
         SnackBar(
           content: Text(l.albumReviewSaved(result.added, result.rejected)),
         ),
       );
+      return true;
     } catch (e) {
       if (mounted) {
         messenger.showSnackBar(
           SnackBar(content: Text(l.peopleActionError('$e'))),
         );
       }
+      return false;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  void _sync(List<ReviewMatchFace> faces, List<ReviewBodyLinkItem> links) {
+    if (identical(faces, _lastFaces) && identical(links, _lastLinks)) return;
+    _lastFaces = faces;
+    _lastLinks = links;
+    _matches = {for (final face in faces) face.faceId: face};
+    _faces = [for (final id in _matches.keys) ReviewTarget('f', id)];
+    _bodies = [
+      for (final b in links)
+        if (b.person.id == widget.person.id) ReviewTarget('b', b.bodyId),
+    ];
+    _items = [..._faces, ..._bodies];
+    _selected.retainAll({for (final t in _items) (t.kind, t.id)});
   }
 
   @override
@@ -92,7 +114,10 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
     final faces = ref.watch(personMatchesProvider(id));
     final links = ref.watch(personBodyLinksProvider(id));
     if (faces.isLoading || links.isLoading) {
-      return Scaffold(appBar: AppBar(), body: const LoadingBox());
+      return Scaffold(
+        appBar: AppBar(title: Text(l.albumReviewTitle(name))),
+        body: ReviewLoadingIndicator(label: l.reviewLoadingSuggestions),
+      );
     }
     if (faces.hasError || links.hasError) {
       return Scaffold(
@@ -105,55 +130,121 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
         ),
       );
     }
-    final matches = {
-      for (final face in faces.value ?? const <ReviewMatchFace>[])
-        face.faceId: face,
+    _sync(faces.value ?? const [], links.value ?? const []);
+    final items = switch (_filter) {
+      'f' => _faces,
+      'b' => _bodies,
+      _ => _items,
     };
-    final items = [
-      for (final id in matches.keys) ReviewTarget('f', id),
-      for (final b in links.value ?? const <ReviewBodyLinkItem>[])
-        if (b.person.id == id) ReviewTarget('b', b.bodyId),
-    ];
-    final keys = {for (final t in items) (t.kind, t.id)};
-    _selected.retainAll(keys);
     final count = _selected.length;
+    void openPhotos(int index, {bool compare = false}) => openReviewMedia(
+      context,
+      items,
+      initialTarget: index,
+      title: name,
+      reference: widget.person,
+      compareInitially: compare,
+      selectedTargets: _selected,
+      onSelectionChanged: (keys, selected) {
+        if (!mounted) return;
+        setState(() {
+          if (selected) {
+            _selected.addAll(keys);
+          } else {
+            _selected.removeAll(keys);
+          }
+        });
+      },
+      decisions: ReviewViewerDecisions(
+        acceptLabel: l.albumReviewAdd,
+        rejectLabel: l.reject,
+        isEnabled: (_) => _selected.isNotEmpty,
+        save: (accept) => _save(reject: !accept),
+      ),
+    );
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: Text(l.albumReviewTitle(name))),
-        bottomNavigationBar: items.isEmpty
+        appBar: AppBar(
+          title: Text(l.albumReviewTitle(name)),
+          actions: [
+            IconButton(
+              key: const Key('album-review-compare'),
+              tooltip: l.reviewCompareToggle,
+              onPressed: _saving || items.isEmpty
+                  ? null
+                  : () => openPhotos(0, compare: true),
+              icon: const Icon(Icons.compare_outlined),
+            ),
+          ],
+        ),
+        bottomNavigationBar: _items.isEmpty
             ? null
             : StickyActionBar(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      l.selectedCount(count),
-                      key: const Key('album-review-summary'),
-                      textAlign: TextAlign.center,
+                    Wrap(
+                      spacing: 8,
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          l.selectedCount(count),
+                          key: const Key('album-review-summary'),
+                        ),
+                        TextButton(
+                          key: const Key('album-review-select-visible'),
+                          onPressed: _saving || items.isEmpty
+                              ? null
+                              : () => setState(() {
+                                  _selected.addAll(
+                                    items.map((t) => (t.kind, t.id)),
+                                  );
+                                }),
+                          child: Text(l.reviewSelectVisible),
+                        ),
+                        IconButton(
+                          key: const Key('album-review-clear-selection'),
+                          tooltip: l.clearSelection,
+                          onPressed: _saving || count == 0
+                              ? null
+                              : () => setState(_selected.clear),
+                          icon: const Icon(Icons.deselect),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    FilledButton(
-                      key: const Key('album-review-done'),
-                      onPressed: _saving || count == 0
-                          ? null
-                          : () => _save(reject: false),
-                      child: Text(_saving ? l.reviewSaving : l.albumReviewAdd),
-                    ),
-                    TextButton(
-                      key: const Key('album-review-reject'),
-                      onPressed: _saving || count == 0
-                          ? null
-                          : () => _save(reject: true),
-                      child: Text(l.albumReviewReject),
+                    if (_saving)
+                      LinearProgressIndicator(semanticsLabel: l.reviewSaving),
+                    AdaptivePair(
+                      first: TextButton(
+                        key: const Key('album-review-reject'),
+                        onPressed: _saving || count == 0
+                            ? null
+                            : () => _save(reject: true),
+                        child: Text(
+                          l.albumReviewReject,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      second: FilledButton(
+                        key: const Key('album-review-done'),
+                        onPressed: _saving || count == 0
+                            ? null
+                            : () => _save(reject: false),
+                        child: Text(
+                          _saving ? l.reviewSaving : l.albumReviewAdd,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
         body: AbsorbPointer(
           absorbing: _saving,
-          child: items.isEmpty
+          child: _items.isEmpty
               ? EmptyState(
                   icon: Icons.task_alt,
                   title: l.noSuggestionsTitle,
@@ -162,22 +253,39 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
               : CustomScrollView(
                   slivers: [
                     SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                       sliver: SliverToBoxAdapter(
-                        child: Row(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            if (widget.person.avatarCropPath != null) ...[
-                              PersonAvatar(
-                                cropPath: widget.person.avatarCropPath,
-                                radius: 24,
+                            for (final (filter, label) in [
+                              (null, l.filterAll),
+                              ('f', l.reviewAlbumFaces),
+                              ('b', l.reviewAlbumBodies),
+                            ])
+                              ChoiceChip(
+                                key: Key(
+                                  'album-review-filter-${filter ?? 'all'}',
+                                ),
+                                label: Text(label),
+                                selected: _filter == filter,
+                                onSelected: (_) =>
+                                    setState(() => _filter = filter),
                               ),
-                              const SizedBox(width: 12),
-                            ],
-                            Expanded(child: Text(l.albumReviewHelp(name))),
                           ],
                         ),
                       ),
                     ),
+                    if (items.isEmpty)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: EmptyState(
+                          icon: Icons.task_alt,
+                          title: l.noSuggestionsTitle,
+                        ),
+                      ),
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -195,7 +303,7 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
                         itemBuilder: (context, i) {
                           final t = items[i];
                           final key = (t.kind, t.id);
-                          final face = t.kind == 'f' ? matches[t.id] : null;
+                          final face = t.kind == 'f' ? _matches[t.id] : null;
                           return _Tile(
                             target: t,
                             portraitPath:
@@ -208,22 +316,7 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
                             onTap: () => setState(() {
                               if (!_selected.remove(key)) _selected.add(key);
                             }),
-                            onOpen: () => openReviewMedia(
-                              context,
-                              items,
-                              initialTarget: i,
-                              title: name,
-                              selectedFaceIds: {
-                                for (final (kind, id) in _selected)
-                                  if (kind == 'f') id,
-                              },
-                              onSelectionChanged: (selected) => setState(() {
-                                _selected.removeWhere((key) => key.$1 == 'f');
-                                _selected.addAll(
-                                  selected.map((id) => ('f', id)),
-                                );
-                              }),
-                            ),
+                            onOpen: () => openPhotos(i),
                           );
                         },
                       ),

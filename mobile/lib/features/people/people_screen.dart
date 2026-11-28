@@ -123,7 +123,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
 
   Future<void> _openReview({bool quick = false}) async {
     var kind = _kind;
-    if (kind == 'all') {
+    if (kind == 'all' && quick) {
       final selected = await showModalBottomSheet<String>(
         context: context,
         showDragHandle: true,
@@ -151,7 +151,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
       path: Routes.review,
       queryParameters: {
         if (kind == 'character') 'kind': 'character',
-        if (quick) 'view': 'quick',
+        'view': quick ? 'quick' : 'hub',
       },
     );
     context.push(uri.toString());

@@ -501,6 +501,21 @@ void main() {
       await _settle(tester);
 
       expect(find.byKey(const Key('album-review-grid')), findsOneWidget);
+      final summary = find.byKey(const Key('album-review-summary'));
+      final selectShown = find.byKey(const Key('album-review-select-visible'));
+      await tester.tap(find.byKey(const Key('album-review-filter-b')));
+      await tester.pump();
+      await tester.tap(selectShown);
+      await tester.pump();
+      expect(tester.widget<Text>(summary).data, '1 selected');
+      await tester.tap(find.byKey(const Key('album-review-filter-f')));
+      await tester.pump();
+      await tester.tap(selectShown);
+      await tester.pump();
+      expect(tester.widget<Text>(summary).data, '3 selected');
+      await tester.tap(find.byKey(const Key('album-review-clear-selection')));
+      await tester.tap(find.byKey(const Key('album-review-filter-all')));
+      await tester.pump();
       final add = find.byKey(const Key('album-review-done'));
       final reject = find.byKey(const Key('album-review-reject'));
       expect(tester.widget<FilledButton>(add).onPressed, isNull);

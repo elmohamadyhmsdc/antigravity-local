@@ -11,6 +11,38 @@ void main() {
   tearDown(() => db.close());
 
   test(
+    'preparing large photo lists reports each completed batch and can stop',
+    () async {
+      final media = await seedMedia(db);
+      final first = await seedFace(db, mediaId: media, seed: 1);
+      final second = await seedFace(db, mediaId: media, seed: 2);
+      final targets = [
+        ReviewTarget('f', first),
+        for (var id = 1000; id < 1600; id++) ReviewTarget('f', id),
+        ReviewTarget('f', second),
+        ReviewTarget('f', first),
+      ];
+      final repository = ReviewVisualRepository(db);
+      final progress = <(int, int)>[];
+      final visuals = await repository.load(
+        targets,
+        onProgress: (loaded, total) => progress.add((loaded, total)),
+      );
+      expect(progress, [(300, 602), (600, 602), (602, 602)]);
+      expect(visuals.map((item) => item.target.id), [second, first]);
+
+      progress.clear();
+      final cancelled = await repository.load(
+        targets,
+        onProgress: (loaded, total) => progress.add((loaded, total)),
+        isCancelled: () => progress.isNotEmpty,
+      );
+      expect(cancelled, isEmpty);
+      expect(progress, [(300, 602)]);
+    },
+  );
+
+  test(
     'linked occurrences use their own original, box and video timestamp',
     () async {
       final first = await seedMedia(db, asset: 'photo');

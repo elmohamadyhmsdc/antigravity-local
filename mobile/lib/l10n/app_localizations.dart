@@ -142,6 +142,48 @@ abstract class AppLocalizations {
   /// **'Saving decisions…'**
   String get reviewSaving;
 
+  /// No description provided for @reviewPreparingPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing photo list…'**
+  String get reviewPreparingPhotos;
+
+  /// No description provided for @reviewPreparingProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing photo list · {loaded} of {total} items'**
+  String reviewPreparingProgress(int loaded, int total);
+
+  /// No description provided for @reviewLoadingOriginal.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading original…'**
+  String get reviewLoadingOriginal;
+
+  /// No description provided for @reviewLoadingReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading reference…'**
+  String get reviewLoadingReference;
+
+  /// No description provided for @reviewLoadingSuggestions.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading suggestions…'**
+  String get reviewLoadingSuggestions;
+
+  /// No description provided for @reviewBrowsePhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo grid'**
+  String get reviewBrowsePhotos;
+
+  /// No description provided for @reviewDeselectVisible.
+  ///
+  /// In en, this message translates to:
+  /// **'Deselect all shown'**
+  String get reviewDeselectVisible;
+
   /// No description provided for @reviewSelectionOutcome.
   ///
   /// In en, this message translates to:
@@ -213,6 +255,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Review photos'**
   String get reviewPhotos;
+
+  /// No description provided for @reviewQueues.
+  ///
+  /// In en, this message translates to:
+  /// **'Review queues'**
+  String get reviewQueues;
+
+  /// No description provided for @reviewQueueMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested matches'**
+  String get reviewQueueMatches;
+
+  /// No description provided for @reviewQueueGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'New identities'**
+  String get reviewQueueGroups;
+
+  /// No description provided for @reviewQueueDuplicates.
+  ///
+  /// In en, this message translates to:
+  /// **'Possible duplicates'**
+  String get reviewQueueDuplicates;
+
+  /// No description provided for @reviewQueueBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Body matches'**
+  String get reviewQueueBodies;
+
+  /// No description provided for @reviewQueueDoubtful.
+  ///
+  /// In en, this message translates to:
+  /// **'Check assignments'**
+  String get reviewQueueDoubtful;
+
+  /// No description provided for @reviewTabDoubtful.
+  ///
+  /// In en, this message translates to:
+  /// **'Check ({count})'**
+  String reviewTabDoubtful(int count);
+
+  /// No description provided for @reviewQueueExcluded.
+  ///
+  /// In en, this message translates to:
+  /// **'Excluded & corrected'**
+  String get reviewQueueExcluded;
+
+  /// No description provided for @reviewExcludedFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Faces with no owner'**
+  String get reviewExcludedFaces;
+
+  /// No description provided for @reviewDismissedFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismissed faces'**
+  String get reviewDismissedFaces;
+
+  /// No description provided for @reviewExcludedBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Bodies with no owner'**
+  String get reviewExcludedBodies;
+
+  /// No description provided for @reviewHiddenBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden bodies'**
+  String get reviewHiddenBodies;
+
+  /// No description provided for @reviewRejectedEquipment.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected equipment'**
+  String get reviewRejectedEquipment;
+
+  /// No description provided for @reviewDismissedRegions.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismissed regions'**
+  String get reviewDismissedRegions;
+
+  /// No description provided for @reviewCompareToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare with known photos'**
+  String get reviewCompareToggle;
+
+  /// No description provided for @reviewCompareCandidate.
+  ///
+  /// In en, this message translates to:
+  /// **'In review'**
+  String get reviewCompareCandidate;
+
+  /// No description provided for @reviewCompareReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Known face'**
+  String get reviewCompareReference;
+
+  /// No description provided for @reviewNoReference.
+  ///
+  /// In en, this message translates to:
+  /// **'No known photo available'**
+  String get reviewNoReference;
+
+  /// No description provided for @reviewPreviousReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous known photo'**
+  String get reviewPreviousReference;
+
+  /// No description provided for @reviewNextReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Next known photo'**
+  String get reviewNextReference;
+
+  /// No description provided for @reviewCloseComparison.
+  ///
+  /// In en, this message translates to:
+  /// **'Close comparison'**
+  String get reviewCloseComparison;
+
+  /// No description provided for @reviewPinPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin this photo for comparison'**
+  String get reviewPinPhoto;
+
+  /// No description provided for @reviewPinnedPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned photo'**
+  String get reviewPinnedPhoto;
+
+  /// No description provided for @reviewJumpPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to photo'**
+  String get reviewJumpPhoto;
+
+  /// No description provided for @reviewPhotoNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo number (1–{count})'**
+  String reviewPhotoNumber(int count);
 
   /// No description provided for @reviewFullPhoto.
   ///
@@ -345,6 +537,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Include this face'**
   String get reviewIncludeFace;
+
+  /// No description provided for @reviewIncludeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Include this body'**
+  String get reviewIncludeBody;
+
+  /// No description provided for @reviewApplySelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply selection'**
+  String get reviewApplySelection;
+
+  /// No description provided for @reviewIgnoreFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore these faces'**
+  String get reviewIgnoreFaces;
+
+  /// No description provided for @reviewSelectVisible.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all shown'**
+  String get reviewSelectVisible;
+
+  /// No description provided for @reviewAlbumFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Faces'**
+  String get reviewAlbumFaces;
+
+  /// No description provided for @reviewAlbumBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Bodies'**
+  String get reviewAlbumBodies;
 
   /// No description provided for @reviewReferencePhotos.
   ///

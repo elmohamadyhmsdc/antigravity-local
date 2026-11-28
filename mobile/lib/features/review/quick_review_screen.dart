@@ -81,6 +81,8 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
   /// Answered here, with the evidence it was answered on: hidden until the stored plan catches
   /// up, but shown again when a parked question comes back with new evidence.
   final _done = <String, (double, int)>{};
+  List<ReviewQuestion>? _lastQuestions;
+  List<ReviewQuestion> _openQuestions = const [];
   var _busy = false;
   ReviewQuestion? _savingQuestion;
   var _drag = 0.0;
@@ -91,8 +93,8 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
   ReviewRepository get _review => reviewRepositoryFor(ref, widget.kind);
   PeopleRepository get _people => peopleRepositoryFor(ref, widget.kind);
 
-  Future<void> _run(ReviewQuestion q, Future<bool> Function() action) async {
-    if (_busy) return;
+  Future<bool> _run(ReviewQuestion q, Future<bool> Function() action) async {
+    if (_busy) return false;
     setState(() {
       _busy = true;
       _savingQuestion = q;
@@ -100,14 +102,17 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
     });
     try {
       await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
-      if (await action() && mounted) {
+      if (!mounted) return false;
+      final saved = await action();
+      if (saved && mounted) {
         setState(() {
           _answered++;
           _marked.remove(q.key);
           _done[q.key] = (q.score, q.evidence);
+          _lastQuestions = null;
         });
       }
+      return saved;
     } catch (e) {
       if (mounted) {
         _toast(
@@ -115,6 +120,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
           AppLocalizations.of(context).peopleActionError('$e'),
         );
       }
+      return false;
     } finally {
       if (mounted) {
         setState(() {
@@ -146,7 +152,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
       ),
     );
 
-  Future<void> _yes(ReviewQuestion q) => _run(q, () async {
+  Future<bool> _yes(ReviewQuestion q) => _run(q, () async {
     switch (q.kind) {
       case ReviewQuestionKind.match:
         final excluded = _marked[q.key] ?? const <int>{};
@@ -179,7 +185,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
     return true;
   });
 
-  Future<void> _no(ReviewQuestion q) => _run(q, () async {
+  Future<bool> _no(ReviewQuestion q) => _run(q, () async {
     switch (q.kind) {
       case ReviewQuestionKind.match:
         final ids = [for (final f in q.matchFaces) f.faceId];
@@ -209,7 +215,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
       q.kind == ReviewQuestionKind.doubtful;
 
   /// "Ignore": not important, never ask about these faces again (in Review or in grouping).
-  Future<void> _ignore(ReviewQuestion q) => _run(q, () async {
+  Future<bool> _ignore(ReviewQuestion q) => _run(q, () async {
     final l = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final List<int> ids;
@@ -239,6 +245,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
               _answered--;
               _sessionStart = _sessionStart.clamp(0, _answered);
               _done.remove(q.key);
+              _lastQuestions = null;
             });
           }
         },
@@ -247,7 +254,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
     return true;
   });
 
-  Future<void> _notSure(ReviewQuestion q) => _run(q, () async {
+  Future<bool> _notSure(ReviewQuestion q) => _run(q, () async {
     final l = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     await _review.snooze(q);
@@ -263,6 +270,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
               _answered--;
               _sessionStart = _sessionStart.clamp(0, _answered);
               _done.remove(q.key);
+              _lastQuestions = null;
             });
           }
         },
@@ -354,10 +362,16 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
         appBar: AppBar(
           title: Text(l.quickReviewTitle),
           actions: [
-            TextButton(
+            IconButton(
               key: const Key('review-sort-now'),
+              tooltip: sorting ? l.sorting : l.quickAutoSort,
               onPressed: sorting || _busy ? null : () => sortNow(context, ref),
-              child: Text(sorting ? l.sorting : l.quickAutoSort),
+              icon: sorting
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_fix_high),
             ),
             TextButton(
               key: const Key('quick-see-all'),
@@ -365,6 +379,16 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
                   ? null
                   : () => openAllReview(context, widget.kind),
               child: Text(l.quickSeeAll),
+            ),
+            IconButton(
+              key: const Key('review-open-queues'),
+              tooltip: l.reviewQueues,
+              onPressed: _busy
+                  ? null
+                  : () => context.push(
+                      '${Routes.review}?view=hub&kind=${widget.kind}',
+                    ),
+              icon: const Icon(Icons.playlist_play),
             ),
             PopupMenuButton<String>(
               key: const Key('quick-menu'),
@@ -385,16 +409,23 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
           ],
         ),
         body: questions.when(
-          loading: () => const LoadingBox(),
+          loading: () =>
+              ReviewLoadingIndicator(label: l.reviewLoadingSuggestions),
           error: (_, _) => RetryState(
             onRetry: () =>
                 ref.invalidate(reviewQuestionsByKindProvider(widget.kind)),
           ),
           data: (all) {
-            final open = [
-              for (final q in all)
-                if (_done[q.key] != (q.score, q.evidence)) q,
-            ];
+            if (!identical(_lastQuestions, all)) {
+              _lastQuestions = all;
+              _openQuestions = _done.isEmpty
+                  ? all
+                  : [
+                      for (final q in all)
+                        if (_done[q.key] != (q.score, q.evidence)) q,
+                    ];
+            }
+            final open = _openQuestions;
             if (open.isEmpty && !_busy) {
               final left =
                   ref
@@ -475,11 +506,15 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
               onMove: target == null
                   ? null
                   : () => _moveSuggested(q, target, moves),
-              onToggle: (faceId) {
+              onSelectFaces: (faceIds, include) {
                 if (_busy) return;
                 setState(() {
                   final set = _marked.putIfAbsent(q.key, () => <int>{});
-                  if (!set.remove(faceId)) set.add(faceId);
+                  if (include) {
+                    set.removeAll(faceIds);
+                  } else {
+                    set.addAll(faceIds);
+                  }
                 });
               },
               onDrag:
@@ -528,7 +563,7 @@ class _QuestionView extends ConsumerWidget {
     required this.onGroup,
     this.onIgnore,
     required this.marked,
-    required this.onToggle,
+    required this.onSelectFaces,
     this.moveLabel,
     this.onMove,
   });
@@ -538,7 +573,7 @@ class _QuestionView extends ConsumerWidget {
 
   /// Faces of an "are you sure?" question the user tapped as not that person.
   final Set<int> marked;
-  final ValueChanged<int> onToggle;
+  final void Function(Iterable<int> faces, bool include) onSelectFaces;
 
   final ReviewQuestion question;
   final String kind;
@@ -547,10 +582,10 @@ class _QuestionView extends ConsumerWidget {
   final double drag;
   final ValueChanged<double>? onDrag;
   final ValueChanged<double> onDragEnd;
-  final VoidCallback onYes, onNo, onNotSure;
+  final Future<bool> Function() onYes, onNo, onNotSure;
 
   /// "Ignore" (null where the question does not offer it).
-  final VoidCallback? onIgnore;
+  final Future<bool> Function()? onIgnore;
   final void Function(String name, PersonSummary? person) onGroup;
 
   @override
@@ -603,6 +638,24 @@ class _QuestionView extends ConsumerWidget {
       ),
     };
 
+    final faceCount = q.isMatchBatch
+        ? q.matchFaces.length
+        : q.doubtful?.faces.length ?? 1;
+    final decisions = ReviewViewerDecisions(
+      acceptLabel: faceCount > 1 ? l.reviewApplySelection : l.quickYes,
+      rejectLabel: l.quickNo,
+      selectionSummary: faceCount > 1
+          ? (selected) =>
+                l.reviewSelectionOutcome(selected, faceCount - selected)
+          : null,
+      save: (accept) => accept ? onYes() : onNo(),
+      more: [
+        (label: l.quickLater, save: onNotSure),
+        if (onIgnore case final ignore?)
+          (label: l.reviewIgnoreFaces, save: ignore),
+      ],
+    );
+
     final media = switch (q.kind) {
       ReviewQuestionKind.match =>
         q.isMatchBatch
@@ -616,11 +669,23 @@ class _QuestionView extends ConsumerWidget {
                     ),
                 ],
                 help: l.reviewMatchHelp,
+                reference: person,
+                decisions: decisions,
                 marked: marked,
-                onToggle: onToggle,
+                onSelectFaces: onSelectFaces,
               )
-            : _Photo(kind: 'f', id: q.face!.faceId),
-      ReviewQuestionKind.outfit => _Photo(kind: 'b', id: q.outfit!.bodyId),
+            : _Photo(
+                kind: 'f',
+                id: q.face!.faceId,
+                reference: person,
+                decisions: decisions,
+              ),
+      ReviewQuestionKind.outfit => _Photo(
+        kind: 'b',
+        id: q.outfit!.bodyId,
+        reference: person,
+        decisions: decisions,
+      ),
       ReviewQuestionKind.duplicate => _Pair(item: q.duplicate!),
       ReviewQuestionKind.group => _Doubtful(
         faces: [
@@ -634,16 +699,23 @@ class _QuestionView extends ConsumerWidget {
         help: l.reviewGroupHelp,
         group: true,
         marked: marked,
-        onToggle: onToggle,
+        onSelectFaces: onSelectFaces,
       ),
       ReviewQuestionKind.doubtful =>
         q.doubtful!.faces.length == 1
-            ? _Photo(kind: 'f', id: q.doubtful!.faces.single.faceId)
+            ? _Photo(
+                kind: 'f',
+                id: q.doubtful!.faces.single.faceId,
+                reference: person,
+                decisions: decisions,
+              )
             : _Doubtful(
                 faces: q.doubtful!.faces,
                 help: l.quickCheckPerson(personName(l, q.doubtful!.person)),
+                reference: person,
+                decisions: decisions,
                 marked: marked,
-                onToggle: onToggle,
+                onSelectFaces: onSelectFaces,
               ),
     };
 
@@ -846,12 +918,6 @@ class _YesNoBar extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          l.quickSwipeHint,
-          style: Theme.of(context).textTheme.bodySmall,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
@@ -1072,32 +1138,75 @@ class _GroupAnswerState extends ConsumerState<_GroupAnswer> {
 
 /// The whole photo with the face (or body) highlighted; tap for every photo of it, videos included.
 class _Photo extends StatelessWidget {
-  const _Photo({required this.kind, required this.id});
+  const _Photo({
+    required this.kind,
+    required this.id,
+    this.reference,
+    required this.decisions,
+  });
 
   final String kind;
   final int id;
+  final PersonSummary? reference;
+  final ReviewViewerDecisions decisions;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    key: Key('quick-photo-$kind-$id'),
-    onTap: () => openReviewMedia(context, [ReviewTarget(kind, id)]),
-    child: HighlightedPhoto(kind: kind, id: id),
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: InkWell(
+            key: Key('quick-photo-$kind-$id'),
+            onTap: () => _open(context),
+            child: HighlightedPhoto(
+              kind: kind,
+              id: id,
+              onExpand: () => _open(context),
+            ),
+          ),
+        ),
+        if (reference != null)
+          Align(
+            child: TextButton.icon(
+              key: const Key('quick-compare'),
+              onPressed: () => _open(context, compare: true),
+              icon: const Icon(Icons.compare_outlined),
+              label: Text(l.compare),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _open(BuildContext context, {bool compare = false}) => openReviewMedia(
+    context,
+    [ReviewTarget(kind, id)],
+    reference: reference,
+    compareInitially: compare,
+    decisions: decisions,
   );
 }
 
-class _Pair extends ConsumerWidget {
+class _Pair extends StatelessWidget {
   const _Pair({required this.item});
 
   final ReviewDuplicateItem item;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    Widget side(PersonSummary p) => Expanded(
+    Widget side(PersonSummary p, PersonSummary reference) => Expanded(
       child: InkWell(
         key: Key('quick-pair-${p.id}'),
         borderRadius: BorderRadius.circular(16),
-        onTap: () => reviewPersonPhotos(context, ref, p.id, personName(l, p)),
+        onTap: () => reviewPersonPhotos(
+          context,
+          p.id,
+          personName(l, p),
+          reference: reference,
+        ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -1126,7 +1235,11 @@ class _Pair extends ConsumerWidget {
       ),
     );
     return Row(
-      children: [side(item.a), const SizedBox(width: 12), side(item.b)],
+      children: [
+        side(item.a, item.b),
+        const SizedBox(width: 12),
+        side(item.b, item.a),
+      ],
     );
   }
 }
@@ -1137,14 +1250,18 @@ class _Doubtful extends StatelessWidget {
     required this.help,
     this.group = false,
     required this.marked,
-    required this.onToggle,
+    required this.onSelectFaces,
+    this.reference,
+    this.decisions,
   });
 
   final List<ReviewDoubtfulFace> faces;
   final String help;
   final bool group;
   final Set<int> marked;
-  final ValueChanged<int> onToggle;
+  final void Function(Iterable<int> faces, bool include) onSelectFaces;
+  final PersonSummary? reference;
+  final ReviewViewerDecisions? decisions;
 
   @override
   Widget build(BuildContext context) {
@@ -1174,18 +1291,15 @@ class _Doubtful extends StatelessWidget {
                 context,
                 [for (final f in faces) ReviewTarget('f', f.faceId)],
                 initialTarget: i,
-                selectedFaceIds: {
+                reference: reference,
+                compareInitially: reference != null,
+                decisions: decisions,
+                selectedTargets: {
                   for (final f in faces)
-                    if (!marked.contains(f.faceId)) f.faceId,
+                    if (!marked.contains(f.faceId)) ('f', f.faceId),
                 },
-                onSelectionChanged: (selected) {
-                  for (final f in faces) {
-                    if (selected.contains(f.faceId) ==
-                        marked.contains(f.faceId)) {
-                      onToggle(f.faceId);
-                    }
-                  }
-                },
+                onSelectionChanged: (keys, include) =>
+                    onSelectFaces(keys.map((key) => key.$2), include),
               );
               return InkWell(
                 key: Key(
@@ -1194,7 +1308,7 @@ class _Doubtful extends StatelessWidget {
                       : 'quick-doubtful-${face.faceId}',
                 ),
                 borderRadius: BorderRadius.circular(8),
-                onTap: () => onToggle(face.faceId),
+                onTap: () => onSelectFaces([face.faceId], out),
                 onLongPress: open,
                 child: Stack(
                   fit: StackFit.expand,

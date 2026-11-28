@@ -28,13 +28,10 @@ class UnsortedScreen extends ConsumerWidget {
             child: Text(sorting ? l10n.sorting : l10n.quickAutoSort),
           ),
           IconButton(
-            tooltip: l10n.reviewTitle,
-            icon: const Icon(Icons.fact_check_outlined),
-            onPressed: () => context.push(
-              kind == 'character'
-                  ? '${Routes.review}?kind=character'
-                  : Routes.review,
-            ),
+            tooltip: l10n.reviewQueues,
+            icon: const Icon(Icons.playlist_play),
+            onPressed: () =>
+                context.push('${Routes.review}?view=hub&kind=$kind'),
           ),
         ],
       ),

@@ -82,7 +82,33 @@ class ReviewSavingIndicator extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             const SizedBox(width: 12),
-            Text(AppLocalizations.of(context).reviewSaving),
+            Flexible(child: Text(AppLocalizations.of(context).reviewSaving)),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class ReviewLoadingIndicator extends StatelessWidget {
+  const ReviewLoadingIndicator({super.key, required this.label, this.value});
+
+  final String label;
+  final double? value;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      primary: false,
+      padding: const EdgeInsets.all(12),
+      child: SizedBox(
+        width: 220,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LinearProgressIndicator(value: value, semanticsLabel: label),
+            const SizedBox(height: 8),
+            Text(label, textAlign: TextAlign.center),
           ],
         ),
       ),

@@ -6,7 +6,6 @@ import '../../core/router.dart';
 import '../../data/repositories/people_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
-import '../people/face_grid.dart';
 import '../people/person_detail_screen.dart';
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
@@ -14,12 +13,18 @@ import '../shared/screen_layout.dart';
 import '../review/review_media_viewer.dart';
 import '../review/review_words.dart';
 import '../../data/repositories/review_questions.dart';
-import '../../data/repositories/review_visual_repository.dart';
 
 final _pcScoreProvider = FutureProvider.autoDispose.family<double?, (int, int)>(
   (ref, pair) =>
       ref.watch(reviewRepositoryProvider).duplicateScore(pair.$1, pair.$2),
 );
+
+final _comparisonFacesProvider = FutureProvider.autoDispose
+    .family<List<FaceItem>, int>(
+      (ref, id) => ref
+          .watch(peopleRepositoryProvider)
+          .reviewReferenceFaces(id, 0, limit: 6),
+    );
 
 /// S11 - two people side by side: are they the same person? Merge them (one into the other) or
 /// record that they are different so the PC never suggests the pair again.
@@ -35,6 +40,7 @@ class MergeScreen extends ConsumerStatefulWidget {
 
 class _MergeScreenState extends ConsumerState<MergeScreen> {
   var _keepA = true; // true: B is merged into A
+  var _busy = false;
 
   @override
   Widget build(BuildContext context) {
@@ -59,50 +65,73 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     final keep = _keepA ? a : b;
     final drop = _keepA ? b : a;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.mergeTitle)),
-      bottomNavigationBar: StickyActionBar(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FilledButton.icon(
-              key: const Key('merge-confirm'),
-              icon: const Icon(Icons.merge_type),
-              label: Text(
-                l10n.mergeInto(personName(l10n, drop), personName(l10n, keep)),
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        appBar: AppBar(title: Text(l10n.mergeTitle)),
+        bottomNavigationBar: StickyActionBar(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton.icon(
+                key: const Key('merge-confirm'),
+                icon: const Icon(Icons.merge_type),
+                label: Text(
+                  l10n.mergeInto(
+                    personName(l10n, drop),
+                    personName(l10n, keep),
+                  ),
+                ),
+                onPressed: _busy
+                    ? null
+                    : () => _run(() => _merge(context, keep, drop)),
               ),
-              onPressed: () => _merge(context, keep, drop),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              key: const Key('merge-distinct'),
-              icon: const Icon(Icons.people_outline),
-              label: Text(l10n.differentPeople),
-              onPressed: () async {
-                await ref
-                    .read(peopleRepositoryProvider)
-                    .markDistinct(a.id, b.id);
-                if (context.mounted) leave(context, Routes.review);
-              },
-            ),
-          ],
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-        children: [
-          ScreenIntro(title: l10n.mergeHeadline, body: l10n.mergeIntro),
-          AdaptivePair(
-            first: _Side(label: 'A', person: a, highlighted: _keepA),
-            second: _Side(label: 'B', person: b, highlighted: !_keepA),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('merge-distinct'),
+                icon: const Icon(Icons.people_outline),
+                label: Text(l10n.differentPeople),
+                onPressed: _busy
+                    ? null
+                    : () => _run(() async {
+                        await ref
+                            .read(peopleRepositoryProvider)
+                            .markDistinct(a.id, b.id);
+                        if (context.mounted) leave(context, Routes.review);
+                      }),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          Card(
-            child: ListTile(
-              key: const Key('merge-score'),
-              leading: const Icon(Icons.insights_outlined),
-              title: Text(
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+              child: Text(
+                l10n.mergeIntro,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+            AdaptivePair(
+              first: _Side(
+                label: 'A',
+                person: a,
+                reference: b,
+                highlighted: _keepA,
+              ),
+              second: _Side(
+                label: 'B',
+                person: b,
+                reference: a,
+                highlighted: !_keepA,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+              child: Text(
+                key: const Key('merge-score'),
                 score == null
                     ? l10n.mergeNotFlagged
                     : scoreLabel(
@@ -111,28 +140,49 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                         kind: ReviewQuestionKind.duplicate,
                         score: score,
                       ),
+                textAlign: TextAlign.center,
               ),
-              subtitle: Text(l10n.mergeScoreHint),
             ),
-          ),
-          const SizedBox(height: 8),
-          SegmentedButton<bool>(
-            key: const Key('merge-direction'),
-            segments: [
-              ButtonSegment(value: true, label: Text(l10n.keepPerson('A'))),
-              ButtonSegment(value: false, label: Text(l10n.keepPerson('B'))),
-            ],
-            selected: {_keepA},
-            onSelectionChanged: (s) => setState(() => _keepA = s.first),
-          ),
-          const SizedBox(height: 16),
-          TextButton(
-            onPressed: () => leave(context, Routes.review),
-            child: Text(l10n.cancel),
-          ),
-        ],
+            SegmentedButton<bool>(
+              key: const Key('merge-direction'),
+              segments: [
+                ButtonSegment(value: true, label: Text(l10n.keepPerson('A'))),
+                ButtonSegment(value: false, label: Text(l10n.keepPerson('B'))),
+              ],
+              selected: {_keepA},
+              onSelectionChanged: _busy
+                  ? null
+                  : (s) => setState(() => _keepA = s.first),
+            ),
+            const SizedBox(height: 16),
+            TextButton(
+              onPressed: _busy ? null : () => leave(context, Routes.review),
+              child: Text(l10n.cancel),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).peopleActionError('$error'),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _merge(
@@ -189,11 +239,13 @@ class _Side extends ConsumerWidget {
   const _Side({
     required this.label,
     required this.person,
+    required this.reference,
     required this.highlighted,
   });
 
   final String label;
   final PersonSummary person;
+  final PersonSummary reference;
   final bool highlighted;
 
   @override
@@ -201,7 +253,16 @@ class _Side extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     final faces =
-        ref.watch(facesProvider(person.id)).value ?? const <FaceItem>[];
+        ref.watch(_comparisonFacesProvider(person.id)).value ??
+        const <FaceItem>[];
+    final name = personName(l10n, person);
+    void compare([int? initialFace]) => reviewPersonPhotos(
+      context,
+      person.id,
+      name,
+      reference: reference,
+      initialFace: initialFace,
+    );
     return Card(
       color: highlighted
           ? scheme.primaryContainer.withValues(alpha: 0.5)
@@ -215,7 +276,7 @@ class _Side extends ConsumerWidget {
             PersonAvatar(cropPath: person.avatarCropPath, radius: 36),
             const SizedBox(height: 6),
             Text(
-              personName(l10n, person),
+              name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.titleSmall,
@@ -232,14 +293,9 @@ class _Side extends ConsumerWidget {
               mainAxisSpacing: 3,
               crossAxisSpacing: 3,
               children: [
-                for (final (i, f) in faces.take(6).indexed)
+                for (final f in faces)
                   InkWell(
-                    onTap: () => openReviewMedia(
-                      context,
-                      [for (final face in faces) ReviewTarget('f', face.id)],
-                      initialTarget: i,
-                      title: personName(l10n, person),
-                    ),
+                    onTap: () => compare(f.id),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: CropImage(path: f.cropPath, cacheWidth: 160),
@@ -249,15 +305,8 @@ class _Side extends ConsumerWidget {
             ),
             TextButton(
               key: Key('merge-view-all-${person.id}'),
-              onPressed: faces.isEmpty
-                  ? null
-                  : () => reviewPersonPhotos(
-                      context,
-                      ref,
-                      person.id,
-                      personName(l10n, person),
-                    ),
-              child: Text(l10n.reviewViewAll(faces.length)),
+              onPressed: person.faceCount == 0 ? null : compare,
+              child: Text(l10n.compare),
             ),
           ],
         ),

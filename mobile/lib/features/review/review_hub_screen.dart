@@ -8,11 +8,10 @@ import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../ui/collection/segmented_bar.dart';
 import '../people/unsorted_screen.dart';
+import '../shared/empty_state.dart';
 import 'quick_review_screen.dart';
 import 'review_screen.dart';
 
-/// P4 / P6b — ReviewHubScreen: Unified destination for all review queues
-/// (unsorted, suggestions, duplicates, body links, similar, excluded).
 final _excludedCountsProvider = FutureProvider.autoDispose<ExcludedCounts>(
   (ref) => ref.watch(correctionsQueriesProvider).excludedCounts(),
 );
@@ -35,350 +34,212 @@ class ReviewHubScreen extends ConsumerStatefulWidget {
 
 class _ReviewHubScreenState extends ConsumerState<ReviewHubScreen> {
   late String _kind = widget.kind;
-  late final String? _activeQueue = widget.queue;
-  bool? _all;
+
+  void _open({String? queue, String? view}) => context.push(
+    Uri(
+      path: Routes.review,
+      queryParameters: {'kind': _kind, 'queue': ?queue, 'view': ?view},
+    ).toString(),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-
-    // If a specific view or queue is selected, render it directly
-    if (widget.view == 'quick') {
-      return QuickReviewScreen(kind: _kind);
+    if (widget.view == 'quick' || widget.view == 'all') {
+      return ReviewEntryScreen(view: widget.view, kind: widget.kind);
     }
-    if (widget.view == 'all') {
-      return ReviewScreen(kind: _kind);
-    }
-    if (_activeQueue == 'unsorted') {
-      return UnsortedScreen(kind: _kind);
-    }
-    if (_activeQueue == 'suggestions') return ReviewScreen(kind: _kind);
-    if (_activeQueue == 'groups') {
-      return ReviewScreen(kind: _kind, initialTab: 1);
-    }
-    if (_activeQueue == 'duplicates') {
-      return ReviewScreen(kind: _kind, initialTab: 2);
-    }
-    if (_activeQueue == 'bodyLinks') {
-      return ReviewScreen(kind: _kind, initialTab: 3);
-    }
-    if (_activeQueue == 'excluded') {
-      return _ExcludedQueueScreen(kind: _kind);
-    }
-
-    if (widget.view != 'hub') {
-      _all ??= switch (ref.watch(settingsProvider)) {
-        AsyncData(:final value) => value.reviewAdvanced,
-        AsyncError() => false,
-        _ => null,
-      };
-      if (_all == true) return ReviewScreen(kind: _kind);
-      if (_all == false) return QuickReviewScreen(kind: _kind);
-      return Scaffold(
-        appBar: AppBar(),
-        body: const Center(child: CircularProgressIndicator()),
+    final queue = widget.queue;
+    if (queue == 'unsorted') return UnsortedScreen(kind: widget.kind);
+    if (queue == 'excluded') return const _ExcludedQueueScreen();
+    final tab = switch (queue) {
+      'suggestions' => 0,
+      'groups' => 1,
+      'duplicates' => 2,
+      'bodyLinks' => 3,
+      'doubtful' => 4,
+      _ => null,
+    };
+    if (tab != null) {
+      return ReviewScreen(
+        key: ValueKey((widget.kind, tab)),
+        kind: widget.kind,
+        initialTab: tab,
       );
     }
+    if (widget.view != 'hub') return ReviewEntryScreen(kind: widget.kind);
 
-    // Default: The Hub overview with 6 queue cards
-    final unsortedCount =
-        ref
-            .watch(
-              _kind == 'character'
-                  ? characterUnsortedCountProvider
-                  : unsortedCountProvider,
-            )
-            .value ??
-        0;
-
+    final l = AppLocalizations.of(context);
     final counts = ref.watch(reviewCountsByKindProvider(_kind)).value;
-    final suggestionsCount = counts?.matches ?? 0;
-    final duplicatesCount = counts?.duplicates ?? 0;
-    final bodyLinksCount = counts?.bodyLinks ?? 0;
-
-    final excludedAsync = ref.watch(_excludedCountsProvider);
-    final excludedCount = excludedAsync.value?.total ?? 0;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.reviewTitle),
-        actions: [
-          IconButton(
-            key: const Key('review-quick-mode'),
-            tooltip: 'Quick Review',
-            icon: const Icon(Icons.bolt_outlined),
-            onPressed: () =>
-                context.push('${Routes.review}?view=quick&kind=$_kind'),
-          ),
-          IconButton(
-            key: const Key('review-tabs-mode'),
-            tooltip: 'Detailed Tabs',
-            icon: const Icon(Icons.tab_outlined),
-            onPressed: () =>
-                context.push('${Routes.review}?view=all&kind=$_kind'),
-          ),
-        ],
+    final unsorted = ref.watch(reviewUnsortedCountByKindProvider(_kind)).value;
+    final excluded = ref.watch(_excludedCountsProvider).value;
+    final queues = [
+      (
+        'suggestions',
+        Icons.face_outlined,
+        l.reviewQueueMatches,
+        counts?.matches,
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-        children: [
-          // Kind switcher
-          SegmentedBar<String>(
-            segments: const [
-              SegmentItem(value: 'person', label: 'People'),
-              SegmentItem(value: 'character', label: 'Characters'),
-            ],
-            selected: _kind,
-            onSelected: (val) => setState(() => _kind = val),
-          ),
-          const SizedBox(height: 16),
-
-          // Queue cards grid
-          _QueueCard(
-            key: const Key('queue-unsorted'),
-            icon: Icons.help_outline,
-            title: 'Unsorted Faces',
-            count: unsortedCount,
-            subtitle: 'Faces waiting to be assigned to an identity',
-            color: theme.colorScheme.primary,
-            onTap: () =>
-                context.push('${Routes.review}?queue=unsorted&kind=$_kind'),
-          ),
-          const SizedBox(height: 12),
-
-          _QueueCard(
-            key: const Key('queue-suggestions'),
-            icon: Icons.auto_awesome_outlined,
-            title: 'Suggestions',
-            count: suggestionsCount,
-            subtitle: 'Compare suggested face matches',
-            color: theme.colorScheme.primary,
-            badge: suggestionsCount > 0 ? 'Ready' : null,
-            onTap: () =>
-                context.push('${Routes.review}?queue=suggestions&kind=$_kind'),
-          ),
-          const SizedBox(height: 12),
-
-          _QueueCard(
-            key: const Key('queue-groups'),
-            icon: Icons.groups_outlined,
-            title: 'New people',
-            count: counts?.groups ?? 0,
-            subtitle: 'Review groups of unassigned faces',
-            color: theme.colorScheme.primary,
-            onTap: () =>
-                context.push('${Routes.review}?queue=groups&kind=$_kind'),
-          ),
-          const SizedBox(height: 12),
-          _QueueCard(
-            key: const Key('queue-duplicates'),
-            icon: Icons.people_outline,
-            title: 'Possible Duplicates',
-            count: duplicatesCount,
-            subtitle: 'Identities that may be the same person',
-            color: theme.colorScheme.primary,
-            onTap: () =>
-                context.push('${Routes.review}?queue=duplicates&kind=$_kind'),
-          ),
-          const SizedBox(height: 12),
-
-          _QueueCard(
-            key: const Key('queue-body-links'),
-            icon: Icons.accessibility_new,
-            title: 'Body identity',
-            count: bodyLinksCount,
-            subtitle: 'Review identity evidence for body detections',
-            color: theme.colorScheme.primary,
-            onTap: () =>
-                context.push('${Routes.review}?queue=bodyLinks&kind=$_kind'),
-          ),
-          const SizedBox(height: 12),
-
-          _QueueCard(
-            key: const Key('queue-excluded'),
-            icon: Icons.visibility_off_outlined,
-            title: 'Excluded & Corrected',
-            count: excludedCount,
-            subtitle: 'Elements marked as no owner, false, or dismissed',
-            color: theme.colorScheme.onSurfaceVariant,
-            onTap: () =>
-                context.push('${Routes.review}?queue=excluded&kind=$_kind'),
-          ),
-        ],
+      ('groups', Icons.group_add_outlined, l.reviewQueueGroups, counts?.groups),
+      (
+        'duplicates',
+        Icons.compare_arrows,
+        l.reviewQueueDuplicates,
+        counts?.duplicates,
+      ),
+      (
+        'doubtful',
+        Icons.fact_check_outlined,
+        l.reviewQueueDoubtful,
+        counts?.doubtful,
+      ),
+      (
+        'bodyLinks',
+        Icons.accessibility_new,
+        l.reviewQueueBodies,
+        counts?.bodyLinks,
+      ),
+      ('unsorted', Icons.person_search_outlined, l.unsortedCardTitle, unsorted),
+      (
+        'excluded',
+        Icons.visibility_off_outlined,
+        l.reviewQueueExcluded,
+        excluded?.total,
+      ),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text(l.reviewQueues)),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            SegmentedBar<String>(
+              segments: [
+                SegmentItem(value: 'person', label: l.navPeople),
+                SegmentItem(value: 'character', label: l.peopleCharacters),
+              ],
+              selected: _kind,
+              onSelected: (value) => setState(() => _kind = value),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const Key('review-quick-mode'),
+              onPressed: () => _open(view: 'quick'),
+              icon: const Icon(Icons.bolt_outlined),
+              label: Text(l.quickReviewTitle),
+            ),
+            const SizedBox(height: 12),
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final (index, (id, icon, label, count))
+                      in queues.indexed) ...[
+                    if (index > 0)
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                    ListTile(
+                      key: Key(
+                        'queue-${id == 'bodyLinks' ? 'body-links' : id}',
+                      ),
+                      leading: Icon(icon),
+                      title: Text(label),
+                      trailing: _QueueCount(count: count),
+                      onTap: () => _open(queue: id),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _QueueCard extends StatelessWidget {
-  const _QueueCard({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.count,
-    required this.subtitle,
-    required this.color,
-    this.badge,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final int count;
-  final String subtitle;
-  final Color color;
-  final String? badge;
-  final VoidCallback onTap;
+class _QueueCount extends StatelessWidget {
+  const _QueueCount({required this.count});
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: color, size: 26),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        if (badge != null) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: color,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              badge!,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: count > 0
-                      ? theme.colorScheme.primaryContainer
-                      : theme.colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '$count',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: count > 0
-                        ? theme.colorScheme.onPrimaryContainer
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_right, size: 20),
-            ],
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (count case final count?)
+          Text(
+            '$count',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: count > 0 ? scheme.primary : scheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
-        ),
-      ),
+        const SizedBox(width: 8),
+        const Icon(Icons.chevron_right),
+      ],
     );
   }
 }
 
 class _ExcludedQueueScreen extends ConsumerWidget {
-  const _ExcludedQueueScreen({required this.kind});
-  final String kind;
+  const _ExcludedQueueScreen();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final countsAsync = ref.watch(_excludedCountsProvider);
-
+    final l = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Excluded & Corrected')),
-      body: countsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(child: Text('Error: $err')),
-        data: (counts) => ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            ListTile(
-              title: const Text('Faces with no owner'),
-              subtitle: Text('${counts.facesNone} faces'),
-              leading: const Icon(Icons.face_retouching_off),
+      appBar: AppBar(title: Text(l.reviewQueueExcluded)),
+      body: ref
+          .watch(_excludedCountsProvider)
+          .when(
+            loading: () => const LoadingBox(),
+            error: (_, _) => RetryState(
+              onRetry: () => ref.invalidate(_excludedCountsProvider),
             ),
-            ListTile(
-              title: const Text('Dismissed review suggestions'),
-              subtitle: Text('${counts.facesDismissed} faces'),
-              leading: const Icon(Icons.cancel_outlined),
+            data: (counts) => ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (final (icon, label, count) in [
+                  (
+                    Icons.face_retouching_off,
+                    l.reviewExcludedFaces,
+                    counts.facesNone,
+                  ),
+                  (
+                    Icons.cancel_outlined,
+                    l.reviewDismissedFaces,
+                    counts.facesDismissed,
+                  ),
+                  (
+                    Icons.person_off_outlined,
+                    l.reviewExcludedBodies,
+                    counts.bodiesNone,
+                  ),
+                  (
+                    Icons.visibility_off_outlined,
+                    l.reviewHiddenBodies,
+                    counts.bodiesHidden,
+                  ),
+                  (
+                    Icons.category_outlined,
+                    l.reviewRejectedEquipment,
+                    counts.equipmentRejected,
+                  ),
+                  (
+                    Icons.hide_image_outlined,
+                    l.reviewDismissedRegions,
+                    counts.sensitiveDismissed,
+                  ),
+                ])
+                  ListTile(
+                    leading: Icon(icon),
+                    title: Text(label),
+                    trailing: Text('$count'),
+                  ),
+              ],
             ),
-            ListTile(
-              title: const Text('Bodies with no owner'),
-              subtitle: Text('${counts.bodiesNone} bodies'),
-              leading: const Icon(Icons.person_off_outlined),
-            ),
-            ListTile(
-              title: const Text('Hidden / False positive bodies'),
-              subtitle: Text('${counts.bodiesHidden} bodies'),
-              leading: const Icon(Icons.visibility_off),
-            ),
-          ],
-        ),
-      ),
+          ),
     );
   }
 }

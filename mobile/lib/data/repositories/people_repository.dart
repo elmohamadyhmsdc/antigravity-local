@@ -1340,6 +1340,42 @@ class PeopleRepository {
   Future<List<FaceItem>> personFaces(int personId) =>
       watchFaces(personId).first;
 
+  /// Read a bounded set of reference faces without loading the album.
+  Future<List<FaceItem>> reviewReferenceFaces(
+    int personId,
+    int offset, {
+    int limit = 2,
+  }) async {
+    final rows = await _db
+        .customSelect(
+          '''
+      SELECT $_faceCols FROM faces
+      WHERE person_id = ? AND hidden = 0
+        AND NOT EXISTS (SELECT 1 FROM review_doubtful d WHERE d.face_id = faces.id)
+      ORDER BY quality_score DESC, id LIMIT ? OFFSET ?
+      ''',
+          variables: [
+            Variable.withInt(personId),
+            Variable.withInt(limit),
+            Variable.withInt(offset),
+          ],
+          readsFrom: {_db.faces, _db.reviewDoubtful},
+        )
+        .get();
+    return rows.map(_face).toList();
+  }
+
+  Future<List<int>> visiblePersonFaceIds(int personId) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT id FROM faces WHERE person_id = ? AND hidden = 0 ORDER BY quality_score DESC, id',
+          variables: [Variable.withInt(personId)],
+          readsFrom: {_db.faces},
+        )
+        .get();
+    return [for (final row in rows) row.read<int>('id')];
+  }
+
   Future<void> clearAssignments(Iterable<int> ids) => _db.transaction(() async {
     for (final chunk in _chunks(ids)) {
       await _clearDerivedBodyLinks(chunk);
