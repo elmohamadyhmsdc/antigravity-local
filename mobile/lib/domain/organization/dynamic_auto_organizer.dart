@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 
 import '../../data/db/app_database.dart';
 import '../../data/platform/media_organizer.dart';
+import '../../data/repositories/app_settings.dart';
 import 'master_person_resolver.dart';
 import 'person_media_organizer.dart';
 import 'sidecar_metadata.dart';
@@ -81,10 +82,24 @@ class DynamicAutoOrganizer {
       if (one != null) staged.add(one);
     }
     if (staged.isEmpty) return {};
+    final config = await organizer.readRoutingConfig();
+    final choices = <int, int?>{};
+    for (final s in staged) {
+      if (s.explicitMasterId != null) {
+        choices[s.media.id] = s.explicitMasterId!;
+      } else if (config.policy == SharedFolderPolicy.askManually &&
+          s.master != null) {
+        choices[s.media.id] = s.master!.id;
+      }
+    }
     final plan = await organizer.plan(
-      {for (final s in staged) s.master.id},
-      choices: {for (final s in staged) s.media.id: s.master.id},
+      {
+        for (final s in staged)
+          for (final owner in s.namedOwners) owner.id,
+      },
+      choices: choices,
       mediaIds: {for (final s in staged) s.media.id},
+      faceAreasByMedia: {for (final s in staged) s.media.id: s.faceAreas},
     );
     final items = {
       for (final item in plan)
@@ -148,7 +163,12 @@ class DynamicAutoOrganizer {
     final candidates = await (db.select(
       db.persons,
     )..where((p) => p.id.isIn(ownerIds))).get();
-    if (candidates.isEmpty) return null;
+    final namedOwners = candidates.where(canOrganizePerson).toList();
+    if (namedOwners.isEmpty) return null;
+    if (explicitMasterId != null &&
+        !namedOwners.any((p) => p.id == explicitMasterId)) {
+      return null;
+    }
 
     final faceBoxes = <int, List<double>>{};
     final occurrences = {
@@ -171,15 +191,26 @@ class DynamicAutoOrganizer {
       }
     }
 
+    final faceAreas = {
+      for (final entry in faceBoxes.entries)
+        entry.key: entry.value[2] * entry.value[3],
+    };
+
     final masterPerson = masterResolver.resolveMasterByBbox(
-      candidates: candidates,
+      candidates: namedOwners,
       faceBoxes: faceBoxes,
       explicitChoice: explicitMasterId,
     );
 
-    if (masterPerson == null || !canOrganizePerson(masterPerson)) return null;
-
-    return _Staged(media, faces, bodies, masterPerson);
+    return _Staged(
+      media,
+      faces,
+      bodies,
+      namedOwners,
+      masterPerson,
+      explicitMasterId,
+      faceAreas,
+    );
   }
 
   Future<void> _finish(
@@ -191,15 +222,23 @@ class DynamicAutoOrganizer {
     final media = staged.media;
     final faces = staged.faces;
     final bodies = staged.bodies;
-    final masterPerson = staged.master;
+    final resolvedOwner = item.ownerId != null
+        ? (staged.namedOwners
+                  .where((p) => p.id == item.ownerId)
+                  .firstOrNull ??
+              staged.master)
+        : null;
+    final ownershipGroupId = item.ownerId != null
+        ? resolvedOwner?.groupId
+        : item.route?.commonGroupId;
     final mediaId = media.id;
     if (result.moved && result.actual != null) {
       // Find Group if present
       String? groupName;
-      if (masterPerson.groupId != null) {
+      if (ownershipGroupId != null) {
         final g = await (db.select(
           db.identityGroups,
-        )..where((g) => g.id.equals(masterPerson.groupId!))).getSingleOrNull();
+        )..where((g) => g.id.equals(ownershipGroupId))).getSingleOrNull();
         groupName = g?.name;
       }
 
@@ -228,11 +267,11 @@ class DynamicAutoOrganizer {
           isSensitive: media.isSensitive,
         ),
         ownership: SidecarOwnership(
-          groupId: masterPerson.groupId,
+          groupId: ownershipGroupId,
           groupName: groupName,
-          masterPersonId: masterPerson.id,
-          masterPersonName: masterPerson.name,
-          masterPersonKind: masterPerson.kind,
+          masterPersonId: resolvedOwner?.id,
+          masterPersonName: resolvedOwner?.name,
+          masterPersonKind: resolvedOwner?.kind ?? 'person',
         ),
         faces: [
           for (final f in faces)
@@ -251,6 +290,14 @@ class DynamicAutoOrganizer {
                 f.embedding.offsetInBytes,
                 f.embedding.lengthInBytes ~/ 4,
               ),
+              embeddingV2: f.glintEmbedding != null
+                  ? Float32List.view(
+                      f.glintEmbedding!.buffer,
+                      f.glintEmbedding!.offsetInBytes,
+                      f.glintEmbedding!.lengthInBytes ~/ 4,
+                    )
+                  : null,
+              embeddingV2Model: f.glintModelId,
               trackId: f.trackId,
             ),
         ],
@@ -366,9 +413,20 @@ class DynamicAutoOrganizer {
 }
 
 class _Staged {
-  const _Staged(this.media, this.faces, this.bodies, this.master);
+  const _Staged(
+    this.media,
+    this.faces,
+    this.bodies,
+    this.namedOwners,
+    this.master,
+    this.explicitMasterId,
+    this.faceAreas,
+  );
   final MediaRow media;
   final List<FaceRow> faces;
   final List<BodyRow> bodies;
-  final PersonRow master;
+  final List<PersonRow> namedOwners;
+  final PersonRow? master;
+  final int? explicitMasterId;
+  final Map<int, double> faceAreas;
 }

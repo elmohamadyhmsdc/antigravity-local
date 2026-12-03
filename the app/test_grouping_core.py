@@ -1023,6 +1023,292 @@ def test_grouping_core_imports_no_database():
     check("database" not in modules and "gallery_grouping" not in modules, f"imports: {sorted(modules)}")
 
 
+# ---------------------------------------------------------------------------
+# Phase 1: sub-prototypes, graph clustering, purity split, dual-v2 & AGGP binary
+# ---------------------------------------------------------------------------
+
+def _encode_aggp_v1(req: Dict) -> bytes:
+    import struct
+    v1_vecs: List[np.ndarray] = []
+    v2_vecs: List[np.ndarray] = []
+
+    def add_v1(b64_str: str) -> int:
+        v1_vecs.append(np.frombuffer(base64.b64decode(b64_str), dtype="<f4").astype(np.float32))
+        return len(v1_vecs) - 1
+
+    def add_v2(b64_str: str) -> int:
+        v2_vecs.append(np.frombuffer(base64.b64decode(b64_str), dtype="<f4").astype(np.float32))
+        return len(v2_vecs) - 1
+
+    models_meta = []
+    for m in req["models"]:
+        proto_idx = add_v1(m["proto"])
+        member_start = len(v1_vecs)
+        for mem in m["members"]:
+            add_v1(mem)
+        entry = {
+            "pid": m["pid"],
+            "count": m["count"],
+            "proto_idx": proto_idx,
+            "member_start": member_start,
+            "member_len": len(m["members"]),
+        }
+        if m.get("proto_v2") is not None:
+            entry["proto_v2_idx"] = add_v2(m["proto_v2"])
+        if m.get("members_v2"):
+            v2_start = len(v2_vecs)
+            for mem2 in m["members_v2"]:
+                add_v2(mem2)
+            entry["member_v2_start"] = v2_start
+            entry["member_v2_len"] = len(m["members_v2"])
+        models_meta.append(entry)
+
+    pending_meta = []
+    for f in req["pending"]:
+        entry = {
+            "id": f["id"],
+            "quality": f["quality"],
+            "frame_key": f["frame_key"],
+            "rejected_person_ids": f.get("rejected_person_ids", []),
+            "emb_idx": add_v1(f["embedding"]),
+        }
+        if f.get("embedding_v2") is not None:
+            entry["emb_v2_idx"] = add_v2(f["embedding_v2"])
+        pending_meta.append(entry)
+
+    bodies_meta = []
+    for b in req["bodies"]:
+        entry = dict(b)
+        wf = entry.pop("weak_face_embedding", None)
+        if wf is not None:
+            entry["weak_face_idx"] = add_v1(wf)
+        bodies_meta.append(entry)
+
+    vec_dim = len(v1_vecs[0]) if v1_vecs else (768 if req["strictness"] == "character" else 512)
+    vec_v2_dim = len(v2_vecs[0]) if v2_vecs else 0
+    meta = {
+        "mode": req["mode"],
+        "stages": req["stages"],
+        "strictness": req["strictness"],
+        "models": models_meta,
+        "pending": pending_meta,
+        "dismissed_face_ids": req.get("dismissed_face_ids", []),
+        "distinct_pairs": req["distinct_pairs"],
+        "bodies": bodies_meta,
+        "max_suggestions_per_person": req.get("max_suggestions_per_person", 60),
+        "vec_dim": vec_dim,
+        "vec_count": len(v1_vecs),
+        "vec_v2_dim": vec_v2_dim,
+        "vec_v2_count": len(v2_vecs),
+    }
+    if "algorithm" in req:
+        meta["algorithm"] = req["algorithm"]
+    if req.get("link_alike_people"):
+        meta["link_alike_people"] = True
+    if req.get("provisional_person_ids"):
+        meta["provisional_person_ids"] = req["provisional_person_ids"]
+
+    meta_bytes = json.dumps(meta, separators=(",", ":")).encode("utf-8")
+    header = b"AGGP" + struct.pack("<HI", 1, len(meta_bytes))
+    payload_v1 = np.stack(v1_vecs).astype("<f2").tobytes() if v1_vecs else b""
+    payload_v2 = np.stack(v2_vecs).astype("<f2").tobytes() if v2_vecs else b""
+    return header + meta_bytes + payload_v1 + payload_v2
+
+
+@test
+def test_build_sub_prototypes_is_deterministic_and_captures_multiple_poses():
+    rng = np.random.default_rng(77)
+    check(pl.build_sub_prototypes(_faces_near(_unit(rng), 5, rng)) is None, "<6 members returns None")
+    pose_a = _unit(rng)
+    pose_b = _unit(rng)
+    pose_c = _unit(rng)
+    members = np.vstack([
+        _faces_near(pose_a, 12, rng, noise=0.15),
+        _faces_near(pose_b, 12, rng, noise=0.15),
+        _faces_near(pose_c, 12, rng, noise=0.15),
+    ])
+    quals = [0.95] * 12 + [0.85] * 12 + [0.75] * 12
+    s1 = pl.build_sub_prototypes(members, quals, max_k=6)
+    s2 = pl.build_sub_prototypes(members, quals, max_k=6)
+    check(s1 is not None and len(s1) == 3, f"unexpected sub_protos shape: {None if s1 is None else s1.shape}")
+    check(np.allclose(s1, s2), "build_sub_prototypes must be deterministic")
+    norms = np.linalg.norm(s1, axis=1)
+    check(np.allclose(norms, 1.0, atol=1e-5), f"sub_protos must be unit length: {norms}")
+    # Each pose center should have a close sub-prototype
+    for pose in (pose_a, pose_b, pose_c):
+        best = float((s1 @ pose).max())
+        check(best > 0.85, f"pose center not captured by sub_protos: {best}")
+
+
+@test
+def test_graph_cluster_faces_joins_multi_angle_chain_and_blocks_single_blurry_bridge():
+    rng = np.random.default_rng(91)
+    params = pl.params_for("balanced")  # edge_floor = 0.30
+    basis = np.eye(4, 512, dtype=np.float32)
+
+    # Multi-angle chain of one person:
+    # A = basis[0], B = 0.65*A + 0.76*basis[1] (sim(A,B)=0.65),
+    # C = 0.65*B_unit + 0.76*basis[2] (sim(B,C)=0.65, sim(A,C)=0.4225 -> let's make A-C < 0.25!)
+    # Use angle 55 deg per hop: cos(55)=0.5736, cos(110)=-0.342 < 0.30!
+    a = basis[0]
+    b = pl.normalize_rows(0.57 * basis[0] + np.sqrt(1 - 0.57 ** 2) * basis[1])
+    c = pl.normalize_rows(-0.30 * basis[0] + 0.775 * basis[1] + 0.556 * basis[2])
+    # Verify chain similarities: A.B=0.57 >= 0.30, B.C = -0.30*0.57 + 0.775*sqrt(1-0.57^2) = 0.466 >= 0.30, A.C=-0.30 < 0.30
+    check(float(a @ b) > 0.50 and float(b @ c) > 0.40 and float(a @ c) < 0.0, "chain geometry sanity")
+    chain_vecs = np.vstack([
+        _faces_near(a, 5, rng, noise=0.12),
+        _faces_near(b, 5, rng, noise=0.12),
+        _faces_near(c, 5, rng, noise=0.12),
+    ])
+    chain_clusters = pl.graph_cluster_faces(chain_vecs, [0.85] * len(chain_vecs), params)
+    check(len(chain_clusters) == 1 and len(chain_clusters[0].indices) == 15,
+          f"multi-angle chain must join into 1 cluster: {[len(cl.indices) for cl in chain_clusters]}")
+
+    # Two distinct people (orthogonal cores) connected by a single weak bridge (sim = 0.35, no shared neighbors)
+    p1 = basis[0]
+    p2 = basis[3]
+    group1 = np.vstack([p1[None, :] for _ in range(4)] +
+                       [pl.normalize_rows(0.95 * p1 + 0.312 * p2)[None, :]])
+    group2 = np.vstack([p2[None, :] for _ in range(4)] +
+                       [pl.normalize_rows(0.95 * p2 + 0.312 * p1)[None, :]])
+    # Cross similarity between group1[-1] and group2[-1] is 2*0.95*0.312 = 0.5928! Wait: keep it ~0.35:
+    # Make bridge vectors 0.98 * p1 + 0.199 * p2 and 0.98 * p2 + 0.199 * p1 -> cross = 2*0.98*0.199 = 0.390,
+    # Wait: cross between 0.98*p1+0.199*p2 and p2 is 0.199 < 0.30, so only the bridge pair exceeds 0.30 (with 0 shared neighbors)!
+    bridge1 = pl.normalize_rows(0.98 * p1 + 0.199 * p2)
+    bridge2 = pl.normalize_rows(0.98 * p2 + 0.199 * p1)
+    # sim(bridge1, bridge2) = 0.39 >= 0.30, sim(bridge1, p1) = 0.98 >= 0.30, sim(bridge1, p2) = 0.199 < 0.30
+    two_people = np.vstack([_faces_near(p1, 4, rng, noise=0.08), bridge1[None, :],
+                            _faces_near(p2, 4, rng, noise=0.08), bridge2[None, :]])
+    split = pl.graph_cluster_faces(two_people, [0.85] * 10, params)
+    check(len(split) == 2 and sorted(len(cl.indices) for cl in split) == [5, 5],
+          f"single weak bridge must NOT merge two distinct people: {[cl.indices for cl in split]}")
+    for cl in split:
+        truth = {0 if i < 5 else 1 for i in cl.indices}
+        check(len(truth) == 1, f"cluster mixed two people across weak bridge: {cl.indices}")
+
+
+@test
+def test_graph_cluster_faces_respects_frames_and_two_photo_people():
+    rng = np.random.default_rng(55)
+    params = pl.auto_params()
+    # Two people in a shared video stay separated
+    pending, truth = _two_people_in_one_video(30, rng)
+    e = np.stack([f.embedding for f in pending])
+    q = [f.quality for f in pending]
+    keys = [f.frame_key for f in pending]
+    clusters = pl.graph_cluster_faces(e, q, params, keys, adaptive=True)
+    check(len(clusters) == 2 and sum(len(c.indices) for c in clusters) == len(pending),
+          f"expected 2 video clusters, got {[len(c.indices) for c in clusters]}")
+    check(all(len({truth[i] for i in c.indices}) == 1 for c in clusters), "video clusters mixed people")
+
+    # Genuine 2-photo cohesive person
+    u = _unit(rng)
+    pair = np.vstack([u[None, :], pl.normalize_rows(0.85 * u + 0.526 * _unit(rng))[None, :]])
+    pair_clusters = pl.graph_cluster_faces(pair, [0.9, 0.9], params, ["p1:", "p2:"])
+    check(len(pair_clusters) == 1 and len(pair_clusters[0].indices) == 2,
+          f"2-photo cohesive person should form a cluster: {pair_clusters}")
+    check(pl.should_auto_create(pair_clusters[0], params, adaptive=True), "2-photo cohesive person auto-creates")
+
+
+@test
+def test_split_contaminated_person_separates_core_intruders_and_outliers():
+    rng = np.random.default_rng(64)
+    alice = _unit(rng)
+    bob = _unit(rng)
+    carol = _unit(rng)
+    # 6 Alice faces (0..5), 3 Bob faces (6..8, coherent intruder group), 1 Carol outlier (9)
+    embs = np.vstack([
+        _faces_near(alice, 6, rng, noise=0.15),
+        _faces_near(bob, 3, rng, noise=0.15),
+        carol[None, :],
+    ])
+    quals = [0.9] * 6 + [0.85] * 3 + [0.7]
+    # Confirmed Alice at index 0
+    res = pl.split_contaminated_person(embs, quals, confirmed_indices=[0], min_intruder_size=2)
+    check(res["core_indices"] == [0, 1, 2, 3, 4, 5], f"wrong core: {res}")
+    check(len(res["intruder_groups"]) == 1 and res["intruder_groups"][0]["indices"] == [6, 7, 8],
+          f"wrong intruders: {res}")
+    check(res["outlier_indices"] == [9], f"wrong outliers: {res}")
+
+    # Without confirmed_indices: largest quality-weighted community (Alice) is core
+    res_unconf = pl.split_contaminated_person(embs, quals, confirmed_indices=[], min_intruder_size=2)
+    check(res_unconf["core_indices"] == [0, 1, 2, 3, 4, 5], f"unconfirmed core mismatch: {res_unconf}")
+    check(res_unconf["outlier_indices"] == [9], f"unconfirmed outliers mismatch: {res_unconf}")
+
+
+@test
+def test_dual_embedding_identity_scores_and_match_veto():
+    rng = np.random.default_rng(33)
+    p1 = _unit(rng)
+    p1_v2 = _unit(rng)
+    other_v2 = _unit(rng)
+    model = pl.PersonModel(
+        pid=1,
+        proto=p1,
+        members=p1[None, :],
+        count=1,
+        proto_v2=p1_v2,
+        members_v2=p1_v2[None, :],
+    )
+    params = pl.params_for("balanced")
+    # Face 0: agrees in both v1 and v2 -> auto
+    # Face 1: agrees in v1 (0.95) but disagrees in v2 (0.05 < suggest 0.25) -> vetoed (demoted from auto)
+    # Face 2: agrees in v1 (0.95) and missing v2 (all zeros) -> falls back cleanly to v1 -> auto
+    q_v1 = np.vstack([p1, p1, p1])
+    q_v2 = np.vstack([p1_v2, other_v2, np.zeros(512, dtype=np.float32)])
+    pids, scores, veto = pl.identity_scores_dual(q_v1, {1: model}, embeddings_v2=q_v2, suggest_bar=params.suggest)
+    check(pids == [1], f"pids: {pids}")
+    check(bool(veto[0, 0]) is False and bool(veto[1, 0]) is True and bool(veto[2, 0]) is False,
+          f"veto mask mismatch: {veto.tolist()}")
+    matches = pl.match_faces(q_v1, {1: model}, params, embeddings_v2=q_v2)
+    check(matches[0].decision == "auto", f"agreeing dual should be auto: {matches[0]}")
+    check(matches[1].decision != "auto", f"disagreeing v2 must veto auto: {matches[1]}")
+    check(matches[2].decision == "auto", f"missing v2 row must fall back to v1 auto: {matches[2]}")
+
+
+@test
+def test_binary_f16_aggp_round_trip_and_malformed_rejection():
+    for name in GOLDEN:
+        req = read_fixture(f"GroupingPlanRequest.{name}")
+        raw = _encode_aggp_v1(req)
+        meta, vecs, vecs_v2 = gc.decode_binary_plan_request(raw)
+        check(meta["mode"] == req["mode"] and len(vecs_v2) == 0, "decoded header mismatch")
+        bin_plan = gc.plan_binary_request(raw)
+        json_plan = gc.plan_request(req)
+        # f16 quantization can shift 3-decimal rounded scores by <= 0.002 on rare borders, decisions match
+        check(bin_plan["mode"] == json_plan["mode"], "mode mismatch")
+        check([(a["face_id"], a["person_id"], a["decision"]) for a in bin_plan["assignments"]]
+              == [(a["face_id"], a["person_id"], a["decision"]) for a in json_plan["assignments"]],
+              f"{name}: binary vs json assignments differ")
+        check([g["face_ids"] for g in bin_plan["groups"]] == [g["face_ids"] for g in json_plan["groups"]],
+              f"{name}: binary vs json groups differ")
+
+    # Also test graph_v2 + v2 vectors through binary path
+    req_v2 = copy.deepcopy(read_fixture("GroupingPlanRequest.apply_basic"))
+    req_v2["algorithm"] = "graph_v2"
+    vec = _unit(np.random.default_rng(12))
+    req_v2["models"][0]["proto_v2"] = b64(vec)
+    req_v2["models"][0]["members_v2"] = [b64(vec)]
+    req_v2["pending"][0]["embedding_v2"] = b64(vec)
+    raw_v2 = _encode_aggp_v1(req_v2)
+    out_v2 = gc.plan_binary_request(raw_v2)
+    check(out_v2["mode"] == "apply", "graph_v2 binary plan succeeds")
+
+    # Malformed binary payloads raise GroupingRequestError
+    good_raw = _encode_aggp_v1(read_fixture("GroupingPlanRequest.apply_basic"))
+    for bad, msg in (
+        (b"NOPE" + good_raw[4:], "magic"),
+        (b"AGGP\x02\x00\x02\x00{}", "version"),
+        (good_raw[:-4], "size"),
+        (b"short", "short"),
+    ):
+        try:
+            gc.plan_binary_request(bad)
+            raise AssertionError(f"should have failed ({msg})")
+        except gc.GroupingRequestError:
+            pass
+
+
 def main(argv):
     pattern = argv[0] if argv else ""
     selected = [t for t in _TESTS if pattern in t.__name__]

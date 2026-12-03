@@ -8,6 +8,7 @@ import '../../core/router.dart';
 import '../../data/repositories/app_settings.dart';
 import '../../data/repositories/insights_repository.dart';
 import '../../domain/cleanup/background_faces.dart';
+import '../../domain/scan/glint_backfill.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../l10n/app_localizations.dart';
 import 'move_without_asking_tile.dart';
@@ -75,6 +76,63 @@ class _LibrarySettingsScreenState extends ConsumerState<LibrarySettingsScreen> {
           context,
         ).showSnackBar(SnackBar(content: Text(message)));
       }
+    }
+  }
+
+  String _sharedPolicyTitle(AppLocalizations l10n, SharedFolderPolicy policy) =>
+      switch (policy) {
+        SharedFolderPolicy.smartShared => l10n.sharedFolderPolicySmartShared,
+        SharedFolderPolicy.singleShared => l10n.sharedFolderPolicySingleShared,
+        SharedFolderPolicy.primaryOwner => l10n.sharedFolderPolicyPrimaryOwner,
+        SharedFolderPolicy.askManually => l10n.sharedFolderPolicyAskManually,
+      };
+
+  String _sharedPolicyDescription(
+    AppLocalizations l10n,
+    SharedFolderPolicy policy,
+    int minMedia,
+  ) => switch (policy) {
+    SharedFolderPolicy.smartShared => l10n.sharedFolderPolicySmartSharedDesc(
+      minMedia,
+    ),
+    SharedFolderPolicy.singleShared => l10n.sharedFolderPolicySingleSharedDesc,
+    SharedFolderPolicy.primaryOwner => l10n.sharedFolderPolicyPrimaryOwnerDesc,
+    SharedFolderPolicy.askManually => l10n.sharedFolderPolicyAskManuallyDesc,
+  };
+
+  Future<void> _chooseSharedFolderPolicy(SettingsSnapshot settings) async {
+    final l10n = AppLocalizations.of(context);
+    final picked = await SheetScaffold.show<SharedFolderPolicy>(
+      context: context,
+      builder: (context) => SheetScaffold(
+        title: l10n.sharedFolderPolicyTitle,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final policy in SharedFolderPolicy.values)
+              ListTile(
+                key: Key('settings-shared-policy-${policy.name}'),
+                leading: Icon(
+                  settings.sharedFolderPolicy == policy
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                title: Text(_sharedPolicyTitle(l10n, policy)),
+                subtitle: Text(
+                  _sharedPolicyDescription(
+                    l10n,
+                    policy,
+                    settings.sharedPairMinMedia,
+                  ),
+                ),
+                onTap: () => Navigator.pop(context, policy),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) {
+      await ref.read(appSettingsProvider).setSharedFolderPolicy(picked);
     }
   }
 
@@ -579,6 +637,9 @@ class _LibrarySettingsScreenState extends ConsumerState<LibrarySettingsScreen> {
                   child: Text(_retryingOutlines ? l10n.pause : l10n.retry),
                 ),
               ),
+              _GlintUpgradeCard(
+                scanning: progress.isActive,
+              ),
               const SizedBox(height: 16),
             ],
           ),
@@ -598,6 +659,23 @@ class _LibrarySettingsScreenState extends ConsumerState<LibrarySettingsScreen> {
                 title: Text(l10n.autoSyncOrganizedFolders),
                 subtitle: Text(l10n.autoSyncOrganizedFoldersHint),
                 onChanged: settingsStore.setAutoOrganizeEnabled,
+              ),
+              ListTile(
+                key: const Key('settings-shared-folder-policy'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.folder_shared_outlined),
+                title: Text(l10n.sharedFolderPolicyTitle),
+                subtitle: Text(_sharedPolicyTitle(l10n, settings.sharedFolderPolicy)),
+                onTap: () => _chooseSharedFolderPolicy(settings),
+              ),
+              SwitchListTile(
+                key: const Key('settings-keep-original-names'),
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.badge_outlined),
+                value: settings.keepOriginalFilenames,
+                title: Text(l10n.keepOriginalFilenamesTitle),
+                subtitle: Text(l10n.keepOriginalFilenamesHint),
+                onChanged: settingsStore.setKeepOriginalFilenames,
               ),
               const MoveWithoutAskingTile(),
               ListTile(
@@ -769,4 +847,122 @@ Future<void> _cleanBackgroundFaces(BuildContext context, WidgetRef ref) async {
       ),
     ),
   );
+}
+
+class _GlintUpgradeCard extends ConsumerWidget {
+  const _GlintUpgradeCard({required this.scanning});
+
+  final bool scanning;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final summary = ref.watch(glintBackfillSummaryProvider).value;
+    final progress =
+        ref.watch(glintBackfillProgressProvider).value ??
+        const GlintBackfillProgress();
+    final serverStatus = ref.watch(serverStatusProvider).value;
+    final caps = switch (serverStatus) {
+      ServerReady(:final capabilities) => capabilities,
+      ServerBusy(:final capabilities) => capabilities,
+      _ => null,
+    };
+    final hasGlint = caps?.engines.faceGlintV2 ?? false;
+    final serverReady = serverStatus is ServerReady;
+    final total = summary?.total ?? progress.total;
+    final upgraded = summary?.upgraded ?? progress.upgraded;
+    final pending = summary?.pending ?? (total - upgraded).clamp(0, total);
+    final canStart =
+        !progress.running && !scanning && serverReady && hasGlint && pending > 0;
+
+    final statusLine = total == 0
+        ? l10n.glintUpgradeNoFaces
+        : pending == 0
+        ? l10n.glintUpgradeAllDone(total)
+        : l10n.glintUpgradeProgress(upgraded, total);
+
+    final String? availabilityHint = serverStatus is! ServerReady
+        ? l10n.glintUpgradeNeedsPc
+        : !hasGlint
+        ? l10n.glintUpgradeModelMissing
+        : null;
+
+    return Card(
+      key: const Key('settings-glint-upgrade'),
+      margin: const EdgeInsets.only(top: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.verified_user_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.glintUpgradeTitle,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                if (hasGlint)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(l10n.glintUpgradeBadgeReady),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(statusLine, style: Theme.of(context).textTheme.bodyMedium),
+            if (availabilityHint != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                availabilityHint,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (progress.lastError != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                progress.lastError!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+            if (progress.running && total > 0) ...[
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: upgraded / total),
+            ],
+            if (pending > 0 || progress.running) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (progress.running)
+                    OutlinedButton(
+                      key: const Key('settings-glint-pause'),
+                      onPressed: () => ref.read(glintBackfillProvider).pause(),
+                      child: Text(l10n.pause),
+                    )
+                  else
+                    FilledButton.tonal(
+                      key: const Key('settings-glint-start'),
+                      onPressed: canStart
+                          ? () => ref.read(glintBackfillProvider).run()
+                          : null,
+                      child: Text(
+                        progress.paused || progress.processed > 0
+                            ? l10n.resume
+                            : l10n.glintUpgradeStart,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

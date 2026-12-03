@@ -61,32 +61,23 @@ def build_grouping_router(ctx, require_device: Callable) -> APIRouter:
     router = APIRouter()
     one_plan_at_a_time = asyncio.Lock()  # a 100k-face clustering is memory hungry; queue the rest
 
-    @router.post("/v1/grouping/plan")
-    async def grouping_plan(request: Request, _: dict = Depends(require_device)):
+    async def _run_json_or_bin(request: Request, compute: Callable[[bytearray, str], dict], fail_msg: str):
         try:
             raw = await read_limited_body(request, ctx.max_plan_wire_bytes, ctx.max_plan_json_bytes)
         except ClientDisconnect:
             log.info("Phone disconnected during grouping upload.")
             return Response(status_code=499)
 
-        def compute():
-            try:
-                req = json.loads(raw)
-            except ValueError:
-                raise bad_request("The request body is not valid JSON.")
-            finally:
-                raw.clear()
-            return grouping_core.plan_request(req)
-
+        content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
         try:
             async with one_plan_at_a_time:
-                response = await run_in_threadpool(compute)
+                response = await run_in_threadpool(lambda: compute(raw, content_type))
         except grouping_core.GroupingRequestError as e:
             raise bad_request(str(e))
         except ApiError:
             raise
         except Exception:  # noqa: BLE001
-            log.exception("grouping plan failed")
+            log.exception(fail_msg)
             raise ApiError(500, "internal", "Grouping failed on the server.", retryable=True)
 
         body = json.dumps(response, separators=(",", ":")).encode("utf-8")
@@ -95,5 +86,33 @@ def build_grouping_router(ctx, require_device: Callable) -> APIRouter:
             return Response(gzip.compress(body, 5), media_type="application/json",
                             headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
         return JSONResponse(response)
+
+    def _parse_json(raw: bytearray) -> dict:
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise bad_request("The request body is not valid JSON.")
+        finally:
+            raw.clear()
+
+    @router.post("/v1/grouping/plan")
+    async def grouping_plan(request: Request, _: dict = Depends(require_device)):
+        def compute(raw: bytearray, content_type: str):
+            if content_type == "application/vnd.antigravity.grouping+bin":
+                try:
+                    payload = bytes(raw)
+                finally:
+                    raw.clear()
+                return grouping_core.plan_binary_request(payload)
+            return grouping_core.plan_request(_parse_json(raw))
+
+        return await _run_json_or_bin(request, compute, "grouping plan failed")
+
+    @router.post("/v1/grouping/purity_split")
+    async def grouping_purity_split(request: Request, _: dict = Depends(require_device)):
+        def compute(raw: bytearray, _content_type: str):
+            return grouping_core.purity_split_request(_parse_json(raw))
+
+        return await _run_json_or_bin(request, compute, "grouping purity_split failed")
 
     return router

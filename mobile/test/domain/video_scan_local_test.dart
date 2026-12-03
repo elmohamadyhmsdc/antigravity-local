@@ -89,8 +89,10 @@ class FramePc extends VideoPc implements MobileApi {
   @override
   Future<Health> health() => throw UnimplementedError();
   @override
-  Future<GroupingPlanResponse> groupingPlan(GroupingPlanRequest request) =>
-      throw UnimplementedError();
+  Future<GroupingPlanResponse> groupingPlan(
+    GroupingPlanRequest request, {
+    bool useBinaryF16 = false,
+  }) => throw UnimplementedError();
 
   @override
   Future<TargetedAnalysisResponse> analyzeTargeted(

@@ -29,6 +29,12 @@ abstract final class SettingKeys {
 
   static const autoOrganizeEnabled = 'organization.auto_organize_enabled';
   static const saveSidecarEnabled = 'organization.save_sidecar_enabled';
+  static const sharedFolderPolicy = 'organization.shared_folder_policy';
+  static const sharedPairMinMedia = 'organization.shared_pair_min_media';
+  static const keepOriginalFilenames = 'organization.keep_original_filenames';
+
+  static const peopleFocusMode = 'people.focus_mode';
+  static const focusMinFaces = 'people.focus_min_faces';
 
   /// Show scores as numbers and open Review on the four tabs (a per-phone display choice).
   static const reviewAdvanced = 'review.advanced';
@@ -50,6 +56,11 @@ abstract final class SettingKeys {
     modelId,
     autoOrganizeEnabled,
     saveSidecarEnabled,
+    sharedFolderPolicy,
+    sharedPairMinMedia,
+    keepOriginalFilenames,
+    peopleFocusMode,
+    focusMinFaces,
   ];
 
   static bool isBackedUp(String key) =>
@@ -74,6 +85,24 @@ const maxSideChoices = [1600, 2048, 2560, 3072];
 
 enum VideoScanMode { quick, detailed }
 
+/// How multi-person media items are routed into folders when organizing originals.
+enum SharedFolderPolicy {
+  smartShared('smart_shared'),
+  singleShared('single_shared'),
+  primaryOwner('primary_owner'),
+  askManually('ask_manually');
+
+  const SharedFolderPolicy(this.wireValue);
+  final String wireValue;
+
+  static SharedFolderPolicy fromWire(String? value) => values.firstWhere(
+    (v) => v.wireValue == value || v.name == value,
+    orElse: () => SharedFolderPolicy.smartShared,
+  );
+}
+
+const _absent = Object();
+
 /// Everything the user can tune, read as one immutable snapshot.
 class SettingsSnapshot {
   const SettingsSnapshot({
@@ -97,6 +126,11 @@ class SettingsSnapshot {
     this.reviewAdvanced = false,
     this.autoOrganizeEnabled = true,
     this.saveSidecarEnabled = true,
+    this.sharedFolderPolicy = SharedFolderPolicy.smartShared,
+    this.sharedPairMinMedia = 3,
+    this.keepOriginalFilenames = false,
+    this.peopleFocusMode = false,
+    this.focusMinFaces = 5,
   }) : mediaType =
            mediaType ?? (scanVideos ? ScanMediaType.all : ScanMediaType.photos);
 
@@ -115,6 +149,8 @@ class SettingsSnapshot {
     }
 
     final backup = int.tryParse(m[SettingKeys.lastBackupAt] ?? '');
+    final focusMin = int.tryParse(m[SettingKeys.focusMinFaces] ?? '');
+    final sharedMin = int.tryParse(m[SettingKeys.sharedPairMinMedia] ?? '');
     return SettingsSnapshot(
       strictness: strictnessChoices.contains(strictness)
           ? strictness!
@@ -151,6 +187,13 @@ class SettingsSnapshot {
       reviewAdvanced: m[SettingKeys.reviewAdvanced] == '1',
       autoOrganizeEnabled: m[SettingKeys.autoOrganizeEnabled] != '0',
       saveSidecarEnabled: m[SettingKeys.saveSidecarEnabled] != '0',
+      sharedFolderPolicy: SharedFolderPolicy.fromWire(
+        m[SettingKeys.sharedFolderPolicy],
+      ),
+      sharedPairMinMedia: sharedMin == null ? 3 : sharedMin.clamp(1, 50),
+      keepOriginalFilenames: m[SettingKeys.keepOriginalFilenames] == '1',
+      peopleFocusMode: m[SettingKeys.peopleFocusMode] == '1',
+      focusMinFaces: focusMin == null ? 5 : focusMin.clamp(2, 50),
     );
   }
 
@@ -197,6 +240,68 @@ class SettingsSnapshot {
   final bool reviewAdvanced;
   final bool autoOrganizeEnabled;
   final bool saveSidecarEnabled;
+  final SharedFolderPolicy sharedFolderPolicy;
+  final int sharedPairMinMedia;
+  final bool keepOriginalFilenames;
+  final bool peopleFocusMode;
+  final int focusMinFaces;
+
+  SettingsSnapshot copyWith({
+    String? strictness,
+    double? qualityGate,
+    List<String>? albumIds,
+    bool? scanBodies,
+    List<String>? characterAlbumIds,
+    ScanMediaType? mediaType,
+    VideoDurationLimit? videoDurationLimit,
+    double? frameInterval,
+    bool? adaptiveVideoSampling,
+    VideoScanMode? videoScanMode,
+    int? maxSide,
+    bool? scanActive,
+    List<String>? scanScopeAlbumIds,
+    Object? activeMediaScope = _absent,
+    Object? modelId = _absent,
+    Object? lastBackupAt = _absent,
+    bool? reviewAdvanced,
+    bool? autoOrganizeEnabled,
+    bool? saveSidecarEnabled,
+    SharedFolderPolicy? sharedFolderPolicy,
+    int? sharedPairMinMedia,
+    bool? keepOriginalFilenames,
+    bool? peopleFocusMode,
+    int? focusMinFaces,
+  }) => SettingsSnapshot(
+    strictness: strictness ?? this.strictness,
+    qualityGate: qualityGate ?? this.qualityGate,
+    albumIds: albumIds ?? this.albumIds,
+    scanBodies: scanBodies ?? this.scanBodies,
+    characterAlbumIds: characterAlbumIds ?? this.characterAlbumIds,
+    mediaType: mediaType ?? this.mediaType,
+    videoDurationLimit: videoDurationLimit ?? this.videoDurationLimit,
+    frameInterval: frameInterval ?? this.frameInterval,
+    adaptiveVideoSampling: adaptiveVideoSampling ?? this.adaptiveVideoSampling,
+    videoScanMode: videoScanMode ?? this.videoScanMode,
+    maxSide: maxSide ?? this.maxSide,
+    scanActive: scanActive ?? this.scanActive,
+    scanScopeAlbumIds: scanScopeAlbumIds ?? this.scanScopeAlbumIds,
+    activeMediaScope: identical(activeMediaScope, _absent)
+        ? this.activeMediaScope
+        : activeMediaScope as ScanMediaScope?,
+    modelId: identical(modelId, _absent) ? this.modelId : modelId as String?,
+    lastBackupAt: identical(lastBackupAt, _absent)
+        ? this.lastBackupAt
+        : lastBackupAt as DateTime?,
+    reviewAdvanced: reviewAdvanced ?? this.reviewAdvanced,
+    autoOrganizeEnabled: autoOrganizeEnabled ?? this.autoOrganizeEnabled,
+    saveSidecarEnabled: saveSidecarEnabled ?? this.saveSidecarEnabled,
+    sharedFolderPolicy: sharedFolderPolicy ?? this.sharedFolderPolicy,
+    sharedPairMinMedia: sharedPairMinMedia ?? this.sharedPairMinMedia,
+    keepOriginalFilenames:
+        keepOriginalFilenames ?? this.keepOriginalFilenames,
+    peopleFocusMode: peopleFocusMode ?? this.peopleFocusMode,
+    focusMinFaces: focusMinFaces ?? this.focusMinFaces,
+  );
 }
 
 /// Typed access to the `settings` table (a key/value store inside the encrypted database).
@@ -314,6 +419,21 @@ class AppSettings {
 
   Future<void> setSaveSidecarEnabled(bool value) =>
       _put(SettingKeys.saveSidecarEnabled, value ? '1' : '0');
+
+  Future<void> setSharedFolderPolicy(SharedFolderPolicy value) =>
+      _put(SettingKeys.sharedFolderPolicy, value.wireValue);
+
+  Future<void> setSharedPairMinMedia(int value) =>
+      _put(SettingKeys.sharedPairMinMedia, '${value.clamp(1, 50)}');
+
+  Future<void> setKeepOriginalFilenames(bool value) =>
+      _put(SettingKeys.keepOriginalFilenames, value ? '1' : '0');
+
+  Future<void> setPeopleFocusMode(bool value) =>
+      _put(SettingKeys.peopleFocusMode, value ? '1' : '0');
+
+  Future<void> setFocusMinFaces(int value) =>
+      _put(SettingKeys.focusMinFaces, '${value.clamp(2, 50)}');
 
   Future<void> setLastBackupAt(DateTime value) =>
       _put(SettingKeys.lastBackupAt, '${value.millisecondsSinceEpoch}');

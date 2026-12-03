@@ -76,6 +76,7 @@ class VideoScan {
     /// The PC has the sensitive-region model: sampled frames also ask for regions (roadmap S4); any
     /// frame with a counting region flags the whole clip.
     bool sensitiveScan = false,
+    bool glintV2 = false,
   }) async {
     final startedAt = DateTime.now();
     var stageStartedAt = startedAt;
@@ -473,6 +474,7 @@ class VideoScan {
                 kindOverrides: corrections.dtos(timestampMs: timeOf(frame)),
                 returnSensitive: !facesOnly && sensitiveScan,
                 returnOutlines: !facesOnly,
+                returnGlintEmbedding: glintV2,
               ),
             );
             status(timeOf(frame));

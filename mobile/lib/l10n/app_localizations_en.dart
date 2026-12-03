@@ -5235,4 +5235,306 @@ class AppLocalizationsEn extends AppLocalizations {
   String reassignedToPerson(String name) {
     return 'Moved to $name';
   }
+
+  @override
+  String get peopleFocusMain => 'Focus: Main';
+
+  @override
+  String peopleMinorHidden(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Background & minor ($count hidden)',
+      one: 'Background & minor (1 hidden)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String peopleMinorShown(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Background & minor ($count shown)',
+      one: 'Background & minor (1 shown)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get smartCollectTitle => 'Smart Collect';
+
+  @override
+  String get smartCollectEmpty => 'No matching faces found';
+
+  @override
+  String get smartCollectEmptyBody =>
+      'Scan more photos or confirm existing faces to improve discovery.';
+
+  @override
+  String smartCollectAlmostCertain(int count) {
+    return 'Almost certain ($count)';
+  }
+
+  @override
+  String smartCollectLikely(int count) {
+    return 'Likely ($count)';
+  }
+
+  @override
+  String smartCollectToughAngles(int count) {
+    return 'Tough angles ($count)';
+  }
+
+  @override
+  String smartCollectConfirmAdd(int count) {
+    return 'Confirm & Add $count';
+  }
+
+  @override
+  String smartCollectRejectSelected(int count) {
+    return 'Reject $count';
+  }
+
+  @override
+  String get smartCollectRejectUnchecked =>
+      'Reject unchecked in Almost certain';
+
+  @override
+  String smartCollectAddedSummary(int added, int strong) {
+    String _temp0 = intl.Intl.pluralLogic(
+      added,
+      locale: localeName,
+      other: 'Added $added faces',
+      one: 'Added 1 face',
+    );
+    return '$_temp0 · $strong new strong matches';
+  }
+
+  @override
+  String get smartCollectMoveToFolder => 'Move to Folder';
+
+  @override
+  String get mergeRadarTitle => 'Merge Radar';
+
+  @override
+  String get mergeRadarSubtitle =>
+      'Unnamed clusters that look like this person';
+
+  @override
+  String mergeRadarButton(int count) {
+    return 'Merge selected ($count)';
+  }
+
+  @override
+  String mergeRadarMerged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Merged $count clusters',
+      one: 'Merged 1 cluster',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get collectInspectPhoto => 'Inspect photo';
+
+  @override
+  String get collectClearSelection => 'Clear';
+
+  @override
+  String get puritySplitTitle => 'Clean Mix-ups';
+
+  @override
+  String get purityCoreTitle => 'Core Identity';
+
+  @override
+  String purityCoreStats(int faces, int confirmed) {
+    return '$faces faces · $confirmed confirmed';
+  }
+
+  @override
+  String get purityCleanTitle => 'No mix-ups detected';
+
+  @override
+  String get purityCleanBody =>
+      'Every visible face on this identity fits together cleanly.';
+
+  @override
+  String get purityMixupGroup => 'Possible mix-up group';
+
+  @override
+  String purityGroupStats(int count, int percent) {
+    return '$count faces · $percent% match to core';
+  }
+
+  @override
+  String get puritySplitToNew => 'Split to new person';
+
+  @override
+  String get purityNotThisPerson => 'Not this person';
+
+  @override
+  String get purityKeep => 'Keep';
+
+  @override
+  String get purityCleanAll => 'Clean all mix-ups';
+
+  @override
+  String purityOutliersTitle(int count) {
+    return 'Isolated outliers ($count)';
+  }
+
+  @override
+  String get purityOutliersHint =>
+      'Single faces that do not resemble the core identity.';
+
+  @override
+  String get sharedFolderPolicyTitle => 'Shared-photo folder rule';
+
+  @override
+  String get sharedFolderPolicyHint =>
+      'How photos and videos with multiple named people are placed into folders.';
+
+  @override
+  String get sharedFolderPolicySmartShared => 'Smart shared folders';
+
+  @override
+  String sharedFolderPolicySmartSharedDesc(int count) {
+    return 'Recurring pairs ($count+ files) get Shared/A & B/; other group photos go to Shared/Group Photos/.';
+  }
+
+  @override
+  String get sharedFolderPolicySingleShared => 'Single Shared folder';
+
+  @override
+  String get sharedFolderPolicySingleSharedDesc =>
+      'Move all multi-person photos into one Shared/ folder.';
+
+  @override
+  String get sharedFolderPolicyPrimaryOwner => 'Primary person\'s folder';
+
+  @override
+  String get sharedFolderPolicyPrimaryOwnerDesc =>
+      'Place shared photos in the main person\'s solo folder.';
+
+  @override
+  String get sharedFolderPolicyAskManually => 'Ask for each photo';
+
+  @override
+  String get sharedFolderPolicyAskManuallyDesc =>
+      'Wait until you pick one owner on the Organize screen.';
+
+  @override
+  String get keepOriginalFilenamesTitle => 'Keep original filenames';
+
+  @override
+  String get keepOriginalFilenamesHint =>
+      'Keep the camera or original file name instead of renaming with person sequence numbers.';
+
+  @override
+  String get organizePolicyLabel => 'Shared photos';
+
+  @override
+  String get organizePolicyShortSmart => 'Smart Shared';
+
+  @override
+  String get organizePolicyShortSingle => 'Single Shared';
+
+  @override
+  String get organizePolicyShortPrimary => 'Primary Owner';
+
+  @override
+  String get organizePolicyShortAsk => 'Ask';
+
+  @override
+  String organizeSummaryReady(int count) {
+    return '$count ready';
+  }
+
+  @override
+  String organizeSummaryAlready(int count) {
+    return '$count already';
+  }
+
+  @override
+  String organizeSummaryChoose(int count) {
+    return '$count choose';
+  }
+
+  @override
+  String organizeSummarySkipped(int count) {
+    return '$count skipped';
+  }
+
+  @override
+  String organizeDestinationsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count destination folders',
+      one: '1 destination folder',
+      zero: 'No destinations',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get organizeClearFolderFilter => 'All folders';
+
+  @override
+  String organizeFilterAll(int count) {
+    return 'All ($count)';
+  }
+
+  @override
+  String organizeFilterReady(int count) {
+    return 'Ready ($count)';
+  }
+
+  @override
+  String organizeFilterChoose(int count) {
+    return 'Choose ($count)';
+  }
+
+  @override
+  String organizeFilterAlready(int count) {
+    return 'Already ($count)';
+  }
+
+  @override
+  String get organizeFilteredEmpty => 'No files match the current filter.';
+
+  @override
+  String get organizeSharedFolderDestination => 'Shared folder';
+
+  @override
+  String get glintUpgradeTitle => 'Upgrade face accuracy (GlintR100)';
+
+  @override
+  String glintUpgradeProgress(int upgraded, int total) {
+    return '$upgraded / $total upgraded';
+  }
+
+  @override
+  String glintUpgradeAllDone(int total) {
+    return 'All $total faces upgraded';
+  }
+
+  @override
+  String get glintUpgradeNoFaces => 'No faces to upgrade yet';
+
+  @override
+  String get glintUpgradeBadgeReady => 'GlintR100 ready';
+
+  @override
+  String get glintUpgradeNeedsPc => 'Pair and connect your PC to upgrade';
+
+  @override
+  String get glintUpgradeModelMissing =>
+      'GlintR100 model is not installed on your PC';
+
+  @override
+  String get glintUpgradeStart => 'Start';
 }

@@ -19,6 +19,7 @@ import 'package:antigravity_mobile/data/repositories/app_settings.dart';
 import 'package:antigravity_mobile/data/repositories/library_repository.dart';
 import 'package:antigravity_mobile/data/repositories/people_repository.dart';
 import 'package:antigravity_mobile/data/repositories/review_repository.dart';
+import 'package:antigravity_mobile/domain/grouping/grouping_config.dart';
 import 'package:antigravity_mobile/domain/grouping/grouping_runner.dart';
 import 'package:antigravity_mobile/domain/scan/photo_result_store.dart';
 import 'package:antigravity_mobile/domain/scan/scan_engine.dart';
@@ -1573,7 +1574,7 @@ void main() {
     test(
       'faces are sorted into people every so often, not only at the end',
       () async {
-        rig.library.setAlbum('cam', syntheticAssets(101));
+        rig.library.setAlbum('cam', syntheticAssets(groupEveryNewFaces + 1));
         await rig.choose();
         rig.everyPhotoHasANewFace();
         await rig.engine().start();
@@ -1592,7 +1593,7 @@ void main() {
               .length,
           greaterThanOrEqualTo(2),
         );
-        expect(await rig.faces(), 101);
+        expect(await rig.faces(), groupEveryNewFaces + 1);
       },
     );
 

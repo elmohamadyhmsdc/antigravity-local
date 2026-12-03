@@ -1,4 +1,5 @@
 import 'data/api/action_api.dart';
+import 'data/api/dtos/system.dart';
 import 'dart:async';
 import 'dart:io' show Directory, File, Platform;
 import 'dart:ui';
@@ -43,7 +44,9 @@ import 'domain/corrections/targeted_detection_service.dart';
 
 export 'domain/corrections/targeted_detection_service.dart';
 import 'domain/grouping/grouping_runner.dart';
+import 'domain/grouping/person_collector_service.dart';
 import 'domain/scan/drawn_face_sweep.dart';
+import 'domain/scan/glint_backfill.dart';
 import 'domain/scan/outline_backfill.dart';
 import 'domain/scan/redetect.dart';
 import 'domain/library_action.dart';
@@ -286,16 +289,26 @@ ReviewRepository reviewRepositoryFor(WidgetRef ref, String kind) =>
 
 /// Pending review decisions / unsorted faces / questions of one kind.
 final reviewCountsByKindProvider = StreamProvider.autoDispose
-    .family<ReviewCounts, String>(
-      (ref, kind) =>
-          ref.watch(reviewRepositoryByKindProvider(kind)).watchCounts(),
-    );
+    .family<ReviewCounts, String>((ref, kind) {
+      final settings = ref.watch(settingsProvider).value;
+      return ref
+          .watch(reviewRepositoryByKindProvider(kind))
+          .watchCounts(
+            focusMode: settings?.peopleFocusMode ?? false,
+            focusMinFaces: settings?.focusMinFaces ?? 5,
+          );
+    });
 
 final reviewQuestionsByKindProvider = StreamProvider.autoDispose
-    .family<List<ReviewQuestion>, String>(
-      (ref, kind) =>
-          ref.watch(reviewRepositoryByKindProvider(kind)).watchQuestions(),
-    );
+    .family<List<ReviewQuestion>, String>((ref, kind) {
+      final settings = ref.watch(settingsProvider).value;
+      return ref
+          .watch(reviewRepositoryByKindProvider(kind))
+          .watchQuestions(
+            focusMode: settings?.peopleFocusMode ?? false,
+            focusMinFaces: settings?.focusMinFaces ?? 5,
+          );
+    });
 
 final reviewUnsortedCountByKindProvider = StreamProvider.autoDispose
     .family<int, String>(
@@ -327,15 +340,27 @@ final unsortedCountProvider = StreamProvider.autoDispose<int>(
   (ref) => ref.watch(peopleRepositoryProvider).watchUnsortedCount(),
 );
 
-final reviewCountsProvider = StreamProvider.autoDispose<ReviewCounts>(
-  (ref) => ref.watch(reviewRepositoryProvider).watchCounts(),
-);
+final reviewCountsProvider = StreamProvider.autoDispose<ReviewCounts>((ref) {
+  final settings = ref.watch(settingsProvider).value;
+  return ref
+      .watch(reviewRepositoryProvider)
+      .watchCounts(
+        focusMode: settings?.peopleFocusMode ?? false,
+        focusMinFaces: settings?.focusMinFaces ?? 5,
+      );
+});
 
 /// The quick review's queue (snoozed questions left out), highest impact first.
 final reviewQuestionsProvider =
-    StreamProvider.autoDispose<List<ReviewQuestion>>(
-      (ref) => ref.watch(reviewRepositoryProvider).watchQuestions(),
-    );
+    StreamProvider.autoDispose<List<ReviewQuestion>>((ref) {
+      final settings = ref.watch(settingsProvider).value;
+      return ref
+          .watch(reviewRepositoryProvider)
+          .watchQuestions(
+            focusMode: settings?.peopleFocusMode ?? false,
+            focusMinFaces: settings?.focusMinFaces ?? 5,
+          );
+    });
 
 final scanCountsProvider = StreamProvider.autoDispose<ScanCounts>(
   (ref) => ref.watch(libraryRepositoryProvider).watchScanCounts(),
@@ -350,6 +375,13 @@ final characterReviewRepositoryProvider = Provider<ReviewRepository>(
   ),
 );
 
+Capabilities? _cachedServerCapabilities(Ref ref) {
+  final status = ref.read(serverStatusProvider).asData?.value;
+  if (status is ServerReady) return status.capabilities;
+  if (status is ServerBusy) return status.capabilities;
+  return null;
+}
+
 final characterGroupingRunnerProvider = Provider<GroupingRunner>(
   (ref) => GroupingRunner(
     db: ref.watch(databaseProvider),
@@ -357,6 +389,7 @@ final characterGroupingRunnerProvider = Provider<GroupingRunner>(
     review: ref.watch(characterReviewRepositoryProvider),
     kind: 'character',
     people: ref.watch(characterPeopleRepositoryProvider),
+    capabilities: () => _cachedServerCapabilities(ref),
   ),
 );
 
@@ -368,6 +401,7 @@ final groupingRunnerProvider = Provider<GroupingRunner>(
     review: ref.watch(reviewRepositoryProvider),
     then: ref.watch(characterGroupingRunnerProvider),
     people: ref.watch(peopleRepositoryProvider),
+    capabilities: () => _cachedServerCapabilities(ref),
   ),
 );
 
@@ -589,6 +623,29 @@ final pendingOutlinesProvider = StreamProvider.autoDispose<int>(
   (ref) => ref.watch(outlineBackfillProvider).watchPending(),
 );
 
+final glintBackfillProvider = Provider<GlintBackfill>((ref) {
+  final backfill = GlintBackfill(
+    db: ref.watch(databaseProvider),
+    files: ref.watch(fileStoreProvider),
+    cropCache: () => ref.read(cropCacheProvider),
+    api: () => ref.read(mobileApiProvider),
+  );
+  ref.onDispose(backfill.dispose);
+  return backfill;
+});
+
+final glintBackfillSummaryProvider =
+    StreamProvider.autoDispose<GlintBackfillSummary>(
+      (ref) => ref.watch(glintBackfillProvider).watchSummary(),
+    );
+
+final glintBackfillProgressProvider =
+    StreamProvider.autoDispose<GlintBackfillProgress>((ref) async* {
+      final backfill = ref.watch(glintBackfillProvider);
+      yield backfill.progress;
+      yield* backfill.stream;
+    });
+
 final backupServiceProvider = Provider<BackupService>(
   (ref) => BackupService(
     db: ref.watch(databaseProvider),
@@ -642,6 +699,15 @@ final personMediaOrganizerProvider = Provider<PersonMediaOrganizer>(
     db: ref.watch(databaseProvider),
     bridge: ref.watch(mediaOrganizerBridgeProvider),
     runExclusive: _libraryActionRunner(ref),
+    sharedFolderPolicy: SharedFolderPolicy.smartShared,
+    routingConfigReader: () async {
+      final settings = await ref.read(appSettingsProvider).load();
+      return OrganizeRoutingConfig(
+        policy: settings.sharedFolderPolicy,
+        sharedPairMinMedia: settings.sharedPairMinMedia,
+        keepOriginalFilenames: settings.keepOriginalFilenames,
+      );
+    },
     beforeMove: () async {
       // not ref.read(scanEngineProvider): the engine depends on this organizer (through the result store),
       // and Riverpod refuses that read as a cycle in debug builds - every move then failed with
@@ -724,3 +790,10 @@ final targetedDetectionServiceProvider = Provider<TargetedDetectionService>((
     files: ref.watch(fileStoreProvider),
   );
 });
+
+final personCollectorServiceProvider = Provider<PersonCollectorService>(
+  (ref) => PersonCollectorService(
+    ref.watch(databaseProvider),
+    index: ref.watch(embeddingIndexProvider),
+  ),
+);

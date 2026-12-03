@@ -102,6 +102,38 @@ void main() {
       final snapshot2 = await appSettings.load();
       expect(snapshot2.saveSidecarEnabled, isFalse);
 
+      // Shared-photo folder rule sheet
+      final policyTile = find.byKey(
+        const Key('settings-shared-folder-policy'),
+      );
+      await tester.ensureVisible(policyTile);
+      await tester.tap(policyTile);
+      await tester.pumpAndSettle();
+
+      for (final policy in SharedFolderPolicy.values) {
+        expect(
+          find.byKey(Key('settings-shared-policy-${policy.name}')),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(
+        find.byKey(const Key('settings-shared-policy-singleShared')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        (await appSettings.load()).sharedFolderPolicy,
+        SharedFolderPolicy.singleShared,
+      );
+
+      // Keep original filenames toggle
+      final keepNamesFinder = find.byKey(
+        const Key('settings-keep-original-names'),
+      );
+      await tester.ensureVisible(keepNamesFinder);
+      await tester.tap(keepNamesFinder);
+      await tester.pump();
+      expect((await appSettings.load()).keepOriginalFilenames, isTrue);
+
       final cleanup = find.byKey(const Key('settings-prune-empty-folders'));
       await tester.ensureVisible(cleanup);
       await tester.tap(cleanup);

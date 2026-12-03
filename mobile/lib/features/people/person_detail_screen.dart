@@ -193,6 +193,28 @@ class PersonDetailScreen extends ConsumerWidget {
                         label: Text(l10n.identityRescanTitle),
                         onPressed: () => rescanIdentity(context, ref, p),
                       ),
+                      TextButton.icon(
+                        key: const Key('person-smart-collect'),
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                        label: Text(l10n.smartCollectTitle),
+                        onPressed: () =>
+                            context.push('${Routes.people}/${p.id}/collect'),
+                      ),
+                      TextButton.icon(
+                        key: const Key('person-purity-split'),
+                        icon: const Icon(Icons.cleaning_services_outlined),
+                        label: Text(l10n.puritySplitTitle),
+                        onPressed: () =>
+                            context.push('${Routes.people}/${p.id}/purity'),
+                      ),
+                      if (p.kind == 'person')
+                        TextButton.icon(
+                          key: const Key('person-move-to-folder'),
+                          icon: const Icon(Icons.drive_file_move_outlined),
+                          label: Text(l10n.smartCollectMoveToFolder),
+                          onPressed: () =>
+                              openMoveToFolderForPerson(context, ref, p),
+                        ),
                     ],
                   ),
                 ),
@@ -299,6 +321,16 @@ class PersonDetailScreen extends ConsumerWidget {
           Icons.motion_photos_on_outlined,
           label: 'Activities in media',
         ),
+        PeopleMenuAction(
+          'collect',
+          Icons.auto_awesome_outlined,
+          label: l.smartCollectTitle,
+        ),
+        PeopleMenuAction(
+          'purity',
+          Icons.cleaning_services_outlined,
+          label: l.puritySplitTitle,
+        ),
         PeopleMenuAction('marks', Icons.draw_outlined, label: l.marksTitle),
         PeopleMenuAction(
           'bodies',
@@ -333,6 +365,10 @@ class PersonDetailScreen extends ConsumerWidget {
             builder: (_) => VideoActionsScreen(personId: personId),
           ),
         );
+      case 'collect':
+        context.push('${Routes.people}/$personId/collect');
+      case 'purity':
+        context.push('${Routes.people}/$personId/purity');
       case 'curateLora':
         context.push(
           '${Routes.studioCuration}/$personId?name=${Uri.encodeComponent(personName(l, p))}',

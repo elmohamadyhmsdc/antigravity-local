@@ -109,6 +109,40 @@ void main() {
         expect(m.nearest(otherDay)!.cosine, lessThan(duplicateCosine));
       },
     );
+
+    test(
+      'topK computes max cosine across multi-query prototypes, filters, excludes, and sorts deterministically',
+      () {
+        final m = EmbeddingMatrix();
+        final q1 = unitVec(10);
+        final q2 = unitVec(20);
+        final closeToQ1 = near(q1, 11, 0.08);
+        final closeToQ2 = near(q2, 21, 0.05); // higher cosine to q2 than closeToQ1 to q1
+        final tieA = near(q1, 12, 0.20);
+        final unrelated = unitVec(99);
+
+        m
+          ..add(5, closeToQ1)
+          ..add(3, closeToQ2)
+          ..add(8, tieA)
+          ..add(2, tieA) // exact same vector as id 8 -> tie-break by id asc
+          ..add(9, unrelated);
+
+        expect(m.topK(const [], minCosine: 0.0), isEmpty);
+        expect(m.topK([q1], minCosine: 0.0, limit: 0), isEmpty);
+        expect(EmbeddingMatrix().topK([q1], minCosine: 0.0), isEmpty);
+
+        final hits = m.topK(
+          [q1, q2],
+          minCosine: 0.7,
+          limit: 3,
+          excludeIds: {5},
+        );
+        expect(hits.map((h) => h.id).toList(), [3, 2, 8]);
+        expect(hits.first.cosine, closeTo(dot(closeToQ2, q2), 1e-5));
+        expect(hits[1].cosine, closeTo(hits[2].cosine, 1e-6));
+      },
+    );
   });
 
   group('IsolateEmbeddingIndex', () {
@@ -152,5 +186,59 @@ void main() {
         await expectLater(index.size(), throwsStateError);
       },
     );
+
+    test('IsolateEmbeddingIndex.topK matches InMemoryEmbeddingIndex.topK', () async {
+      final isolated = await IsolateEmbeddingIndex.spawn();
+      addTearDown(isolated.dispose);
+      final local = InMemoryEmbeddingIndex();
+      final q1 = unitVec(400);
+      final q2 = unitVec(401);
+      final faces = [
+        (10, near(q1, 410, 0.05)),
+        (11, near(q2, 411, 0.10)),
+        (12, near(q1, 412, 0.25)),
+        (13, unitVec(499)),
+      ];
+      await isolated.addAll(faces);
+      await local.addAll(faces);
+
+      final isoHits = await isolated.topK(
+        [q1, q2],
+        minCosine: 0.6,
+        limit: 5,
+        excludeIds: {11},
+      );
+      final localHits = await local.topK(
+        [q1, q2],
+        minCosine: 0.6,
+        limit: 5,
+        excludeIds: {11},
+      );
+      expect(isoHits.map((h) => h.id).toList(), localHits.map((h) => h.id).toList());
+      for (var i = 0; i < isoHits.length; i++) {
+        expect(isoHits[i].cosine, closeTo(localHits[i].cosine, 1e-6));
+      }
+      expect(await isolated.topK(const [], minCosine: 0.1), isEmpty);
+
+      // includeIds restricts scoring/ranking to the allowed subset before limit.
+      final inclIso = await isolated.topK(
+        [q1, q2],
+        minCosine: 0.1,
+        limit: 1,
+        includeIds: {12, 13},
+      );
+      final inclLocal = await local.topK(
+        [q1, q2],
+        minCosine: 0.1,
+        limit: 1,
+        includeIds: {12, 13},
+      );
+      expect(inclIso.map((h) => h.id).toList(), [12]);
+      expect(inclLocal.map((h) => h.id).toList(), [12]);
+      expect(
+        await isolated.topK([q1], minCosine: 0.1, includeIds: const {}),
+        isEmpty,
+      );
+    });
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../../data/api/dtos/grouping.dart';
+import '../../data/api/dtos/system.dart';
 import '../../data/api/mobile_api.dart';
 import '../../data/db/app_database.dart';
 import '../../data/repositories/identity_rescan.dart';
@@ -81,6 +82,7 @@ class GroupingRunner {
     DoubtAudit? audit,
     this._memberCap = groupingMemberCap,
     this._people,
+    this._capabilities,
   }) : _applier = applier ?? PlanApplier(_db, kind: kind),
        _inputs = inputs ?? GroupingInputs(_db, kind: kind),
        _audit = audit ?? DoubtAudit(_db, kind: kind);
@@ -92,6 +94,7 @@ class GroupingRunner {
   final GroupingInputs _inputs;
   final DoubtAudit _audit;
   final int _memberCap;
+  final Capabilities? Function()? _capabilities;
 
   final PeopleRepository? _people;
 
@@ -196,6 +199,23 @@ class GroupingRunner {
   Future<int> _count(String sql) async =>
       (await _db.customSelect(sql).getSingle()).read<int>('n');
 
+  Future<({bool useBinaryF16, String? algorithm})> _negotiate(
+    MobileApi api,
+  ) async {
+    Capabilities? caps = _capabilities?.call();
+    if (caps == null) {
+      try {
+        caps = await api.capabilities();
+      } catch (_) {
+        return (useBinaryF16: false, algorithm: null);
+      }
+    }
+    return (
+      useBinaryF16: caps.engines.groupingBinaryF16,
+      algorithm: caps.engines.groupingGraphV2 ? 'graph_v2' : null,
+    );
+  }
+
   Future<GroupingRun> _run(
     _GroupingPass pass, {
     int? repairPersonId,
@@ -228,6 +248,9 @@ class GroupingRunner {
       // the PC is the only thing missing: the audit of faces already on people is local
       return GroupingRun(skipped: true, review: await _review.counts());
     }
+    final caps = await _negotiate(api);
+    final useBinaryF16 = caps.useBinaryF16;
+    final algorithm = caps.algorithm;
     if (repairPersonId != null) {
       await _people?.regroupDoubtfulFaces(repairPersonId);
     }
@@ -235,7 +258,13 @@ class GroupingRunner {
         ? characterStrictness
         : personStrictness;
     var repaired = pass == _GroupingPass.repair || rebuilding || libraryRepair
-        ? await _repairFaces(api, strictness, sourceId: repairPersonId)
+        ? await _repairFaces(
+            api,
+            strictness,
+            sourceId: repairPersonId,
+            useBinaryF16: useBinaryF16,
+            algorithm: algorithm,
+          )
         : 0;
     if ((rebuilding || libraryRepair) && _people != null) {
       repaired += await _people.regroupDoubtfulFaces(
@@ -258,7 +287,10 @@ class GroupingRunner {
               : round1Stages,
           strictness: strictness,
           cap: _memberCap,
+          binaryF16: useBinaryF16,
+          algorithm: algorithm,
         ),
+        useBinaryF16: useBinaryF16,
       );
       final applied = await _applier.applyFacePlan(plan);
       result = FacePlanResult(
@@ -313,7 +345,10 @@ class GroupingRunner {
             strictness: strictness,
             cap: _memberCap,
             dropDerived: true,
+            binaryF16: useBinaryF16,
+            algorithm: algorithm,
           ),
+          useBinaryF16: useBinaryF16,
         ),
       );
     }
@@ -332,7 +367,10 @@ class GroupingRunner {
         stages: round3Stages,
         strictness: strictness,
         cap: _memberCap,
+        binaryF16: useBinaryF16,
+        algorithm: algorithm,
       ),
+      useBinaryF16: useBinaryF16,
     );
 
     var review = await buildReview();
@@ -376,6 +414,8 @@ class GroupingRunner {
     MobileApi api,
     String strictness, {
     int? sourceId,
+    bool useBinaryF16 = false,
+    String? algorithm,
   }) async {
     final people = _people;
     if (people == null) return 0;
@@ -388,6 +428,7 @@ class GroupingRunner {
       if (page.isEmpty) continue;
       final models = await _inputs.models(
         cap: math.min(_memberCap, 24),
+        binaryF16: useBinaryF16,
         onlyPeople: {
           for (final c in page) c.sourceId,
           for (final c in page) c.targetId,
@@ -406,6 +447,7 @@ class GroupingRunner {
           mode: 'apply',
           stages: const ['match'],
           strictness: strictness,
+          algorithm: algorithm,
           models: models,
           pending: [for (final c in candidates.values) c.face],
           distinctPairs: [
@@ -414,6 +456,7 @@ class GroupingRunner {
                 pair,
           ],
         ),
+        useBinaryF16: useBinaryF16,
       );
       for (final assignment in plan.assignments) {
         final c = candidates[assignment.faceId];

@@ -30,6 +30,17 @@ abstract interface class EmbeddingIndex {
   /// For every query, the most similar stored face (null when the index is empty).
   Future<List<IndexHit?>> nearest(List<Float32List> queries);
 
+  /// Stored faces whose maximum cosine similarity to any vector in [queries] is
+  /// at least [minCosine], sorted descending by cosine (tie-broken by id asc).
+  /// When [includeIds] is non-null, only IDs in [includeIds] are considered.
+  Future<List<IndexHit>> topK(
+    List<Float32List> queries, {
+    required double minCosine,
+    int limit = 600,
+    Set<int> excludeIds = const {},
+    Set<int>? includeIds,
+  });
+
   Future<int> size();
 
   Future<void> dispose();
@@ -131,6 +142,50 @@ class EmbeddingMatrix {
   List<IndexHit?> nearestMany(List<Float32List> queries) => [
     for (final q in queries) nearest(q),
   ];
+
+  /// Returns up to [limit] stored faces with max cosine >= [minCosine] across
+  /// [queries], restricted to [includeIds] when provided and excluding
+  /// [excludeIds], sorted descending by cosine then id asc.
+  List<IndexHit> topK(
+    List<Float32List> queries, {
+    required double minCosine,
+    int limit = 600,
+    Set<int> excludeIds = const {},
+    Set<int>? includeIds,
+  }) {
+    if (_ids.isEmpty ||
+        queries.isEmpty ||
+        limit <= 0 ||
+        (includeIds != null && includeIds.isEmpty)) {
+      return const [];
+    }
+    final unitQueries = [for (final q in queries) _unit(q)];
+    final hits = <IndexHit>[];
+    final data = _data;
+    final n = _ids.length;
+    for (var s = 0; s < n; s++) {
+      final id = _ids[s];
+      if (includeIds != null && !includeIds.contains(id)) continue;
+      if (excludeIds.contains(id)) continue;
+      final base = s * embeddingDim;
+      var best = double.negativeInfinity;
+      for (final q in unitQueries) {
+        var dot = 0.0;
+        for (var i = 0; i < embeddingDim; i++) {
+          dot += data[base + i] * q[i];
+        }
+        if (dot > best) best = dot;
+      }
+      if (best >= minCosine) {
+        hits.add(IndexHit(id, best));
+      }
+    }
+    hits.sort((a, b) {
+      final byCosine = b.cosine.compareTo(a.cosine);
+      return byCosine != 0 ? byCosine : a.id.compareTo(b.id);
+    });
+    return hits.length <= limit ? hits : hits.sublist(0, limit);
+  }
 }
 
 /// Runs the search on the calling isolate. Fine for tests and for small libraries.
@@ -150,6 +205,21 @@ class InMemoryEmbeddingIndex implements EmbeddingIndex {
   @override
   Future<List<IndexHit?>> nearest(List<Float32List> queries) async =>
       _matrix.nearestMany(queries);
+
+  @override
+  Future<List<IndexHit>> topK(
+    List<Float32List> queries, {
+    required double minCosine,
+    int limit = 600,
+    Set<int> excludeIds = const {},
+    Set<int>? includeIds,
+  }) async => _matrix.topK(
+    queries,
+    minCosine: minCosine,
+    limit: limit,
+    excludeIds: excludeIds,
+    includeIds: includeIds,
+  );
 
   @override
   Future<int> size() async => _matrix.length;
@@ -239,6 +309,43 @@ class IsolateEmbeddingIndex implements EmbeddingIndex {
   }
 
   @override
+  Future<List<IndexHit>> topK(
+    List<Float32List> queries, {
+    required double minCosine,
+    int limit = 600,
+    Set<int> excludeIds = const {},
+    Set<int>? includeIds,
+  }) async {
+    if (_closed) throw StateError('The embedding index is closed');
+    if (queries.isEmpty ||
+        limit <= 0 ||
+        (includeIds != null && includeIds.isEmpty)) {
+      return const [];
+    }
+    final flat = Float32List(queries.length * embeddingDim);
+    for (var i = 0; i < queries.length; i++) {
+      if (queries[i].length != embeddingDim) {
+        throw ArgumentError(
+          'An embedding has $embeddingDim values, got ${queries[i].length}',
+        );
+      }
+      flat.setRange(i * embeddingDim, (i + 1) * embeddingDim, queries[i]);
+    }
+    final excluded = Int32List.fromList(excludeIds.toList());
+    final included = includeIds == null
+        ? null
+        : Int32List.fromList(includeIds.toList());
+    final reply =
+        await _request('topK', [flat, minCosine, limit, excluded, included])
+            as List;
+    final ids = reply[0] as Int32List;
+    final cosines = reply[1] as Float64List;
+    return [
+      for (var i = 0; i < ids.length; i++) IndexHit(ids[i], cosines[i]),
+    ];
+  }
+
+  @override
   Future<int> size() async => await _request('size', null) as int;
 
   @override
@@ -299,6 +406,42 @@ class IsolateEmbeddingIndex implements EmbeddingIndex {
               );
               ids[i] = hit?.id ?? -1;
               cosines[i] = hit?.cosine ?? -1;
+            }
+            main.send([
+              id,
+              true,
+              [ids, cosines],
+            ]);
+          case 'topK':
+            final payload = request[2] as List;
+            final flat = payload[0] as Float32List;
+            final minCosine = payload[1] as double;
+            final limit = payload[2] as int;
+            final excluded = payload[3] as Int32List;
+            final included = payload.length > 4
+                ? payload[4] as Int32List?
+                : null;
+            final count = flat.length ~/ embeddingDim;
+            final queries = [
+              for (var i = 0; i < count; i++)
+                Float32List.sublistView(
+                  flat,
+                  i * embeddingDim,
+                  (i + 1) * embeddingDim,
+                ),
+            ];
+            final hits = matrix.topK(
+              queries,
+              minCosine: minCosine,
+              limit: limit,
+              excludeIds: excluded.toSet(),
+              includeIds: included?.toSet(),
+            );
+            final ids = Int32List(hits.length);
+            final cosines = Float64List(hits.length);
+            for (var i = 0; i < hits.length; i++) {
+              ids[i] = hits[i].id;
+              cosines[i] = hits[i].cosine;
             }
             main.send([
               id,

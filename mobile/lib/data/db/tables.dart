@@ -201,6 +201,10 @@ class Faces extends Table {
 
   // v19: 'none' | null (belongs to no one)
   TextColumn get ownership => text().nullable()();
+
+  // v24: optional secondary consensus embedding (glintr100@1, 512 x float32)
+  BlobColumn get glintEmbedding => blob().nullable()();
+  TextColumn get glintModelId => text().nullable()();
 }
 
 /// v19: the user's "this face belongs to no one" corrections.

@@ -87,6 +87,7 @@ class FakeEngines:
     sensitive_ready = True
     embeddings_ready = True
     garments_ready = True
+    glint_ready = True
 
     def __init__(self):
         self.calls = []
@@ -120,6 +121,8 @@ class FakeEngines:
             result.sensitive = self.fake_regions(bodies)
         if getattr(options, "body_embeddings", False):
             result.body_embeddings = [self.fake_embedding(i) for i, _ in enumerate(bodies)]
+        if getattr(options, "glint_embedding", False):
+            result.face_embeddings_v2 = [unit(1000 + i) for i, _ in enumerate(faces)]
         return result
 
     @staticmethod
@@ -157,6 +160,12 @@ class FakeEngines:
         return [[{"tag": "t-shirt", "category": "upper", "score": 0.8123},
                  {"tag": "jeans", "category": "lower", "score": 0.4412}] if i % 2 == 0 else []
                 for i, _ in enumerate(bodies)]
+
+    def compute_face_embeddings_v2(self, crops: list) -> list:
+        if self.fail_with is not None:
+            raise self.fail_with
+        self.glint_calls = getattr(self, "glint_calls", []) + [crops]
+        return [unit(2000 + i) for i, _ in enumerate(crops)]
 
     def compute_outlines(self, img, targets: list) -> list:
         if self.fail_with is not None:

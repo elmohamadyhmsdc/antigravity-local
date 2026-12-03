@@ -110,6 +110,9 @@ class ScanEngine {
 
   /// Also the DINOv2 model: scans of real photos ask for exposed-region embeddings (roadmap 7.5).
   bool _canEmbedBodies = false;
+
+  /// GlintR100 (`glintr100@1`) secondary face embedding model is available on the PC.
+  bool _canGlintV2 = false;
   Completer<void>? _settled;
   bool _pauseRequested = false;
   int _pauseVersion = 0;
@@ -562,6 +565,7 @@ class ScanEngine {
     }
     _canDetectSensitive = caps.engines.sensitiveDetection;
     _canEmbedBodies = caps.engines.bodyEmbeddings;
+    _canGlintV2 = caps.engines.faceGlintV2;
     final characterAlbums = prefs.characterAlbumIds.toSet().intersection(
       selectedAlbums,
     );
@@ -1102,6 +1106,7 @@ class ScanEngine {
             repairCharacters: repairing,
             sensitiveScan: !facesOnly && _canDetectSensitive,
             facesOnly: facesOnly,
+            glintV2: _canGlintV2,
           );
           return _Scanned(
             outcome,
@@ -1126,6 +1131,7 @@ class ScanEngine {
               // drawn figures get the same regions and body vectors people get
               returnSensitive: !facesOnly && _canDetectSensitive,
               returnBodyEmbeddings: !facesOnly && _canEmbedBodies,
+              returnGlintEmbedding: _canGlintV2,
             ),
           ),
         );

@@ -99,7 +99,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump together with a new `if (from < N)` step in [migration] and a test in
   /// test/data/app_database_test.dart.
-  static const currentSchemaVersion = 23;
+  static const currentSchemaVersion = 24;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -402,6 +402,9 @@ class AppDatabase extends _$AppDatabase {
         );
       }
       if (from < 23) await _createBrowseIndexes();
+      if (from < 24) {
+        await addMissing(faces, [faces.glintEmbedding, faces.glintModelId]);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

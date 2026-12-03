@@ -7,11 +7,18 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import JSONResponse
+import numpy as np
 from starlette.concurrency import run_in_threadpool
 
 
 from .errors import ApiError, bad_request
-from .schemas import analysis_to_response, parse_analyze_options, sensitive_region_json
+from .schemas import (
+    GLINT_FACE_MODEL_ID,
+    analysis_to_response,
+    encode_embedding,
+    parse_analyze_options,
+    sensitive_region_json,
+)
 from .media_decode import ImageTooLarge, MediaDecodeError
 
 log = logging.getLogger("mobile_api")
@@ -369,6 +376,77 @@ def build_analyze_router(ctx, require_device: Callable) -> APIRouter:
             "detections": detections or [],
         })
 
+    @router.post("/v1/analyze/face_embeddings_v2")
+    async def analyze_face_embeddings_v2(
+        crops: list[UploadFile] = File(...),
+        kps: str = Form(default="[]"),
+        _: dict = Depends(require_device),
+    ):
+        """Batched GlintR100 (glintr100@1) 512-d face embeddings from 1..64 face crop images."""
+        if not 1 <= len(crops) <= MAX_GLINT_CROPS:
+            for upload in crops:
+                await upload.close()
+            raise bad_request(f"send between 1 and {MAX_GLINT_CROPS} face crops", code="bad_request")
+        try:
+            parsed_kps = parse_glint_kps(kps, len(crops))
+        except Exception:
+            for upload in crops:
+                await upload.close()
+            raise
+        _require_glint_model(ctx)
+        ctx.gpu.require_free()
+        per_crop_limit = min(ctx.max_image_upload_bytes, 4 * 1024 * 1024)
+        raw_crops = []
+        try:
+            for upload in crops:
+                try:
+                    data = await upload.read(per_crop_limit + 1)
+                finally:
+                    await upload.close()
+                if len(data) > per_crop_limit:
+                    raise ApiError(413, "too_large", "A face crop is larger than the server accepts.")
+                raw_crops.append(data)
+        except Exception:
+            for upload in crops:
+                await upload.close()
+            raise
+
+        try:
+            def compute():
+                with ctx.compute_lock:
+                    ctx.gpu.require_free()
+                    decoded = []
+                    for data, kp in zip(raw_crops, parsed_kps):
+                        img = ctx.image_decoder.image(data, ctx.max_image_px)
+                        h, w = img.shape[:2]
+                        pixel_kps = (
+                            None
+                            if kp is None
+                            else np.asarray([[pt[0] * w, pt[1] * h] for pt in kp], dtype=np.float32)
+                        )
+                        decoded.append((img, pixel_kps))
+                    return ctx.engines.compute_face_embeddings_v2(decoded)
+
+            vectors = await run_in_threadpool(compute)
+        except ImageTooLarge as error:
+            raise ApiError(413, "too_large", str(error)) from error
+        except MediaDecodeError as error:
+            raise bad_request(str(error), code="bad_image") from error
+        except FileNotFoundError as error:
+            raise ApiError(409, "model_missing", str(error)) from error
+        except ApiError:
+            raise
+        except MemoryError as error:
+            raise _out_of_memory() from error
+        except Exception:
+            log.exception("analyze face_embeddings_v2 failed")
+            raise ApiError(500, "internal", "GlintR100 embedding computation failed on the server.", retryable=True)
+
+        return JSONResponse({
+            "model_v2_id": GLINT_FACE_MODEL_ID,
+            "embeddings": [None if v is None else encode_embedding(v) for v in vectors],
+        })
+
     return router
 
 
@@ -397,6 +475,48 @@ def _require_embedding_model(ctx=None) -> None:
         ready = body_embeddings.model_available()
     if not ready:
         raise ApiError(409, "model_missing", "The body-embedding model is not installed on this PC.")
+
+
+def _require_glint_model(ctx=None) -> None:
+    ready = getattr(getattr(ctx, "engines", None), "glint_ready", None)   # the test fakes set it
+    if ready is None:
+        import face_embedder_v2
+        ready = face_embedder_v2.available()
+    if not ready:
+        raise ApiError(409, "model_missing", "The GlintR100 face model is not installed on this PC.")
+
+
+MAX_GLINT_CROPS = 64
+
+
+def parse_glint_kps(raw: str, count: int) -> list:
+    """`kps` form field: [] or a list of `count` entries, each null or 5 [x, y] normalized crop points."""
+    try:
+        items = json.loads(raw or "[]")
+    except ValueError as error:
+        raise bad_request("kps must be valid JSON", code="bad_request") from error
+    if not isinstance(items, list):
+        raise bad_request("kps must be a JSON list", code="bad_request")
+    if len(items) == 0:
+        return [None] * count
+    if len(items) != count:
+        raise bad_request("kps length must match crops count or be empty", code="bad_request")
+    out = []
+    for i, item in enumerate(items):
+        if item is None:
+            out.append(None)
+            continue
+        if not isinstance(item, list) or len(item) != 5:
+            raise bad_request(f"kps[{i}] must be null or 5 [x, y] points", code="bad_request")
+        pts = []
+        for j, pt in enumerate(item):
+            if (not isinstance(pt, list) or len(pt) != 2
+                    or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v))
+                           for v in pt)):
+                raise bad_request(f"kps[{i}][{j}] must be finite [x, y]", code="bad_request")
+            pts.append([float(pt[0]), float(pt[1])])
+        out.append(pts)
+    return out
 
 
 MAX_SENSITIVE_BODIES = 64

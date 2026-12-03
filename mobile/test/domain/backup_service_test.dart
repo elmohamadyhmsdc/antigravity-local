@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:antigravity_mobile/data/api/dtos/embedding.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
 import 'package:antigravity_mobile/data/files/file_store.dart';
 import 'package:antigravity_mobile/data/repositories/app_settings.dart';
@@ -108,6 +109,12 @@ class Phone {
     final f2 = await face(media: photo1, person: omar, seed: 2, quality: 0.5);
     final f3 = await face(media: photo2, seed: 3, crop: false); // no crop
     await face(seed: 4, person: lina); // no photo
+    await (db.update(db.faces)..where((f) => f.id.equals(f1))).write(
+      FacesCompanion(
+        glintEmbedding: Value(embeddingToBlob(unitVec(99))),
+        glintModelId: const Value('glintr100@1'),
+      ),
+    );
     await (db.update(db.persons)..where((p) => p.id.equals(sara))).write(
       PersonsCompanion(avatarFaceId: Value(f1)),
     );
@@ -198,6 +205,9 @@ class Phone {
     await settings.setQualityGate(0.55);
     await settings.setAlbumIds(['b-1', 'b-2']);
     await settings.setModelId('buffalo_l@1');
+    await settings.setSharedFolderPolicy(SharedFolderPolicy.singleShared);
+    await settings.setSharedPairMinMedia(5);
+    await settings.setKeepOriginalFilenames(true);
     // things that must NOT travel: this phone's pairing, its running-scan flag, upload bookkeeping
     await settings.setScanActive(true);
     await db.upsertServer(
@@ -418,6 +428,9 @@ void main() {
         (settings.strictness, settings.qualityGate, settings.modelId),
         ('strict', 0.55, 'buffalo_l@1'),
       );
+      expect(settings.sharedFolderPolicy, SharedFolderPolicy.singleShared);
+      expect(settings.sharedPairMinMedia, 5);
+      expect(settings.keepOriginalFilenames, isTrue);
       expect(settings.albumIds, ['b-1', 'b-2']);
       expect(
         settings.scanActive,
@@ -756,6 +769,9 @@ void main() {
         SettingKeys.qualityGate,
         SettingKeys.albumIds,
         SettingKeys.modelId,
+        SettingKeys.sharedFolderPolicy,
+        SettingKeys.sharedPairMinMedia,
+        SettingKeys.keepOriginalFilenames,
       ]),
     );
     expect(SettingKeys.backedUp, isNot(contains(SettingKeys.scanActive)));

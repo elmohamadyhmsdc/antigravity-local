@@ -136,6 +136,8 @@ class DetectedFace {
     this.cropJpeg,
     this.outline,
     this.forced = false,
+    this.embeddingV2,
+    this.modelV2Id,
   });
 
   final BBox bbox;
@@ -149,6 +151,8 @@ class DetectedFace {
 
   /// The user said this is a person: never dropped as a drawing.
   final bool forced;
+  final Float32List? embeddingV2;
+  final String? modelV2Id;
 
   factory DetectedFace.fromJson(
     Map<String, dynamic> json, [
@@ -162,6 +166,7 @@ class DetectedFace {
       throw FormatException('$path.kps: expected 5 [x, y] landmarks');
     }
     final crop = json['crop_jpeg'];
+    final v2Raw = json['embedding_v2'];
     return DetectedFace(
       bbox: BBox.fromJson(map(json['bbox'], '$path.bbox'), '$path.bbox'),
       kps: kps,
@@ -172,6 +177,8 @@ class DetectedFace {
       cropJpeg: crop is String ? base64Decode(crop) : null,
       outline: _parseOutline(json['outline']),
       forced: json['forced'] == true,
+      embeddingV2: v2Raw is String ? decodeEmbedding(v2Raw) : null,
+      modelV2Id: json['model_v2_id'] as String?,
     );
   }
 }
@@ -439,6 +446,7 @@ class AnalyzeOptions {
     this.returnSensitive = false,
     this.returnBodyEmbeddings = false,
     this.facesOnly = false,
+    this.returnGlintEmbedding = false,
   });
 
   /// Also ask for exposed / covered body-part regions (roadmap section 8). Only set when the
@@ -449,6 +457,7 @@ class AnalyzeOptions {
   /// Only when the server advertises `body_embeddings`.
   final bool returnBodyEmbeddings;
   final bool facesOnly;
+  final bool returnGlintEmbedding;
 
   final bool detectBodies;
   final double minQuality;
@@ -477,6 +486,7 @@ class AnalyzeOptions {
     if (returnOutlines) 'return_outlines': true,
     if (returnSensitive) 'return_sensitive': true,
     if (returnBodyEmbeddings) 'return_body_embeddings': true,
+    if (returnGlintEmbedding) 'return_glint_embedding': true,
     if (!facelessCharacters) 'faceless_characters': false,
     if (forceKind != null) 'force_kind': forceKind,
     if (kindOverrides.isNotEmpty)
@@ -780,4 +790,25 @@ class AnalyzeMarksResponse {
             MarkMatchDto.fromJson(map(r, 'results[]')),
         ],
       );
+}
+
+/// Response from POST /v1/analyze/face_embeddings_v2.
+class FaceEmbeddingsV2Response {
+  const FaceEmbeddingsV2Response({
+    required this.modelV2Id,
+    required this.embeddings,
+  });
+
+  final String modelV2Id;
+  final List<Float32List?> embeddings;
+
+  factory FaceEmbeddingsV2Response.fromJson(Map<String, dynamic> json) {
+    final raw = list(json['embeddings'], 'embeddings');
+    return FaceEmbeddingsV2Response(
+      modelV2Id: field<String>(json, 'model_v2_id'),
+      embeddings: [
+        for (final item in raw) item is String ? decodeEmbedding(item) : null,
+      ],
+    );
+  }
 }

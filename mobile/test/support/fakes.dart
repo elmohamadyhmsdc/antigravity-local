@@ -131,6 +131,7 @@ class FakeMobileApi implements MobileApi {
   analyzeHandler;
 
   final groupingCalls = <GroupingPlanRequest>[];
+  final groupingBinaryFlags = <bool>[];
   ApiException? groupingError;
   FutureOr<GroupingPlanResponse> Function(GroupingPlanRequest request)?
   groupingHandler;
@@ -157,6 +158,47 @@ class FakeMobileApi implements MobileApi {
     String? prompt,
     bool highRes = true,
   }) async => targetedResult;
+
+  final glintBatchCalls =
+      <({List<Uint8List> crops, List<List<List<double>>?> kps})>[];
+  ApiException? glintError;
+  FaceEmbeddingsV2Response Function(
+    List<Uint8List> crops,
+    List<List<List<double>>?> kps,
+  )?
+  glintHandler;
+
+  @override
+  Future<FaceEmbeddingsV2Response> analyzeFaceEmbeddingsV2({
+    required List<Uint8List> crops,
+    List<List<List<double>>?> kps = const [],
+  }) async {
+    glintBatchCalls.add((crops: crops, kps: kps));
+    if (glintError != null) throw glintError!;
+    final handler = glintHandler;
+    if (handler != null) return handler(crops, kps);
+    return FaceEmbeddingsV2Response(
+      modelV2Id: 'glintr100@1',
+      embeddings: [
+        for (var i = 0; i < crops.length; i++) _unitVec512(500 + i),
+      ],
+    );
+  }
+
+  static Float32List _unitVec512(int seed) {
+    final out = Float32List(512);
+    var sum = 0.0;
+    for (var i = 0; i < 512; i++) {
+      final v = math.sin((seed + 1) * (i + 1) * 0.37);
+      out[i] = v;
+      sum += v * v;
+    }
+    final inv = 1.0 / math.sqrt(sum);
+    for (var i = 0; i < 512; i++) {
+      out[i] *= inv;
+    }
+    return out;
+  }
 
   @override
   Future<AnalyzeImageResponse> analyzeImage(
@@ -244,8 +286,12 @@ class FakeMobileApi implements MobileApi {
   }
 
   @override
-  Future<GroupingPlanResponse> groupingPlan(GroupingPlanRequest request) async {
+  Future<GroupingPlanResponse> groupingPlan(
+    GroupingPlanRequest request, {
+    bool useBinaryF16 = false,
+  }) async {
     groupingCalls.add(request);
+    groupingBinaryFlags.add(useBinaryF16);
     if (groupingError != null) throw groupingError!;
     final handler = groupingHandler;
     return handler != null

@@ -16,11 +16,22 @@ const groupingMemberBudget = 36000;
 /// ...but never below this: the match score needs a few members per person.
 const groupingMinMemberCap = 3;
 
+/// With `AGGP` binary float16 transport (1 KB/vector vs 2.7 KB base64 float32), the request fits
+/// ~4x more member embeddings safely under the server cap, preserving multi-angle diversity.
+const groupingMemberBudgetBinary = 150000;
+const groupingMinMemberCapBinary = 12;
+
 /// The per-person member cap for [people] people: [cap], or less when the request would be too big.
-int effectiveMemberCap(int people, [int cap = groupingMemberCap]) {
-  if (people <= 0 || people * cap <= groupingMemberBudget) return cap;
-  final fit = groupingMemberBudget ~/ people;
-  return fit < groupingMinMemberCap ? groupingMinMemberCap : fit;
+int effectiveMemberCap(
+  int people, {
+  int cap = groupingMemberCap,
+  bool binaryF16 = false,
+}) {
+  final budget = binaryF16 ? groupingMemberBudgetBinary : groupingMemberBudget;
+  final minCap = binaryF16 ? groupingMinMemberCapBinary : groupingMinMemberCap;
+  if (people <= 0 || people * cap <= budget) return cap;
+  final fit = budget ~/ people;
+  return fit < minCap ? minCap : fit;
 }
 
 /// Faces smaller than this (px, as the PC measured them) are not grouped, matched or used to build a
@@ -39,8 +50,8 @@ const round2Stages = ['bodies'];
 const round3Stages = ['match', 'cluster', 'duplicates', 'bodies'];
 
 /// A scan asks the PC to group after this many new faces / photos (and always when it ends).
-const groupEveryNewFaces = 100;
-const groupEveryPhotos = 200;
+const groupEveryNewFaces = 400;
+const groupEveryPhotos = 500;
 
 /// Real people are grouped with thresholds the PC derives from the library itself (`auto`): faces seen
 /// together in one photo, and people marked different, show how alike different people look here. There

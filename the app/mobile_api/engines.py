@@ -61,6 +61,7 @@ class InsightEngines:
         self._sensitive_detector = None
         self._embedder = None
         self._body_reid = None
+        self._glint_embedder = None
         self._reid_unavailable = False
         self._isolate_scans = bool(isolate_scans)
         from .scan_worker import ScanWorker
@@ -114,6 +115,16 @@ class InsightEngines:
                 f_out, b_out = self._outline_engine.compute(img, res)
                 res.face_outlines = f_out
                 res.body_outlines = b_out
+            if getattr(options, "glint_embedding", False) and res.faces:
+                from face_embedder_v2 import GlintR100Embedder, available as glint_available
+                try:
+                    if glint_available():
+                        if self._glint_embedder is None:
+                            self._glint_embedder = GlintR100Embedder()
+                        res.face_embeddings_v2 = self._glint_embedder.embed_frame_faces(img, res.faces)
+                except Exception as exc:
+                    self._log(f"[scan] glint v2 embeddings unavailable: {type(exc).__name__}")
+                    res.face_embeddings_v2 = None
             wants_embeddings = getattr(options, "body_embeddings", False)
             if getattr(options, "sensitive", False) or wants_embeddings:
                 self._sensitive_for(img, res, wants_embeddings)
@@ -190,6 +201,32 @@ class InsightEngines:
                 from garment_tags import GarmentTagger
                 self._garment_tagger = GarmentTagger()
             return self._garment_tagger.tag_bodies(img, bodies)
+
+    def compute_face_embeddings_v2(self, crops: list) -> list:
+        """Batched GlintR100 embeddings for (bgr_crop, optional_5x2_kps) tuples."""
+        with self._lock:
+            worker = self._get_scan_worker()
+            if worker is not None:
+                return worker.face_embeddings_v2(crops)
+            from face_embedder_v2 import GlintR100Embedder, available as glint_available
+            if not glint_available():
+                raise FileNotFoundError("GlintR100 model is not installed.")
+            if not crops:
+                return []
+            if self._glint_embedder is None:
+                self._glint_embedder = GlintR100Embedder()
+            results = [None] * len(crops)
+            valid_indices = []
+            valid_items = []
+            for idx, (crop, kps) in enumerate(crops):
+                if crop is not None and getattr(crop, "size", 0) > 0:
+                    valid_indices.append(idx)
+                    valid_items.append((crop, kps))
+            if valid_items:
+                vectors = self._glint_embedder.embed_batch(valid_items)
+                for idx, vec in zip(valid_indices, vectors):
+                    results[idx] = vec
+            return results
 
     def compute_outlines(self, img, targets: list) -> list:
         with self._lock:
@@ -352,6 +389,9 @@ class InsightEngines:
             self._sensitive_detector = None
             self._embedder = None
             self._body_reid = None
+            if self._glint_embedder is not None:
+                self._glint_embedder.unload()
+                self._glint_embedder = None
             self._reid_unavailable = False
         gc.collect()
         try:
@@ -488,6 +528,9 @@ class CapabilityProbe:
             "photo_edit_auto_body": self._has('models', 'rmbg.onnx') and clothing_parser_path(self.app_dir) is not None,
             "photo_edit_clothing_area": True,
             "garment_tags": self._has("models", "wd14_tagger_model.onnx") and self._has("models", "wd14_tagger_tags.csv"),
+            "grouping_graph_v2": True,
+            "grouping_binary_f16": True,
+            "face_glint_v2": self._has("models", "eval", "glintr100.onnx"),
         }
 
     def snapshot(self) -> Dict:

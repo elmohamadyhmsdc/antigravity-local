@@ -368,9 +368,44 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TargetedAnalysisResponse" }
+        '400': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
+  /v1/analyze/face_embeddings_v2:
+    post:
+      summary: Compute batched GlintR100 (glintr100@1) 512-d face embeddings from face crops
+      description: |
+        Accepts 1 to 64 face crop images and an optional JSON `kps` list (empty `[]` or length == `crops.length`)
+        where each item is `null` or 5 `[x, y]` landmarks normalized to `[0, 1]` of that crop's dimensions.
+        Returns 409 `model_missing` when `glintr100.onnx` is not installed on the PC, and 503 `gpu_busy` while a heavy job runs.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [crops]
+              properties:
+                crops:
+                  type: array
+                  minItems: 1
+                  maxItems: 64
+                  items: { type: string, format: binary }
+                kps:
+                  type: string
+                  default: "[]"
+                  description: JSON array of optional 5x[x,y] normalized crop coordinates per crop.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FaceEmbeddingsV2Response" }
         "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
-        "500": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 
   /v1/actions/match:
@@ -418,12 +453,34 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/GroupingPlanRequest" }
+          application/vnd.antigravity.grouping+bin:
+            schema:
+              type: string
+              format: binary
+              description: "AGGP v1 header + UTF-8 JSON metadata + contiguous little-endian float16 vectors (optionally gzip-encoded)."
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GroupingPlanResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+
+  /v1/grouping/purity_split:
+    post:
+      summary: Pure function - separate a contaminated person into core identity, coherent intruder groups, and outliers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PuritySplitRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PuritySplitResponse" }
         "400": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
 
@@ -750,6 +807,18 @@ components:
               type: boolean
               default: false
               description: The WD14 tagger is installed, so /v1/analyze/garments works. Older servers omit this field.
+            grouping_graph_v2:
+              type: boolean
+              default: false
+              description: "Server supports algorithm=graph_v2 (multi-prototype scoring, mutual k-NN clustering, purity split)."
+            grouping_binary_f16:
+              type: boolean
+              default: false
+              description: "Server supports application/vnd.antigravity.grouping+bin float16 binary grouping requests."
+            face_glint_v2:
+              type: boolean
+              default: false
+              description: "GlintR100 (glintr100@1) secondary face embedding model is installed."
         restorers:
           type: array
           items: { type: string }
@@ -907,6 +976,10 @@ components:
           type: boolean
           default: false
           description: "Roadmap 7.5 (Phase 8): also return chest_embedding, buttocks_embedding and morphology on the bodies that have exposed regions (implies the regions are computed). 409 `model_missing` when the DINOv2 model is not installed."
+        return_glint_embedding:
+          type: boolean
+          default: false
+          description: "Also compute and return GlintR100 (`glintr100@1`) secondary face embeddings (`embedding_v2`, `model_v2_id`) when available."
 
     SensitiveRegion:
       type: object
@@ -1155,6 +1228,25 @@ components:
           oneOf:
             - { type: array, minItems: 3, maxItems: 64, items: { type: array, minItems: 2, maxItems: 2, items: { type: number } } }
             - { type: "null" }
+        embedding_v2:
+          $ref: "#/components/schemas/Embedding"
+        model_v2_id:
+          type: string
+          enum: ["glintr100@1"]
+
+    FaceEmbeddingsV2Response:
+      type: object
+      required: [model_v2_id, embeddings]
+      properties:
+        model_v2_id:
+          type: string
+          enum: ["glintr100@1"]
+        embeddings:
+          type: array
+          items:
+            oneOf:
+              - { $ref: "#/components/schemas/Embedding" }
+              - { type: "null" }
 
     Body:
       type: object
@@ -1184,6 +1276,25 @@ components:
           oneOf:
             - { type: array, minItems: 3, maxItems: 64, items: { type: array, minItems: 2, maxItems: 2, items: { type: number } } }
             - { type: "null" }
+        embedding_v2:
+          $ref: "#/components/schemas/Embedding"
+        model_v2_id:
+          type: string
+          enum: ["glintr100@1"]
+
+    FaceEmbeddingsV2Response:
+      type: object
+      required: [model_v2_id, embeddings]
+      properties:
+        model_v2_id:
+          type: string
+          enum: ["glintr100@1"]
+        embeddings:
+          type: array
+          items:
+            oneOf:
+              - { $ref: "#/components/schemas/Embedding" }
+              - { type: "null" }
         chest_embedding:
           description: "Only with `return_body_embeddings`. DINOv2 ViT-S/14 of the exposed chest / torso patch; null when the body has none."
           oneOf:
@@ -1409,6 +1520,10 @@ components:
           type: array
           items: { $ref: "#/components/schemas/IdentityEmbedding" }
         count: { type: integer, minimum: 1 }
+        proto_v2: { $ref: "#/components/schemas/Embedding" }
+        members_v2:
+          type: array
+          items: { $ref: "#/components/schemas/Embedding" }
 
     GroupingFace:
       type: object
@@ -1416,6 +1531,7 @@ components:
       properties:
         id: { type: integer }
         embedding: { $ref: "#/components/schemas/IdentityEmbedding" }
+        embedding_v2: { $ref: "#/components/schemas/Embedding" }
         quality: { type: number }
         frame_key:
           type: [string, "null"]
@@ -1524,6 +1640,11 @@ components:
             absorbed by the people stage, and two people outside this list are never joined, not even
             through a provisional one.
           items: { type: integer }
+        algorithm:
+          type: string
+          enum: [legacy, graph_v2]
+          default: legacy
+          description: Clustering/matching algorithm variant (`graph_v2` enables multi-prototype scoring and mutual k-NN clustering).
 
       allOf:
         - if: { properties: { strictness: { const: character } } }
@@ -1623,6 +1744,67 @@ components:
             merges (a target may itself have been absorbed). Never two people seen in one frame, never across
             distinct_pairs.
           items: { $ref: "#/components/schemas/PersonMerge" }
+
+    PuritySplitRequest:
+      type: object
+      required: [face_ids, embeddings, qualities]
+      properties:
+        face_ids:
+          type: array
+          minItems: 1
+          items: { type: integer }
+        embeddings:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/IdentityEmbedding" }
+        embeddings_v2:
+          type: array
+          items:
+            oneOf:
+              - { $ref: "#/components/schemas/Embedding" }
+              - { type: "null" }
+        qualities:
+          type: array
+          minItems: 1
+          items: { type: number }
+        frame_keys:
+          type: array
+          items: { type: [string, "null"] }
+        confirmed_face_ids:
+          type: array
+          items: { type: integer }
+        min_intruder_size:
+          type: integer
+          minimum: 2
+          default: 2
+        strictness:
+          type: string
+          enum: [auto, strict, balanced, loose, character]
+          default: balanced
+
+    IntruderGroup:
+      type: object
+      required: [face_ids, cohesion, mean_sim_to_core]
+      properties:
+        face_ids:
+          type: array
+          items: { type: integer }
+        cohesion: { type: number }
+        mean_sim_to_core: { type: number }
+
+    PuritySplitResponse:
+      type: object
+      required: [core_face_ids, intruder_groups, outlier_face_ids]
+      properties:
+        core_face_ids:
+          type: array
+          items: { type: integer }
+        intruder_groups:
+          type: array
+          items: { $ref: "#/components/schemas/IntruderGroup" }
+        outlier_face_ids:
+          type: array
+          items: { type: integer }
 
     # ------------------------------------------------------------------ jobs
     JobType:

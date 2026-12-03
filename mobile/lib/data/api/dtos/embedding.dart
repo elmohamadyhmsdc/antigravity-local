@@ -113,3 +113,98 @@ Float32List embeddingFromBlob(Uint8List blob) {
   }
   return out;
 }
+
+/// Converts [values] into contiguous IEEE-754 half-precision (little-endian float16) bytes.
+Uint8List float32ToFloat16Bytes(Float32List values) {
+  final out = Uint8List(values.length * 2);
+  final outView = ByteData.sublistView(out);
+  final scratch = ByteData(4);
+  for (var i = 0; i < values.length; i++) {
+    scratch.setFloat32(0, values[i], Endian.little);
+    final bits = scratch.getUint32(0, Endian.little);
+    final sign = (bits >> 16) & 0x8000;
+    final exp = (bits >> 23) & 0xff;
+    final mant = bits & 0x7fffff;
+    int half;
+    if (exp == 0xff) {
+      if (mant == 0) {
+        half = sign | 0x7c00;
+      } else {
+        half = sign | 0x7e00 | (mant >> 13);
+      }
+    } else if (exp > 142) {
+      half = sign | 0x7c00;
+    } else if (exp < 102) {
+      half = sign;
+    } else if (exp < 113) {
+      final m = mant | 0x800000;
+      final shift = 126 - exp;
+      var halfMant = m >> shift;
+      final rem = m & ((1 << shift) - 1);
+      final halfway = 1 << (shift - 1);
+      if (rem > halfway || (rem == halfway && (halfMant & 1) != 0)) {
+        halfMant++;
+      }
+      half = sign | halfMant;
+    } else {
+      var newExp = exp - 112;
+      var halfMant = mant >> 13;
+      final rem = mant & 0x1fff;
+      if (rem > 0x1000 || (rem == 0x1000 && (halfMant & 1) != 0)) {
+        halfMant++;
+        if (halfMant == 0x400) {
+          halfMant = 0;
+          newExp++;
+        }
+        if (newExp >= 31) {
+          half = sign | 0x7c00;
+        } else {
+          half = sign | (newExp << 10) | halfMant;
+        }
+      } else {
+        half = sign | (newExp << 10) | halfMant;
+      }
+    }
+    outView.setUint16(i * 2, half, Endian.little);
+  }
+  return out;
+}
+
+/// Decodes contiguous IEEE-754 half-precision (little-endian float16) [bytes] into [Float32List].
+Float32List float16BytesToFloat32(Uint8List bytes) {
+  if (bytes.length % 2 != 0) {
+    throw FormatException(
+      'Float16 byte buffer must have even length, got ${bytes.length}',
+    );
+  }
+  final view = ByteData.sublistView(bytes);
+  final out = Float32List(bytes.length ~/ 2);
+  final scratch = ByteData(4);
+  for (var i = 0; i < out.length; i++) {
+    final h = view.getUint16(i * 2, Endian.little);
+    final sign = (h & 0x8000) << 16;
+    final exp = (h >> 10) & 0x1f;
+    var mant = h & 0x3ff;
+    int bits;
+    if (exp == 0) {
+      if (mant == 0) {
+        bits = sign;
+      } else {
+        var e = 113;
+        while ((mant & 0x400) == 0) {
+          mant <<= 1;
+          e--;
+        }
+        mant &= 0x3ff;
+        bits = sign | (e << 23) | (mant << 13);
+      }
+    } else if (exp == 0x1f) {
+      bits = sign | 0x7f800000 | (mant << 13);
+    } else {
+      bits = sign | ((exp + 112) << 23) | (mant << 13);
+    }
+    scratch.setUint32(0, bits, Endian.little);
+    out[i] = scratch.getFloat32(0, Endian.little);
+  }
+  return out;
+}

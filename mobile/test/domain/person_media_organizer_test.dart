@@ -1,4 +1,5 @@
 import 'package:antigravity_mobile/data/db/app_database.dart';
+import 'package:antigravity_mobile/data/repositories/app_settings.dart';
 import 'package:antigravity_mobile/data/repositories/identity_groups.dart';
 import 'package:antigravity_mobile/data/repositories/library_repository.dart';
 import 'package:antigravity_mobile/data/media/media_library.dart';
@@ -272,6 +273,190 @@ void main() {
       expect(organizationSegment('..'), isNot('..'));
     },
   );
+
+  group('Phase 3 shared folder routing & original filenames', () {
+    test(
+      'smartShared routes recurring pair to CommonGroup/Shared/A & B and single-person plan respects co-owners',
+      () async {
+        final smart = PersonMediaOrganizer(
+          db: db,
+          bridge: bridge,
+          sharedFolderPolicy: SharedFolderPolicy.smartShared,
+          sharedPairMinMedia: 3,
+        );
+        final onePiece = (await db.select(db.identityGroups).get()).single.id;
+        final zoro = await seedPerson(db, name: 'Zoro');
+        await IdentityGroupsRepository(db).assign([zoro], onePiece);
+
+        // 3 photos with Luffy + Zoro (recurring pair >= 3)
+        final p1 = await media('p1');
+        await seedFace(db, mediaId: p1, personId: zoro);
+        final p2 = await media('p2');
+        await seedFace(db, mediaId: p2, personId: zoro);
+        final p3 = await media('p3');
+        await seedFace(db, mediaId: p3, personId: zoro);
+
+        // 1 solo photo of Luffy
+        await media('solo');
+
+        // CRITICAL: plan({luffy}) alone MUST still inspect Zoro and route p1..p3 to Shared/Luffy & Zoro/!
+        final singlePersonPlan = await smart.plan({luffy});
+        final byAsset = {
+          for (final item in singlePersonPlan) item.media.assetId: item,
+        };
+        expect(
+          byAsset['solo']!.request!.targetPath,
+          'DCIM/Your Gallery/One Piece/Luffy/',
+        );
+        for (final asset in ['p1', 'p2', 'p3']) {
+          expect(
+            byAsset[asset]!.request!.targetPath,
+            'DCIM/Your Gallery/One Piece/Shared/Luffy & Zoro/',
+          );
+          expect(byAsset[asset]!.ownerId, isNull);
+        }
+
+        await smart.apply(singlePersonPlan);
+        final replan = await smart.plan({luffy});
+        for (final item in replan) {
+          expect(item.status, 'already');
+        }
+      },
+    );
+
+    test(
+      'smartShared routes infrequent pairs and 3-owner photos to Shared/Group Photos/ and respects mixed groups',
+      () async {
+        final smart = PersonMediaOrganizer(
+          db: db,
+          bridge: bridge,
+          sharedFolderPolicy: SharedFolderPolicy.smartShared,
+          sharedPairMinMedia: 3,
+        );
+        final zoro = await seedPerson(db, name: 'Zoro'); // ungrouped
+        final nami = await seedPerson(db, name: 'Nami'); // ungrouped
+
+        // 2 photos with Luffy (One Piece) + Zoro (ungrouped) -> below min 3, mixed groups -> top-level Shared/Group Photos/
+        final m1 = await media('m1');
+        await seedFace(db, mediaId: m1, personId: zoro);
+        final m2 = await media('m2');
+        await seedFace(db, mediaId: m2, personId: zoro);
+
+        // 1 photo with Luffy + Zoro + Nami -> 3 owners -> top-level Shared/Group Photos/
+        final m3 = await media('m3');
+        await seedFace(db, mediaId: m3, personId: zoro);
+        await seedFace(db, mediaId: m3, personId: nami);
+
+        final plan = await smart.plan({luffy});
+        expect(
+          plan.map((i) => i.request!.targetPath).toSet(),
+          {'DCIM/Your Gallery/Shared/Group Photos/'},
+        );
+      },
+    );
+
+    test('singleShared and primaryOwner policies route multi-owner photos', () async {
+      final zoro = await seedPerson(db, name: 'Zoro');
+      final onePiece = (await db.select(db.identityGroups).get()).single.id;
+      await IdentityGroupsRepository(db).assign([zoro], onePiece);
+
+      final id = await media('s1');
+      await seedFace(db, mediaId: id, personId: zoro);
+      // Give Zoro a second face so Zoro has higher total face count.
+      await media('zoro_solo', owner: zoro);
+
+      final singleShared = PersonMediaOrganizer(
+        db: db,
+        bridge: bridge,
+        sharedFolderPolicy: SharedFolderPolicy.singleShared,
+      );
+      final singlePlan = await singleShared.plan({luffy, zoro}, mediaIds: {id});
+      expect(
+        singlePlan.single.request!.targetPath,
+        'DCIM/Your Gallery/One Piece/Shared/',
+      );
+
+      final primary = PersonMediaOrganizer(
+        db: db,
+        bridge: bridge,
+        sharedFolderPolicy: SharedFolderPolicy.primaryOwner,
+      );
+      final primaryPlan = await primary.plan({luffy, zoro}, mediaIds: {id});
+      // Both have same default bbox area from seedFace, so Zoro wins on higher faceCount (2 vs 1).
+      expect(primaryPlan.single.ownerId, zoro);
+      expect(
+        primaryPlan.single.request!.targetPath,
+        'DCIM/Your Gallery/One Piece/Zoro/',
+      );
+    });
+
+    test(
+      'keepOriginalFilenames preserves sanitized filename and avoids intra-batch collisions',
+      () async {
+        final keepNames = PersonMediaOrganizer(
+          db: db,
+          bridge: bridge,
+          sharedFolderPolicy: SharedFolderPolicy.smartShared,
+          keepOriginalFilenames: true,
+        );
+        await seedMedia(db, asset: 'a1');
+        await seedFace(db, mediaId: 1, personId: luffy);
+        bridge.seed('a1', name: 'Vacation:01.JPG', path: 'DCIM/Camera/');
+
+        await seedMedia(db, asset: 'a2');
+        await seedFace(db, mediaId: 2, personId: luffy);
+        bridge.seed('a2', name: 'Vacation:01.JPG', path: 'Pictures/Backup/');
+
+        final plan = await keepNames.plan({luffy});
+        expect(plan.map((i) => i.request!.targetName).toList(), [
+          'Vacation_01.jpg',
+          'Vacation_01_m2.jpg',
+        ]);
+        await keepNames.apply(plan);
+        expect(bridge.originals['a1']!.name, 'Vacation_01.jpg');
+        expect(bridge.originals['a2']!.name, 'Vacation_01_m2.jpg');
+      },
+    );
+
+    test(
+      'interrupted shared move reconciles via pending() and rejects stale unnamed co-owner',
+      () async {
+        final smart = PersonMediaOrganizer(
+          db: db,
+          bridge: bridge,
+          sharedFolderPolicy: SharedFolderPolicy.smartShared,
+          sharedPairMinMedia: 1,
+        );
+        final zoro = await seedPerson(db, name: 'Zoro');
+        final id = await media('shared1');
+        await seedFace(db, mediaId: id, personId: zoro);
+
+        final plan = await smart.plan({luffy});
+        bridge.crashAfter = 1;
+        await expectLater(smart.apply(plan), throwsStateError);
+
+        bridge.crashAfter = null;
+        final pending = await smart.pending();
+        expect(pending, hasLength(1));
+        expect(pending.single.status, 'already');
+        await smart.apply(pending);
+        expect(
+          (await db.select(db.personMediaMoves).get()).single.state,
+          'moved',
+        );
+
+        // If Zoro is unnamed after preview, apply returns stale_owner.
+        final id2 = await media('shared2');
+        await seedFace(db, mediaId: id2, personId: zoro);
+        final plan2 = await smart.plan({luffy}, mediaIds: {id2});
+        await (db.update(db.persons)..where((p) => p.id.equals(zoro))).write(
+          const PersonsCompanion(name: Value(null)),
+        );
+        final stale = await smart.apply(plan2);
+        expect(stale.single.status, 'stale_owner');
+      },
+    );
+  });
 }
 
 /// Reports what the native bridge reports when a file rename made MediaStore drop and re-insert the row.

@@ -84,6 +84,7 @@ class AnalyzeOptions:
     # Roadmap 7.5 (Phase 8): DINOv2 chest / lower-body embeddings + morphology per body. Implies the regions.
     body_embeddings: bool = False
     faces_only: bool = False
+    glint_embedding: bool = False
 
 
 @dataclass
@@ -109,6 +110,7 @@ class FrameAnalysis:
     # Characters get exactly what people get: exposed / covered regions, chest / lower-body vectors, morphology.
     character_body_embeddings: Optional[list] = None
     osnet_v1: Optional[list] = None
+    face_embeddings_v2: Optional[List[Optional[np.ndarray]]] = None
 
     @property
     def body_of_face(self) -> Dict[int, int]:

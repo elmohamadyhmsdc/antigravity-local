@@ -70,6 +70,9 @@ class Engines {
     this.bodyEmbeddings = false,
     this.garmentTags = false,
     this.equipment = false,
+    this.groupingGraphV2 = false,
+    this.groupingBinaryF16 = false,
+    this.faceGlintV2 = false,
   });
 
   final bool reface;
@@ -106,6 +109,15 @@ class Engines {
   /// Roadmap 7.5: the DINOv2 model is installed, so exposed-region embeddings can be asked for.
   final bool bodyEmbeddings;
 
+  /// PC supports `algorithm: graph_v2` (multi-prototype scoring, mutual k-NN clustering, purity split).
+  final bool groupingGraphV2;
+
+  /// PC supports `application/vnd.antigravity.grouping+bin` float16 binary grouping requests.
+  final bool groupingBinaryF16;
+
+  /// GlintR100 (`glintr100@1`) secondary face embedding model is installed on the PC.
+  final bool faceGlintV2;
+
   factory Engines.fromJson(Map<String, dynamic> json) => Engines(
     reface: json['reface'] as bool? ?? false,
     identityBundle: json['identity_bundle'] as bool? ?? false,
@@ -136,6 +148,9 @@ class Engines {
     garmentTags: json['garment_tags'] as bool? ?? false,
     equipment: json['equipment'] as bool? ?? false,
     bodyEmbeddings: json['body_embeddings'] as bool? ?? false,
+    groupingGraphV2: json['grouping_graph_v2'] as bool? ?? false,
+    groupingBinaryF16: json['grouping_binary_f16'] as bool? ?? false,
+    faceGlintV2: json['face_glint_v2'] as bool? ?? false,
   );
 }
 

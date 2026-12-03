@@ -2661,6 +2661,29 @@ class $FacesTable extends Faces with TableInfo<$FacesTable, FaceRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _glintEmbeddingMeta = const VerificationMeta(
+    'glintEmbedding',
+  );
+  @override
+  late final GeneratedColumn<Uint8List> glintEmbedding =
+      GeneratedColumn<Uint8List>(
+        'glint_embedding',
+        aliasedName,
+        true,
+        type: DriftSqlType.blob,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _glintModelIdMeta = const VerificationMeta(
+    'glintModelId',
+  );
+  @override
+  late final GeneratedColumn<String> glintModelId = GeneratedColumn<String>(
+    'glint_model_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2691,6 +2714,8 @@ class $FacesTable extends Faces with TableInfo<$FacesTable, FaceRow> {
     trackId,
     kind,
     ownership,
+    glintEmbedding,
+    glintModelId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2911,6 +2936,24 @@ class $FacesTable extends Faces with TableInfo<$FacesTable, FaceRow> {
         ownership.isAcceptableOrUnknown(data['ownership']!, _ownershipMeta),
       );
     }
+    if (data.containsKey('glint_embedding')) {
+      context.handle(
+        _glintEmbeddingMeta,
+        glintEmbedding.isAcceptableOrUnknown(
+          data['glint_embedding']!,
+          _glintEmbeddingMeta,
+        ),
+      );
+    }
+    if (data.containsKey('glint_model_id')) {
+      context.handle(
+        _glintModelIdMeta,
+        glintModelId.isAcceptableOrUnknown(
+          data['glint_model_id']!,
+          _glintModelIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3032,6 +3075,14 @@ class $FacesTable extends Faces with TableInfo<$FacesTable, FaceRow> {
         DriftSqlType.string,
         data['${effectivePrefix}ownership'],
       ),
+      glintEmbedding: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}glint_embedding'],
+      ),
+      glintModelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}glint_model_id'],
+      ),
     );
   }
 
@@ -3070,6 +3121,8 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
   final int? trackId;
   final String kind;
   final String? ownership;
+  final Uint8List? glintEmbedding;
+  final String? glintModelId;
   const FaceRow({
     required this.id,
     this.mediaId,
@@ -3099,6 +3152,8 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
     this.trackId,
     required this.kind,
     this.ownership,
+    this.glintEmbedding,
+    this.glintModelId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3155,6 +3210,12 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
     if (!nullToAbsent || ownership != null) {
       map['ownership'] = Variable<String>(ownership);
     }
+    if (!nullToAbsent || glintEmbedding != null) {
+      map['glint_embedding'] = Variable<Uint8List>(glintEmbedding);
+    }
+    if (!nullToAbsent || glintModelId != null) {
+      map['glint_model_id'] = Variable<String>(glintModelId);
+    }
     return map;
   }
 
@@ -3206,6 +3267,12 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
       ownership: ownership == null && nullToAbsent
           ? const Value.absent()
           : Value(ownership),
+      glintEmbedding: glintEmbedding == null && nullToAbsent
+          ? const Value.absent()
+          : Value(glintEmbedding),
+      glintModelId: glintModelId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(glintModelId),
     );
   }
 
@@ -3243,6 +3310,8 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
       trackId: serializer.fromJson<int?>(json['trackId']),
       kind: serializer.fromJson<String>(json['kind']),
       ownership: serializer.fromJson<String?>(json['ownership']),
+      glintEmbedding: serializer.fromJson<Uint8List?>(json['glintEmbedding']),
+      glintModelId: serializer.fromJson<String?>(json['glintModelId']),
     );
   }
   @override
@@ -3277,6 +3346,8 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
       'trackId': serializer.toJson<int?>(trackId),
       'kind': serializer.toJson<String>(kind),
       'ownership': serializer.toJson<String?>(ownership),
+      'glintEmbedding': serializer.toJson<Uint8List?>(glintEmbedding),
+      'glintModelId': serializer.toJson<String?>(glintModelId),
     };
   }
 
@@ -3309,6 +3380,8 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
     Value<int?> trackId = const Value.absent(),
     String? kind,
     Value<String?> ownership = const Value.absent(),
+    Value<Uint8List?> glintEmbedding = const Value.absent(),
+    Value<String?> glintModelId = const Value.absent(),
   }) => FaceRow(
     id: id ?? this.id,
     mediaId: mediaId.present ? mediaId.value : this.mediaId,
@@ -3340,6 +3413,10 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
     trackId: trackId.present ? trackId.value : this.trackId,
     kind: kind ?? this.kind,
     ownership: ownership.present ? ownership.value : this.ownership,
+    glintEmbedding: glintEmbedding.present
+        ? glintEmbedding.value
+        : this.glintEmbedding,
+    glintModelId: glintModelId.present ? glintModelId.value : this.glintModelId,
   );
   FaceRow copyWithCompanion(FacesCompanion data) {
     return FaceRow(
@@ -3383,6 +3460,12 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
       trackId: data.trackId.present ? data.trackId.value : this.trackId,
       kind: data.kind.present ? data.kind.value : this.kind,
       ownership: data.ownership.present ? data.ownership.value : this.ownership,
+      glintEmbedding: data.glintEmbedding.present
+          ? data.glintEmbedding.value
+          : this.glintEmbedding,
+      glintModelId: data.glintModelId.present
+          ? data.glintModelId.value
+          : this.glintModelId,
     );
   }
 
@@ -3416,7 +3499,9 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
           ..write('hidden: $hidden, ')
           ..write('trackId: $trackId, ')
           ..write('kind: $kind, ')
-          ..write('ownership: $ownership')
+          ..write('ownership: $ownership, ')
+          ..write('glintEmbedding: $glintEmbedding, ')
+          ..write('glintModelId: $glintModelId')
           ..write(')'))
         .toString();
   }
@@ -3451,6 +3536,8 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
     trackId,
     kind,
     ownership,
+    $driftBlobEquality.hash(glintEmbedding),
+    glintModelId,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -3483,7 +3570,12 @@ class FaceRow extends DataClass implements Insertable<FaceRow> {
           other.hidden == this.hidden &&
           other.trackId == this.trackId &&
           other.kind == this.kind &&
-          other.ownership == this.ownership);
+          other.ownership == this.ownership &&
+          $driftBlobEquality.equals(
+            other.glintEmbedding,
+            this.glintEmbedding,
+          ) &&
+          other.glintModelId == this.glintModelId);
 }
 
 class FacesCompanion extends UpdateCompanion<FaceRow> {
@@ -3515,6 +3607,8 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
   final Value<int?> trackId;
   final Value<String> kind;
   final Value<String?> ownership;
+  final Value<Uint8List?> glintEmbedding;
+  final Value<String?> glintModelId;
   const FacesCompanion({
     this.id = const Value.absent(),
     this.mediaId = const Value.absent(),
@@ -3544,6 +3638,8 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
     this.trackId = const Value.absent(),
     this.kind = const Value.absent(),
     this.ownership = const Value.absent(),
+    this.glintEmbedding = const Value.absent(),
+    this.glintModelId = const Value.absent(),
   });
   FacesCompanion.insert({
     this.id = const Value.absent(),
@@ -3574,6 +3670,8 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
     this.trackId = const Value.absent(),
     this.kind = const Value.absent(),
     this.ownership = const Value.absent(),
+    this.glintEmbedding = const Value.absent(),
+    this.glintModelId = const Value.absent(),
   }) : modelId = Value(modelId),
        embedding = Value(embedding),
        qualityScore = Value(qualityScore),
@@ -3615,6 +3713,8 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
     Expression<int>? trackId,
     Expression<String>? kind,
     Expression<String>? ownership,
+    Expression<Uint8List>? glintEmbedding,
+    Expression<String>? glintModelId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3645,6 +3745,8 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
       if (trackId != null) 'track_id': trackId,
       if (kind != null) 'kind': kind,
       if (ownership != null) 'ownership': ownership,
+      if (glintEmbedding != null) 'glint_embedding': glintEmbedding,
+      if (glintModelId != null) 'glint_model_id': glintModelId,
     });
   }
 
@@ -3677,6 +3779,8 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
     Value<int?>? trackId,
     Value<String>? kind,
     Value<String?>? ownership,
+    Value<Uint8List?>? glintEmbedding,
+    Value<String?>? glintModelId,
   }) {
     return FacesCompanion(
       id: id ?? this.id,
@@ -3707,6 +3811,8 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
       trackId: trackId ?? this.trackId,
       kind: kind ?? this.kind,
       ownership: ownership ?? this.ownership,
+      glintEmbedding: glintEmbedding ?? this.glintEmbedding,
+      glintModelId: glintModelId ?? this.glintModelId,
     );
   }
 
@@ -3797,6 +3903,12 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
     if (ownership.present) {
       map['ownership'] = Variable<String>(ownership.value);
     }
+    if (glintEmbedding.present) {
+      map['glint_embedding'] = Variable<Uint8List>(glintEmbedding.value);
+    }
+    if (glintModelId.present) {
+      map['glint_model_id'] = Variable<String>(glintModelId.value);
+    }
     return map;
   }
 
@@ -3830,7 +3942,9 @@ class FacesCompanion extends UpdateCompanion<FaceRow> {
           ..write('hidden: $hidden, ')
           ..write('trackId: $trackId, ')
           ..write('kind: $kind, ')
-          ..write('ownership: $ownership')
+          ..write('ownership: $ownership, ')
+          ..write('glintEmbedding: $glintEmbedding, ')
+          ..write('glintModelId: $glintModelId')
           ..write(')'))
         .toString();
   }
@@ -29077,6 +29191,8 @@ typedef $$FacesTableCreateCompanionBuilder =
       Value<int?> trackId,
       Value<String> kind,
       Value<String?> ownership,
+      Value<Uint8List?> glintEmbedding,
+      Value<String?> glintModelId,
     });
 typedef $$FacesTableUpdateCompanionBuilder =
     FacesCompanion Function({
@@ -29108,6 +29224,8 @@ typedef $$FacesTableUpdateCompanionBuilder =
       Value<int?> trackId,
       Value<String> kind,
       Value<String?> ownership,
+      Value<Uint8List?> glintEmbedding,
+      Value<String?> glintModelId,
     });
 
 final class $$FacesTableReferences
@@ -29398,6 +29516,16 @@ class $$FacesTableFilterComposer extends Composer<_$AppDatabase, $FacesTable> {
 
   ColumnFilters<String> get ownership => $composableBuilder(
     column: $table.ownership,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get glintEmbedding => $composableBuilder(
+    column: $table.glintEmbedding,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get glintModelId => $composableBuilder(
+    column: $table.glintModelId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -29737,6 +29865,16 @@ class $$FacesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<Uint8List> get glintEmbedding => $composableBuilder(
+    column: $table.glintEmbedding,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get glintModelId => $composableBuilder(
+    column: $table.glintModelId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$MediaTableOrderingComposer get mediaId {
     final $$MediaTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -29882,6 +30020,16 @@ class $$FacesTableAnnotationComposer
 
   GeneratedColumn<String> get ownership =>
       $composableBuilder(column: $table.ownership, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get glintEmbedding => $composableBuilder(
+    column: $table.glintEmbedding,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get glintModelId => $composableBuilder(
+    column: $table.glintModelId,
+    builder: (column) => column,
+  );
 
   $$MediaTableAnnotationComposer get mediaId {
     final $$MediaTableAnnotationComposer composer = $composerBuilder(
@@ -30146,6 +30294,8 @@ class $$FacesTableTableManager
                 Value<int?> trackId = const Value.absent(),
                 Value<String> kind = const Value.absent(),
                 Value<String?> ownership = const Value.absent(),
+                Value<Uint8List?> glintEmbedding = const Value.absent(),
+                Value<String?> glintModelId = const Value.absent(),
               }) => FacesCompanion(
                 id: id,
                 mediaId: mediaId,
@@ -30175,6 +30325,8 @@ class $$FacesTableTableManager
                 trackId: trackId,
                 kind: kind,
                 ownership: ownership,
+                glintEmbedding: glintEmbedding,
+                glintModelId: glintModelId,
               ),
           createCompanionCallback:
               ({
@@ -30206,6 +30358,8 @@ class $$FacesTableTableManager
                 Value<int?> trackId = const Value.absent(),
                 Value<String> kind = const Value.absent(),
                 Value<String?> ownership = const Value.absent(),
+                Value<Uint8List?> glintEmbedding = const Value.absent(),
+                Value<String?> glintModelId = const Value.absent(),
               }) => FacesCompanion.insert(
                 id: id,
                 mediaId: mediaId,
@@ -30235,6 +30389,8 @@ class $$FacesTableTableManager
                 trackId: trackId,
                 kind: kind,
                 ownership: ownership,
+                glintEmbedding: glintEmbedding,
+                glintModelId: glintModelId,
               ),
           withReferenceMapper: (p0) => p0
               .map(

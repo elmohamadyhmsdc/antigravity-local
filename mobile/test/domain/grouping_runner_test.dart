@@ -1072,6 +1072,41 @@ void main() {
       expect(api.groupingCalls, isNotEmpty);
     },
   );
+
+  test('carries glintEmbedding into GroupingModel protoV2/membersV2 and GroupingFace embeddingV2', () async {
+    final sara = await seedPerson(db, name: 'Sara');
+    final f1 = await seedFace(db, personId: sara, seed: 1);
+    final f2 = await seedFace(db, seed: 2);
+
+    // Without glintEmbedding -> v2 fields remain null
+    await runner.run();
+    final beforeReq = api.groupingCalls.last;
+    expect(beforeReq.models.single.protoV2, isNull);
+    expect(beforeReq.models.single.membersV2, isNull);
+    expect(beforeReq.pending.single.embeddingV2, isNull);
+
+    // Populate glintEmbedding on both faces -> model cache invalidates & v2 fields are populated
+    final v2Sara = embeddingToBlob(unitVec(301));
+    final v2Pending = embeddingToBlob(unitVec(302));
+    await (db.update(db.faces)..where((f) => f.id.equals(f1))).write(
+      FacesCompanion(
+        glintEmbedding: Value(v2Sara),
+        glintModelId: const Value('glintr100@1'),
+      ),
+    );
+    await (db.update(db.faces)..where((f) => f.id.equals(f2))).write(
+      FacesCompanion(
+        glintEmbedding: Value(v2Pending),
+        glintModelId: const Value('glintr100@1'),
+      ),
+    );
+
+    await runner.run();
+    final afterReq = api.groupingCalls.last;
+    expect(afterReq.models.single.protoV2, isNotNull);
+    expect(afterReq.models.single.membersV2, hasLength(1));
+    expect(afterReq.pending.single.embeddingV2, isNotNull);
+  });
 }
 
 /// Lets a test unpair mid-way.

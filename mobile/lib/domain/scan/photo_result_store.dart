@@ -350,6 +350,16 @@ class PhotoResultStore {
                 timestampMs: Value(timestampMs),
                 modelId: analysis.modelId,
                 embedding: embeddingToBlob(face.embedding),
+                glintEmbedding: Value(
+                  face.embeddingV2 == null
+                      ? null
+                      : embeddingToBlob(face.embeddingV2!),
+                ),
+                glintModelId: Value(
+                  face.embeddingV2 == null
+                      ? null
+                      : (face.modelV2Id ?? 'glintr100@1'),
+                ),
                 qualityScore: face.quality.score,
                 qualityVersion: face.quality.version,
                 detScore: face.detScore,
@@ -1030,6 +1040,12 @@ class PhotoResultStore {
       FacesCompanion(
         modelId: modelId == null ? const Value.absent() : Value(modelId),
         embedding: Value(embeddingToBlob(face.embedding)),
+        glintEmbedding: Value(
+          face.embeddingV2 == null ? null : embeddingToBlob(face.embeddingV2!),
+        ),
+        glintModelId: Value(
+          face.embeddingV2 == null ? null : (face.modelV2Id ?? 'glintr100@1'),
+        ),
         qualityScore: Value(face.quality.score),
         qualityVersion: Value(face.quality.version),
         detScore: Value(face.detScore),

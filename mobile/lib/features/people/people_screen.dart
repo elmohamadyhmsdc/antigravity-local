@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/router.dart';
 import '../../data/repositories/identity_groups.dart';
 import '../../data/repositories/people_repository.dart';
+import '../../data/repositories/review_questions.dart' show isMainCastPerson;
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../ui/scaffolds/tab_root_scaffold.dart';
@@ -49,6 +50,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
   late int? _groupId = widget.initialGroupId;
   bool _selecting = false;
   bool _filtersExpanded = false;
+  bool _showMinorPeople = false;
   final _selected = <int>{};
 
   void _startSelection(int id) {
@@ -360,8 +362,11 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
         ? null
         : _groupId;
     final allPeople = people.value ?? const <PersonSummary>[];
+    final settings = ref.watch(settingsProvider).value;
+    final focusMode = settings?.peopleFocusMode ?? false;
+    final focusMinFaces = settings?.focusMinFaces ?? 5;
     final q = _query.trim().toLowerCase();
-    final visible = allPeople
+    final matchedPeople = allPeople
         .where(
           (p) =>
               (_filter == 'hidden' ? p.hidden : !p.hidden) &&
@@ -374,6 +379,17 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                   (p.groupName?.toLowerCase().contains(q) ?? false)),
         )
         .toList();
+    final applyFocus = focusMode && _filter != 'hidden' && _kind != 'group';
+    final minorPeople = applyFocus
+        ? matchedPeople
+            .where((p) => !isMainCastPerson(p, minFaces: focusMinFaces))
+            .toList()
+        : const <PersonSummary>[];
+    final visible = (applyFocus && !_showMinorPeople)
+        ? matchedPeople
+            .where((p) => isMainCastPerson(p, minFaces: focusMinFaces))
+            .toList()
+        : matchedPeople;
     final existingIds = allPeople.map((p) => p.id).toSet();
     _selected.removeWhere((id) => !existingIds.contains(id));
 
@@ -609,63 +625,71 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
             if (!_selecting)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      ChoiceChip(
-                        key: const Key('open-all-types'),
-                        visualDensity: VisualDensity.compact,
-                        labelPadding: EdgeInsets.zero,
-                        label: Text(l10n.peopleAction('all')),
-                        selected: allKinds,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          _kind = 'all';
-                          _selected.clear();
-                        }),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        key: const Key('open-people'),
-                        visualDensity: VisualDensity.compact,
-                        labelPadding: EdgeInsets.zero,
-                        label: Text(l10n.navPeople),
-                        selected: _kind == 'person',
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          _kind = 'person';
-                          _selected.clear();
-                        }),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        key: const Key('open-characters'),
-                        visualDensity: VisualDensity.compact,
-                        labelPadding: EdgeInsets.zero,
-                        label: Text(l10n.peopleCharacters),
-                        selected: characters,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          _kind = 'character';
-                          _selected.clear();
-                        }),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        key: const Key('open-groups'),
-                        visualDensity: VisualDensity.compact,
-                        labelPadding: EdgeInsets.zero,
-                        label: Text(l10n.identityGroupsTitle),
-                        selected: _kind == 'group',
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          _kind = 'group';
-                          _selected.clear();
-                        }),
-                      ),
-                    ],
-                  ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('open-all-types'),
+                      visualDensity: VisualDensity.compact,
+                      labelPadding: EdgeInsets.zero,
+                      label: Text(l10n.peopleAction('all')),
+                      selected: allKinds,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _kind = 'all';
+                        _selected.clear();
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const Key('open-people'),
+                      visualDensity: VisualDensity.compact,
+                      labelPadding: EdgeInsets.zero,
+                      label: Text(l10n.navPeople),
+                      selected: _kind == 'person',
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _kind = 'person';
+                        _selected.clear();
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const Key('open-characters'),
+                      visualDensity: VisualDensity.compact,
+                      labelPadding: EdgeInsets.zero,
+                      label: Text(l10n.peopleCharacters),
+                      selected: characters,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _kind = 'character';
+                        _selected.clear();
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const Key('open-groups'),
+                      visualDensity: VisualDensity.compact,
+                      labelPadding: EdgeInsets.zero,
+                      label: Text(l10n.identityGroupsTitle),
+                      selected: _kind == 'group',
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _kind = 'group';
+                        _selected.clear();
+                      }),
+                    ),
+                    FilterChip(
+                      key: const Key('people-focus-toggle'),
+                      visualDensity: VisualDensity.compact,
+                      labelPadding: EdgeInsets.zero,
+                      label: Text(l10n.peopleFocusMain),
+                      selected: focusMode,
+                      showCheckmark: false,
+                      onSelected: (next) {
+                        setState(() => _showMinorPeople = false);
+                        ref.read(appSettingsProvider).setPeopleFocusMode(next);
+                      },
+                    ),
+                  ],
                 ),
               ),
             Expanded(
@@ -957,10 +981,45 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                                 ),
                               ),
                             ],
+                            if (minorPeople.isNotEmpty && !_selecting)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  4,
+                                  14,
+                                  6,
+                                ),
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: ActionChip(
+                                    key: const Key('people-minor-pill'),
+                                    avatar: Icon(
+                                      _showMinorPeople
+                                          ? Icons.expand_less_rounded
+                                          : Icons.people_outline_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      _showMinorPeople
+                                          ? l10n.peopleMinorShown(
+                                              minorPeople.length,
+                                            )
+                                          : l10n.peopleMinorHidden(
+                                              minorPeople.length,
+                                            ),
+                                    ),
+                                    onPressed: () => setState(
+                                      () =>
+                                          _showMinorPeople = !_showMinorPeople,
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
                       if (shown.isEmpty &&
+                          minorPeople.isEmpty &&
                           (q.isNotEmpty ||
                               _filter != 'all' ||
                               groupId != null ||

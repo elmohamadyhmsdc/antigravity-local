@@ -2,6 +2,7 @@
 // new Home tiles.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/api/api_exception.dart';
@@ -977,5 +978,77 @@ void main() {
       expect(find.text('Library & scanning'), findsWidgets);
       expect(find.text('Albums to scan'), findsOneWidget);
     }, session: testSession);
+  });
+
+  group('GlintR100 settings upgrade tile', () {
+    appTest(
+      'shows upgraded count, ready badge, and runs batched backfill on tap',
+      (tester, env) async {
+        final capsJson = Map<String, dynamic>.from(fixture('Capabilities.idle'));
+        capsJson['engines'] = {
+          ...Map<String, dynamic>.from(capsJson['engines'] as Map),
+          'face_glint_v2': true,
+        };
+        env.api.capabilities_ = Capabilities.fromJson(capsJson);
+
+        final mId = await seedMedia(env.db);
+        final f1 = await seedFace(env.db, mediaId: mId, seed: 1);
+        final f2 = await seedFace(env.db, mediaId: mId, seed: 2);
+        late final String p1;
+        late final String p2;
+        await tester.runAsync(() async {
+          p1 = await env.files.writeFaceCrop(
+            f1,
+            Uint8List.fromList([0xFF, 0xD8, 1, 0xFF, 0xD9]),
+          );
+          p2 = await env.files.writeFaceCrop(
+            f2,
+            Uint8List.fromList([0xFF, 0xD8, 2, 0xFF, 0xD9]),
+          );
+        });
+        await (env.db.update(env.db.faces)..where((f) => f.id.equals(f1)))
+            .write(FacesCompanion(cropPath: Value(p1)));
+        await (env.db.update(env.db.faces)..where((f) => f.id.equals(f2)))
+            .write(FacesCompanion(cropPath: Value(p2)));
+
+        await _open(tester, env, '/sources');
+        await _openSection(tester, 'library-matching-section');
+
+        final card = find.byKey(const Key('settings-glint-upgrade'));
+        await revealForTap(tester, card);
+        expect(card, findsOneWidget);
+        expect(find.text('Upgrade face accuracy (GlintR100)'), findsOneWidget);
+        expect(find.text('GlintR100 ready'), findsOneWidget);
+        expect(find.text('0 / 2 upgraded'), findsOneWidget);
+
+        final startBtn = find.byKey(const Key('settings-glint-start'));
+        await revealForTap(tester, startBtn);
+        await tester.tap(startBtn);
+        await tester.pump();
+        for (var i = 0; i < 100; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+          final done = await tester.runAsync(() async {
+            final row = await env.db
+                .customSelect(
+                  'SELECT COUNT(*) AS n FROM faces WHERE glint_embedding IS NOT NULL',
+                  readsFrom: {env.db.faces},
+                )
+                .getSingle();
+            return env.api.glintBatchCalls.isNotEmpty &&
+                row.read<int>('n') == 2;
+          });
+          if (done == true) break;
+        }
+        await _settle(tester);
+
+        expect(env.api.glintBatchCalls.length, 1);
+        expect(env.api.glintBatchCalls.single.crops.length, 2);
+        expect(find.text('All 2 faces upgraded'), findsOneWidget);
+      },
+      session: testSession,
+    );
   });
 }

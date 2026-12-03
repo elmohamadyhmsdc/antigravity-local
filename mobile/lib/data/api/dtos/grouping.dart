@@ -16,18 +16,25 @@ class GroupingModel {
     required this.proto,
     required this.members,
     required this.count,
+    this.protoV2,
+    this.membersV2,
   });
 
   final int pid;
   final Float32List proto; // q^2-weighted mean of ALL the person's faces (unit)
   final List<Float32List> members; // best quality first, capped
   final int count; // how many faces the person has in total
+  final Float32List? protoV2;
+  final List<Float32List>? membersV2;
 
   Map<String, dynamic> toJson() => {
     'pid': pid,
     'proto': encodeVector(proto),
     'members': [for (final m in members) encodeVector(m)],
     'count': count,
+    if (protoV2 != null) 'proto_v2': encodeVector(protoV2!),
+    if (membersV2 != null)
+      'members_v2': [for (final m in membersV2!) encodeVector(m)],
   };
 
   factory GroupingModel.fromJson(Map<String, dynamic> json) => GroupingModel(
@@ -38,6 +45,15 @@ class GroupingModel {
         decodeVectorAuto(m as String),
     ],
     count: integer(json, 'count', 'models[]'),
+    protoV2: json['proto_v2'] is String
+        ? decodeVectorAuto(json['proto_v2'] as String)
+        : null,
+    membersV2: json['members_v2'] is List
+        ? [
+            for (final m in list(json['members_v2'], 'models[].members_v2'))
+              decodeVectorAuto(m as String),
+          ]
+        : null,
   );
 }
 
@@ -48,6 +64,7 @@ class GroupingFace {
     required this.quality,
     this.frameKey,
     this.rejectedPersonIds = const [],
+    this.embeddingV2,
   });
 
   final int id;
@@ -57,10 +74,12 @@ class GroupingFace {
   /// Faces with the same key are in the same photo/frame and cannot be one person.
   final String? frameKey;
   final List<int> rejectedPersonIds;
+  final Float32List? embeddingV2;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'embedding': encodeVector(embedding),
+    if (embeddingV2 != null) 'embedding_v2': encodeVector(embeddingV2!),
     'quality': quality,
     'frame_key': frameKey,
     'rejected_person_ids': rejectedPersonIds,
@@ -69,6 +88,9 @@ class GroupingFace {
   factory GroupingFace.fromJson(Map<String, dynamic> json) => GroupingFace(
     id: integer(json, 'id', 'pending[]'),
     embedding: decodeVectorAuto(field<String>(json, 'embedding', 'pending[]')),
+    embeddingV2: json['embedding_v2'] is String
+        ? decodeVectorAuto(json['embedding_v2'] as String)
+        : null,
     quality: number(json, 'quality', 'pending[]'),
     frameKey: json['frame_key'] as String?,
     rejectedPersonIds: [
@@ -166,6 +188,7 @@ class GroupingPlanRequest {
     this.maxSuggestionsPerPerson = 60,
     this.linkAlikePeople = false,
     this.provisionalPersonIds = const [],
+    this.algorithm,
   });
 
   final String mode; // apply | review
@@ -186,10 +209,14 @@ class GroupingPlanRequest {
   /// into the person they clearly are (openapi.yaml `provisional_person_ids`).
   final List<int> provisionalPersonIds;
 
+  /// Optional clustering/matching algorithm (`legacy` | `graph_v2`). Omitted when null for older servers.
+  final String? algorithm;
+
   Map<String, Object> _wireFields() => {
     'mode': mode,
     'stages': stages,
     'strictness': strictness,
+    'algorithm': ?algorithm,
     'models': models.map((m) => m.toJson()),
     'pending': pending.map((f) => f.toJson()),
     'dismissed_face_ids': dismissedFaceIds,
@@ -211,6 +238,7 @@ class GroupingPlanRequest {
         mode: field<String>(json, 'mode'),
         stages: [for (final s in list(json['stages'], 'stages')) s as String],
         strictness: field<String>(json, 'strictness'),
+        algorithm: json['algorithm'] as String?,
         models: [
           for (final m in list(json['models'], 'models'))
             GroupingModel.fromJson(map(m, 'models[]')),
@@ -245,6 +273,134 @@ class GroupingPlanRequest {
             i as int,
         ],
       );
+
+  /// The request body as `AGGP` v1 binary float16 envelope, gzipped. Heavy - call off the UI isolate.
+  Uint8List encodeBinaryGzip() {
+    final v1Vecs = <Float32List>[];
+    final v2Vecs = <Float32List>[];
+
+    int appendV1(Float32List vec) {
+      v1Vecs.add(vec);
+      return v1Vecs.length - 1;
+    }
+
+    int appendV2(Float32List vec) {
+      v2Vecs.add(vec);
+      return v2Vecs.length - 1;
+    }
+
+    final modelsMeta = <Map<String, dynamic>>[];
+    for (final m in models) {
+      final protoIdx = appendV1(m.proto);
+      final memberStart = v1Vecs.length;
+      for (final member in m.members) {
+        appendV1(member);
+      }
+      final entry = <String, dynamic>{
+        'pid': m.pid,
+        'count': m.count,
+        'proto_idx': protoIdx,
+        'member_start': memberStart,
+        'member_len': m.members.length,
+      };
+      if (m.protoV2 != null) {
+        entry['proto_v2_idx'] = appendV2(m.protoV2!);
+      }
+      if (m.membersV2 != null && m.membersV2!.isNotEmpty) {
+        final v2Start = v2Vecs.length;
+        for (final member in m.membersV2!) {
+          appendV2(member);
+        }
+        entry['member_v2_start'] = v2Start;
+        entry['member_v2_len'] = m.membersV2!.length;
+      }
+      modelsMeta.add(entry);
+    }
+
+    final pendingMeta = <Map<String, dynamic>>[];
+    for (final f in pending) {
+      final embIdx = appendV1(f.embedding);
+      final entry = <String, dynamic>{
+        'id': f.id,
+        'quality': f.quality,
+        'frame_key': f.frameKey,
+        'rejected_person_ids': f.rejectedPersonIds,
+        'emb_idx': embIdx,
+      };
+      if (f.embeddingV2 != null) {
+        entry['emb_v2_idx'] = appendV2(f.embeddingV2!);
+      }
+      pendingMeta.add(entry);
+    }
+
+    final bodiesMeta = <Map<String, dynamic>>[];
+    for (final b in bodies) {
+      bodiesMeta.add({
+        'id': b.id,
+        'media_id': b.mediaId,
+        'frame_number': b.frameNumber,
+        'anchor_person_id': b.anchorPersonId,
+        'appearance': b.appearance,
+        if (b.osnetV1 != null) 'osnet_v1': base64Encode(b.osnetV1!),
+        if (b.weakFaceQuality != null) 'weak_face_quality': b.weakFaceQuality,
+        if (b.weakFaceEmbedding != null)
+          'weak_face_idx': appendV1(b.weakFaceEmbedding!),
+        if (b.detectionScore != null) 'detection_score': b.detectionScore,
+        'rejected_person_ids': b.rejectedPersonIds,
+        if (b.takenAt != null) 'taken_at': b.takenAt,
+      });
+    }
+
+    final vecDim = v1Vecs.isNotEmpty
+        ? v1Vecs.first.length
+        : (strictness == 'character' ? characterEmbeddingDim : embeddingDim);
+    final vecV2Dim = v2Vecs.isNotEmpty ? v2Vecs.first.length : 0;
+
+    final meta = <String, dynamic>{
+      'mode': mode,
+      'stages': stages,
+      'strictness': strictness,
+      if (algorithm != null) 'algorithm': algorithm,
+      'models': modelsMeta,
+      'pending': pendingMeta,
+      'dismissed_face_ids': dismissedFaceIds,
+      'distinct_pairs': [
+        for (final pair in distinctPairs) [pair.$1, pair.$2],
+      ],
+      'bodies': bodiesMeta,
+      'max_suggestions_per_person': maxSuggestionsPerPerson,
+      if (linkAlikePeople) 'link_alike_people': true,
+      if (provisionalPersonIds.isNotEmpty)
+        'provisional_person_ids': provisionalPersonIds,
+      'vec_dim': vecDim,
+      'vec_count': v1Vecs.length,
+      'vec_v2_dim': vecV2Dim,
+      'vec_v2_count': v2Vecs.length,
+    };
+
+    final metaBytes = utf8.encode(jsonEncode(meta));
+    final header = Uint8List(10);
+    header[0] = 0x41; // A
+    header[1] = 0x47; // G
+    header[2] = 0x47; // G
+    header[3] = 0x50; // P
+    final headerView = ByteData.sublistView(header);
+    headerView.setUint16(4, 1, Endian.little);
+    headerView.setUint32(6, metaBytes.length, Endian.little);
+
+    final output = _GroupingGzipSink();
+    final compressed = gzip.encoder.startChunkedConversion(output);
+    compressed.add(header);
+    compressed.add(metaBytes);
+    for (final vec in v1Vecs) {
+      compressed.add(float32ToFloat16Bytes(vec));
+    }
+    for (final vec in v2Vecs) {
+      compressed.add(float32ToFloat16Bytes(vec));
+    }
+    compressed.close();
+    return output.bytes.takeBytes();
+  }
 
   /// The request body exactly as it goes on the wire: JSON, gzipped (a first scan is several MB of
   /// base64 embeddings). Heavy - call it off the UI isolate.

@@ -1,5 +1,32 @@
 # Antigravity handoff — 2026-10-19
 
+## Intelligent 20k Identity Workflow (Phases 1–4) — 2026-12-03
+
+Plan: `docs/plans/2026-12-03-intelligent-20k-identity-workflow-plan.md`. All four phases are implemented on `main` (no worktrees) and uncommitted. Nothing was run against the real library, the real `the app/data/` folder, a phone or a live PC server.
+
+**Phase 1 — PC + mobile grouping engine.** `person_linking.py`, `grouping_core.py`, `mobile_api/routes_grouping.py`, `engines.py`, `openapi.yaml`, `validate_contract.py`: multi-prototype person models, mutual k-NN with shared-neighbour bridge rejection and constrained label propagation (`graph_v2`), `split_contaminated_person`, dual-embedding scoring and a `match_faces` veto, binary float16 `AGGP` v1 grouping upload, `POST /v1/grouping/purity_split`. Mobile: binary transport, `groupingMemberBudgetBinary = 150000`, grouping every 400 new faces or 500 photos.
+
+**Phase 2 — Review, Smart Collect, Purity.** `EmbeddingIndex.topK` with include/exclude ids, `PersonCollectorService` (scan for a person, active learning, Merge Radar, purity analysis/actions), People **Focus Mode** (`peopleFocusMode`, `focusMinFaces`) applied to Review questions and counts, Smart Collect and Purity Split screens, person-detail entry points.
+
+**Phase 3 — Folders for multi-person photos.** `SharedFolderPolicy` (`sharedPairMinMedia = 3`, `keepOriginalFilenames = false`), `folder_routing_policy.dart`, `person_media_organizer.dart` (inspects every named co-owner, default `askManually`; provider default `smartShared`), `dynamic_auto_organizer.dart`, a summary-dashboard Organize screen with a lazy list, a per-person **Move to folder** action. `MediaOrganizerBridge.kt` and `GalleryFolders.java` were inspected only; they were not changed.
+
+**Phase 4 — GlintR100 second embedding + mobile schema v24.**
+- PC: new `the app/face_embedder_v2.py` (`glintr100@1`, 512-d, 112×112 alignment, batched, unloadable). Uses the existing `models/eval/glintr100.onnx`; the Reface `buffalo_l@1` pipeline is untouched. `analysis.py`/`schemas.py`: optional `return_glint_embedding` → `embedding_v2`. New `POST /v1/analyze/face_embeddings_v2` (multipart `crops` 1–64 + optional `kps`, 409 `model_missing` when the model is absent). Capability flag `face_glint_v2` is true only when the model file exists. `scan_worker.py` gained a single `face_embeddings_v2` method and worker branch.
+- Mobile: **schema v24** adds nullable `faces.glint_embedding` and `faces.glint_model_id` (idempotent `addMissing`; `app_database.g.dart` regenerated). Scans request Glint vectors when the PC advertises `face_glint_v2`. `GlintBackfill` upgrades existing faces in batches of 64 with pause/resume and a friendly 409 message. Grouping sends `proto_v2`, `members_v2` and `embedding_v2` so the PC can veto matches both models disagree on. Settings → Library → matching shows an **Upgrade face accuracy (GlintR100)** card. Backups carry the new columns as plain blobs; backups made before v24 restore with NULLs.
+
+**Verification actually run (2026-12-03, Windows, CPU only).**
+- Python (from an empty temp dir, `PYTHONPATH=the app`): `validate_contract.py` all contract checks passed; `test_face_embedder_v2` 5/5 (includes a real CPU ONNX smoke test); `test_grouping_core` 40/40; `test_mobile_api_contract` 35/35; `test_mobile_stateless` 5/5; `test_reface_unified` 10 tests OK. These test files are script-style: run `python "the app\<name>.py"`.
+- Flutter, Phase 4 files: `flutter analyze --no-pub` on 23 files, 0 errors, 0 warnings, 3 SDK `material.dart` deprecation infos. `flutter test --no-pub` on `schema_v24`, `app_database`, `glint_backfill`, `grouping_runner`, `person_collector_service`, `backup_service`, `scan_and_settings`, `sidecar_auto_organize_e2e`: 122 passed, 0 failed.
+- Earlier phase results: Phase 1 Python suites and Flutter suites passed; Phase 2 14 suites 148 passed, 1 pre-existing skip; Phase 3 14 suites 121 passed. Those were not re-run after Phase 4.
+- Carbon reviews: #1 Phase 1, #2 Phase 2 (one fix round), #3 Phase 3 (PASS). **Phase 4 was NOT reviewed by Carbon**: the Carbon run failed immediately with a model quota error (429). I reviewed Phase 4 myself instead (endpoint validation and limits, worker/engine routing and error propagation, capability flag, backup/restore columns, dual-model wiring in grouping inputs and the collector, contract fields, no change to Reface or user data, `git worktree list` shows only `main`). I found no defects. It remains a self-review, not an independent one.
+- Test-hang fix: the GlintR100 widget test hung because it used real file I/O inside the widget test's fake time. It now uses `tester.runAsync`; `lib/` was not changed for this.
+
+**Known failures and baseline (unchanged, not hidden).** `the app/test_undress.py` has its 7 existing failures. `mobile/test/domain/scan_engine_test.dart` has 2 existing timing failures. `people_actions.dart:701` has an existing analyzer warning. `package:flutter/material.dart` deprecation infos come from the installed SDK. These were not re-run in this session.
+
+**Not tested.** GlintR100 inference on a GPU or on the real 20,000-item library, the GlintR100 backfill and grouping on a phone, real Android MediaStore folder moves, an APK build, restarting the PC server. Real-library accuracy, speed and the quality of the new grouping are unmeasured. Readiness of the model does not prove inference on the real library.
+
+**Server/phone state.** No PC server was started or restarted, no APK was built or installed, and no phone was connected. `the app/mobile_workspace/` and `the app/data/` were not touched.
+
 ## Grouping repair controls and retry handling — 2026-11-28
 
 - Library & scanning → Grouping now has one **Repair grouping** entry. Its sheet offers **Rebuild automatic groups** and **Re-scan and repair People & Characters** with separate confirmations and a visible resume state for interrupted repair. **Sort faces now** stays directly accessible in Maintenance & diagnostics, and **Quick faces-only scan** stays in Grouping.

@@ -239,9 +239,27 @@ class GroupingInputs {
     }
   }
 
+  Float32List? _vectorV2(Uint8List? blob, String? modelId) {
+    if (kind != 'person' || blob == null) return null;
+    if (modelId != null && modelId != 'glintr100@1') return null;
+    try {
+      final v = vectorFromBlob(blob);
+      if (v.length != embeddingDim) return null;
+      var normSq = 0.0;
+      for (final x in v) {
+        if (!x.isFinite) return null;
+        normSq += x * x;
+      }
+      return normSq > 1e-12 ? _normalized(v) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   Future<List<GroupingModel>> models({
     int cap = groupingMemberCap,
     Set<int>? onlyPeople,
+    bool binaryF16 = false,
   }) async {
     final rows = await _db
         .customSelect(
@@ -256,14 +274,14 @@ class GroupingInputs {
             onlyPeople.contains(row.read<int>('person_id')))
           row.read<int>('person_id'),
     ];
-    cap = effectiveMemberCap(people.length, cap);
+    cap = effectiveMemberCap(people.length, cap: cap, binaryF16: binaryF16);
     final libraryModel = await activeEmbeddingModel(_db, kind);
     final out = <GroupingModel>[];
     final slice = Stopwatch()..start();
     for (final pid in people) {
       final rows = await _db
           .customSelect(
-            "SELECT id, quality_score, embedding, EXISTS (SELECT 1 FROM face_confirmations c "
+            "SELECT id, quality_score, embedding, glint_embedding, glint_model_id, EXISTS (SELECT 1 FROM face_confirmations c "
             "WHERE c.face_id = faces.id AND c.person_id = faces.person_id) AS confirmed, "
             "(SELECT value FROM settings WHERE key = '${FaceRefresh.evidencePrefix}' || faces.id) AS face_refresh "
             "FROM faces WHERE person_id = ? AND face_px >= ? AND hidden = 0 AND (ownership IS NULL OR ownership != 'none') AND (?3 IS NULL OR model_id = ?3) AND NOT EXISTS (SELECT 1 FROM review_doubtful d WHERE d.face_id = faces.id AND d.person_id = faces.person_id)",
@@ -282,18 +300,19 @@ class GroupingInputs {
           .get();
       // A person whose faces did not change keeps the model of the last round: grouping runs every
       // 100 new faces, and only a few people change between two runs.
-      var idSum = 0, maxId = 0, revisions = 0;
+      var idSum = 0, maxId = 0, revisions = 0, v2Count = 0;
       final confirmed = <int>[];
       for (final r in rows) {
         final id = r.read<int>('id');
         idSum += id;
         if (r.read<bool>('confirmed')) confirmed.add(id);
+        if (r.readNullable<Uint8List>('glint_embedding') != null) v2Count++;
         if (id > maxId) maxId = id;
         revisions +=
             int.tryParse(r.readNullable<String>('face_refresh') ?? '') ?? 0;
       }
       final signature =
-          '$cap:${rows.length}:$idSum:$maxId:$revisions:${Object.hashAllUnordered(confirmed)}';
+          '$cap:${rows.length}:$idSum:$maxId:$revisions:$v2Count:${Object.hashAllUnordered(confirmed)}';
       final cached = _modelCache[pid];
       if (cached != null && cached.$1 == signature) {
         out.add(cached.$2);
@@ -301,16 +320,38 @@ class GroupingInputs {
       }
       final faces = <FaceVector>[];
       final trusted = <int>{};
+      final facesV2 = <FaceVector>[];
+      final trustedV2 = <int>{};
       for (final r in rows) {
         final v = _vector(r.read<Uint8List>('embedding'));
         final quality = r.read<double>('quality_score');
         if (v != null && quality.isFinite) {
-          if (r.read<bool>('confirmed')) trusted.add(faces.length);
+          final isConfirmed = r.read<bool>('confirmed');
+          if (isConfirmed) trusted.add(faces.length);
           faces.add(FaceVector(v, quality));
+          final v2 = _vectorV2(
+            r.readNullable<Uint8List>('glint_embedding'),
+            r.readNullable<String>('glint_model_id'),
+          );
+          if (v2 != null) {
+            if (isConfirmed) trustedV2.add(facesV2.length);
+            facesV2.add(FaceVector(v2, quality));
+          }
         }
       }
       if (faces.isEmpty) continue;
-      final model = robustPersonModel(pid, faces, cap: cap, trusted: trusted);
+      final v1Model = robustPersonModel(pid, faces, cap: cap, trusted: trusted);
+      final v2Model = facesV2.isNotEmpty
+          ? robustPersonModel(pid, facesV2, cap: cap, trusted: trustedV2)
+          : null;
+      final model = GroupingModel(
+        pid: v1Model.pid,
+        proto: v1Model.proto,
+        members: v1Model.members,
+        count: v1Model.count,
+        protoV2: v2Model?.proto,
+        membersV2: v2Model?.members,
+      );
       _modelCache[pid] = (signature, model);
       out.add(model);
       // never hold the screen for more than a frame or two: the scan, Pause and every other screen
@@ -344,7 +385,7 @@ class GroupingInputs {
       final rows = await _db
           .customSelect(
             '''
-        SELECT f.id, f.model_id, f.embedding, f.quality_score, f.media_id, f.frame_number,
+        SELECT f.id, f.model_id, f.embedding, f.glint_embedding, f.glint_model_id, f.quality_score, f.media_id, f.frame_number,
                d.person_id, d.suggested_person_id
         FROM review_doubtful d JOIN faces f ON f.id = d.face_id AND f.person_id = d.person_id
         WHERE f.id > ?1 AND f.kind = ?2 AND (?3 IS NULL OR f.model_id = ?3)
@@ -366,10 +407,15 @@ class GroupingInputs {
         final vector = _vector(blob);
         final quality = row.read<double>('quality_score');
         if (vector == null || !quality.isFinite) continue;
+        final v2 = _vectorV2(
+          row.readNullable<Uint8List>('glint_embedding'),
+          row.readNullable<String>('glint_model_id'),
+        );
         candidates.add((
           face: GroupingFace(
             id: row.read<int>('id'),
             embedding: vector,
+            embeddingV2: v2,
             quality: quality,
             frameKey: frameKeyOf(
               row.readNullable<int>('media_id'),
@@ -403,7 +449,7 @@ class GroupingInputs {
     }
     final rows = await _db
         .customSelect(
-          "SELECT id, embedding, quality_score, media_id, frame_number FROM faces WHERE person_id IS NULL AND (ownership IS NULL OR ownership != 'none') AND hidden = 0 AND kind = ? AND face_px >= ? AND (?3 IS NULL OR model_id = ?3) ORDER BY id",
+          "SELECT id, embedding, glint_embedding, glint_model_id, quality_score, media_id, frame_number FROM faces WHERE person_id IS NULL AND (ownership IS NULL OR ownership != 'none') AND hidden = 0 AND kind = ? AND face_px >= ? AND (?3 IS NULL OR model_id = ?3) ORDER BY id",
           variables: [
             Variable.withString(kind),
             Variable.withReal(_minPx),
@@ -424,10 +470,15 @@ class GroupingInputs {
       final v = _vector(r.read<Uint8List>('embedding'));
       final quality = r.read<double>('quality_score');
       if (v == null || !quality.isFinite) continue;
+      final v2 = _vectorV2(
+        r.readNullable<Uint8List>('glint_embedding'),
+        r.readNullable<String>('glint_model_id'),
+      );
       out.add(
         GroupingFace(
           id: r.read<int>('id'),
           embedding: v,
+          embeddingV2: v2,
           quality: quality,
           frameKey: frameKeyOf(
             r.readNullable<int>('media_id'),
@@ -681,13 +732,18 @@ class GroupingInputs {
     required String strictness,
     int cap = groupingMemberCap,
     bool dropDerived = false,
+    bool binaryF16 = false,
+    String? algorithm,
   }) async {
     final needsModels = stages.any((s) => s != 'cluster');
     return GroupingPlanRequest(
       mode: mode,
       stages: stages,
       strictness: strictness,
-      models: needsModels ? await models(cap: cap) : const [],
+      algorithm: algorithm,
+      models: needsModels
+          ? await models(cap: cap, binaryF16: binaryF16)
+          : const [],
       pending: stages.contains('match') || stages.contains('cluster')
           ? await pending()
           : const [],

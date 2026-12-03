@@ -214,6 +214,54 @@ class PersonModel:
     proto: np.ndarray    # quality-weighted mean embedding (unit)
     members: np.ndarray  # member embeddings, best quality first (unit)
     count: int
+    sub_protos: Optional[np.ndarray] = None
+    proto_v2: Optional[np.ndarray] = None
+    members_v2: Optional[np.ndarray] = None
+    sub_protos_v2: Optional[np.ndarray] = None
+
+
+def build_sub_prototypes(members: np.ndarray, qualities: Optional[Sequence[float]] = None,
+                         max_k: int = 6) -> Optional[np.ndarray]:
+    """Deterministic spherical k-means sub-prototypes over a person's saved members."""
+    m = normalize_rows(members)
+    if len(m) < 6:
+        return None
+    k = min(max_k, max(2, len(m) // 12))
+    q = (np.clip(np.asarray(qualities, dtype=np.float32), 0.05, 1.0)
+         if qualities is not None else np.ones(len(m), dtype=np.float32))
+    if len(q) != len(m):
+        raise ValueError(f"qualities length ({len(q)}) must match members length ({len(m)})")
+    # Farthest-first deterministic seeding starting from index 0 (highest quality).
+    centers = [m[0]]
+    max_sim = m @ m[0]
+    while len(centers) < k:
+        nxt = int(np.argmin(max_sim))
+        centers.append(m[nxt])
+        max_sim = np.maximum(max_sim, m @ m[nxt])
+    c = normalize_rows(np.stack(centers))
+    for _ in range(5):
+        assign = np.argmax(m @ c.T, axis=1)
+        new_c = []
+        for ci in range(len(c)):
+            mask = assign == ci
+            if np.any(mask):
+                new_c.append(normalize_rows((m[mask] * q[mask, None]).sum(axis=0)))
+        if not new_c:
+            break
+        c = normalize_rows(np.stack(new_c))
+    assign = np.argmax(m @ c.T, axis=1)
+    kept = []
+    non_empty = []
+    for ci in range(len(c)):
+        mask = assign == ci
+        cnt = int(mask.sum())
+        if cnt >= 1:
+            vec = normalize_rows((m[mask] * q[mask, None]).sum(axis=0))
+            non_empty.append(vec)
+            if cnt >= 2:
+                kept.append(vec)
+    chosen = kept if kept else non_empty
+    return normalize_rows(np.stack(chosen)).astype(np.float32) if chosen else None
 
 
 def build_person_models(embeddings: np.ndarray, person_ids: Sequence[int], qualities: Sequence[float],
@@ -235,11 +283,84 @@ def build_person_models(embeddings: np.ndarray, person_ids: Sequence[int], quali
     return models
 
 
-def identity_scores(embeddings: np.ndarray, models: Dict[int, PersonModel], k: int = 3) -> Tuple[List[int], np.ndarray]:
+def _normalize_valid_rows(embeddings_v2: Optional[np.ndarray]) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+    """Return (unit_rows, valid_mask) for optional secondary embeddings, keeping invalid/zero rows zeroed."""
+    if embeddings_v2 is None:
+        return None, None
+    raw = np.asarray(embeddings_v2, dtype=np.float32)
+    if raw.ndim != 2:
+        raise ValueError("embeddings_v2 must be a 2D array")
+    norms = np.linalg.norm(raw, axis=1)
+    valid = np.isfinite(raw).all(axis=1) & (norms > 1e-6)
+    out = np.zeros_like(raw, dtype=np.float32)
+    if np.any(valid):
+        out[valid] = raw[valid] / norms[valid, None]
+    return out, valid
+
+
+def _score_column(e: np.ndarray, proto: np.ndarray, members: Optional[np.ndarray],
+                  sub_protos: Optional[np.ndarray], k: int) -> np.ndarray:
+    """Single-space identity score against one person model."""
+    proto_sim = e @ proto
+    has_members = members is not None and len(members) > 0
+    has_subs = sub_protos is not None and len(sub_protos) > 0
+    if has_members:
+        sims = e @ members.T
+        kk = min(k, sims.shape[1])
+        top = np.partition(sims, sims.shape[1] - kk, axis=1)[:, -kk:] if kk < sims.shape[1] else sims
+        top_mean = top.mean(1)
+        if has_subs:
+            sub_sim = (e @ sub_protos.T).max(axis=1)
+            return 0.25 * proto_sim + 0.45 * sub_sim + 0.30 * top_mean
+        return 0.5 * proto_sim + 0.5 * top_mean
+    if has_subs:
+        sub_sim = (e @ sub_protos.T).max(axis=1)
+        return 0.35 * proto_sim + 0.65 * sub_sim
+    return proto_sim
+
+
+def identity_scores_dual(embeddings: np.ndarray, models: Dict[int, PersonModel], k: int = 3, *,
+                         embeddings_v2: Optional[np.ndarray] = None,
+                         suggest_bar: float = 0.25) -> Tuple[List[int], np.ndarray, np.ndarray]:
+    """(person ids, N x P score matrix, N x P disagreement veto mask).
+    Combines v1 and optional v2 scores as 0.45 * s_v1 + 0.55 * s_v2 where both sides carry
+    valid v2 representations, flagging veto where min(s_v1, s_v2) < suggest_bar."""
+    pids = sorted(models)
+    e = normalize_rows(embeddings)
+    if not pids or len(e) == 0:
+        shape = (len(e), len(pids))
+        return pids, np.zeros(shape, dtype=np.float32), np.zeros(shape, dtype=bool)
+    e2, valid_v2 = _normalize_valid_rows(embeddings_v2)
+    if e2 is not None and len(e2) != len(e):
+        raise ValueError(f"embeddings_v2 length ({len(e2)}) must match embeddings ({len(e)})")
+    s = np.zeros((len(e), len(pids)), dtype=np.float32)
+    veto_mask = np.zeros((len(e), len(pids)), dtype=bool)
+    has_any_v2 = valid_v2 is not None and bool(np.any(valid_v2))
+    for j, pid in enumerate(pids):
+        m = models[pid]
+        s_v1 = _score_column(e, m.proto, m.members, m.sub_protos, k)
+        if has_any_v2 and m.proto_v2 is not None:
+            proto2 = normalize_rows(m.proto_v2)
+            members2 = normalize_rows(m.members_v2) if m.members_v2 is not None and len(m.members_v2) > 0 else None
+            subs2 = normalize_rows(m.sub_protos_v2) if m.sub_protos_v2 is not None and len(m.sub_protos_v2) > 0 else None
+            s_v2 = _score_column(e2[valid_v2], proto2, members2, subs2, k)
+            s1_sub = s_v1[valid_v2]
+            veto_mask[valid_v2, j] = np.minimum(s1_sub, s_v2) < suggest_bar
+            s[:, j] = s_v1
+            s[valid_v2, j] = 0.45 * s1_sub + 0.55 * s_v2
+        else:
+            s[:, j] = s_v1
+    return pids, s, veto_mask
+
+
+def identity_scores(embeddings: np.ndarray, models: Dict[int, PersonModel], k: int = 3, *,
+                    embeddings_v2: Optional[np.ndarray] = None) -> Tuple[List[int], np.ndarray]:
     """(person ids, N x P score matrix). Score = mean of the similarity to the
-    person's prototype and the mean of the top-k most similar member faces -
-    the prototype is robust, the top-k part catches pose-specific matches
-    (a profile face resembles that person's other profile faces)."""
+    person's prototype and the mean of the top-k most similar member faces (or
+    0.25 * proto + 0.45 * sub_proto + 0.30 * top_k when sub_protos are built)."""
+    if embeddings_v2 is not None:
+        pids, s, _ = identity_scores_dual(embeddings, models, k=k, embeddings_v2=embeddings_v2)
+        return pids, s
     pids = sorted(models)
     e = normalize_rows(embeddings)
     if not pids or len(e) == 0:
@@ -247,11 +368,7 @@ def identity_scores(embeddings: np.ndarray, models: Dict[int, PersonModel], k: i
     s = np.zeros((len(e), len(pids)), dtype=np.float32)
     for j, pid in enumerate(pids):
         m = models[pid]
-        proto_sim = e @ m.proto
-        sims = e @ m.members.T
-        kk = min(k, sims.shape[1])
-        top = np.partition(sims, sims.shape[1] - kk, axis=1)[:, -kk:] if kk < sims.shape[1] else sims
-        s[:, j] = 0.5 * proto_sim + 0.5 * top.mean(1)
+        s[:, j] = _score_column(e, m.proto, m.members, m.sub_protos, k)
     return pids, s
 
 
@@ -320,7 +437,8 @@ def match_faces(embeddings: np.ndarray, models: Dict[int, PersonModel], params: 
                 frame_keys: Optional[Sequence[Optional[Hashable]]] = None,
                 rejected: Optional[Sequence[Iterable[int]]] = None,
                 alike: Optional[Dict[int, set]] = None, *,
-                adaptive_qualities: Optional[Sequence[float]] = None) -> List[Match]:
+                adaptive_qualities: Optional[Sequence[float]] = None,
+                embeddings_v2: Optional[np.ndarray] = None) -> List[Match]:
     """Best known person for each face, honouring "not this person" feedback and
     the one-person-per-frame rule.
 
@@ -328,7 +446,13 @@ def match_faces(embeddings: np.ndarray, models: Dict[int, PersonModel], params: 
     duplicates the user has not merged yet. Such a person is not a rival: a face that fits both
     halves of a split person clearly belongs to them, so the runner-up margin ignores them."""
     n = len(embeddings)
-    pids, s = identity_scores(embeddings, models)
+    if embeddings_v2 is not None:
+        pids, s, veto_mask = identity_scores_dual(
+            embeddings, models, embeddings_v2=embeddings_v2, suggest_bar=params.suggest
+        )
+    else:
+        pids, s = identity_scores(embeddings, models)
+        veto_mask = None
     if not pids:
         return [Match(i, None, 0.0, 0.0, None) for i in range(n)]
     col = {pid: j for j, pid in enumerate(pids)}
@@ -366,7 +490,7 @@ def match_faces(embeddings: np.ndarray, models: Dict[int, PersonModel], params: 
         margin = score - max(runner_up, 0.0)
         extra = float(observation_penalties[i]) + identity_penalties[j]
         if score >= params.match_auto + extra and margin >= params.match_margin + extra / 2:
-            decision = "auto"
+            decision = "suggest" if (veto_mask is not None and bool(veto_mask[i, j])) else "auto"
         elif score >= params.suggest:
             decision = "suggest"
         else:
@@ -519,32 +643,19 @@ def _leader_then_link(e: np.ndarray, q: np.ndarray, frame_keys, distance: float,
     return lead_labels[owner]
 
 
-def cluster_faces(embeddings: np.ndarray, qualities: Sequence[float], params: GroupingParams,
-                  frame_keys: Optional[Sequence[Optional[Hashable]]] = None,
-                  direct_limit: int = 2500, *, adaptive: bool = False) -> List[Cluster]:
-    """Groups of faces that look like one person, biggest first. Faces that fit
-    no group are simply left out."""
-    e = normalize_rows(embeddings)
-    n = len(e)
-    if n == 0:
-        return []
-    q = np.asarray(qualities, dtype=np.float32)
-    keys = list(frame_keys) if frame_keys is not None else [None] * n
-
-    seeds = np.where(q >= params.seed_quality)[0]
-    labels = np.full(n, -1, dtype=int)
-    if len(seeds) >= 2:
-        seed_keys = [keys[i] for i in seeds]
-        penalties = _observation_penalties(e, q, keys, params)[seeds] if adaptive else None
-        if len(seeds) <= direct_limit:
-            seed_labels = _average_linkage(e[seeds], seed_keys, params.cluster_distance, penalties=penalties)
-        else:
-            seed_labels = _leader_then_link(e[seeds], q[seeds], seed_keys, params.cluster_distance,
-                                            penalties=penalties)
-        labels[seeds] = seed_labels
-    elif len(seeds) == 1:
-        labels[seeds] = 0
-
+def _finalize_clusters(
+    e: np.ndarray,
+    q: np.ndarray,
+    keys: Sequence[Optional[Hashable]],
+    labels: np.ndarray,
+    params: GroupingParams,
+    *,
+    adaptive: bool = False,
+    e2: Optional[np.ndarray] = None,
+    valid_v2: Optional[np.ndarray] = None,
+    build_subs: bool = False,
+) -> List[Cluster]:
+    """Enforce one-face-per-frame, drop tiny clusters, attach loose faces, merge alike groups, and score."""
     # One face per frame per cluster: keep the member closest to the cluster centre
     for lab in set(labels[labels >= 0].tolist()):
         idx = np.where(labels == lab)[0]
@@ -569,8 +680,25 @@ def cluster_faces(embeddings: np.ndarray, qualities: Sequence[float], params: Gr
     loose = np.where(labels < 0)[0]
     if group_labels and len(loose):
         models = build_person_models(e[labels >= 0], labels[labels >= 0].tolist(), q[labels >= 0])
+        has_v2 = e2 is not None and valid_v2 is not None and bool(np.any(valid_v2))
+        if build_subs or has_v2:
+            for lab, m in models.items():
+                if build_subs:
+                    m.sub_protos = build_sub_prototypes(m.members)
+                if has_v2:
+                    idx_lab = np.where(labels == lab)[0]
+                    v2_idx = idx_lab[valid_v2[idx_lab]]
+                    if len(v2_idx):
+                        w = np.clip(q[v2_idx], 0.05, 1.0) ** 2
+                        m.proto_v2 = normalize_rows((e2[v2_idx] * w[:, None]).sum(0))
+                        order = v2_idx[np.argsort(-q[v2_idx])]
+                        m.members_v2 = e2[order]
+                        if build_subs:
+                            m.sub_protos_v2 = build_sub_prototypes(m.members_v2)
+        loose_v2 = e2[loose] if has_v2 and bool(np.any(valid_v2[loose])) else None
         matches = match_faces(e[loose], models, params,
-                             adaptive_qualities=q[loose] if adaptive else None)
+                              adaptive_qualities=q[loose] if adaptive else None,
+                              embeddings_v2=loose_v2)
         for m in matches:
             if m.decision != "auto":
                 continue
@@ -601,6 +729,312 @@ def cluster_faces(embeddings: np.ndarray, qualities: Sequence[float], params: Gr
     return clusters
 
 
+def cluster_faces(embeddings: np.ndarray, qualities: Sequence[float], params: GroupingParams,
+                  frame_keys: Optional[Sequence[Optional[Hashable]]] = None,
+                  direct_limit: int = 2500, *, adaptive: bool = False) -> List[Cluster]:
+    """Groups of faces that look like one person, biggest first. Faces that fit
+    no group are simply left out."""
+    e = normalize_rows(embeddings)
+    n = len(e)
+    if n == 0:
+        return []
+    q = np.asarray(qualities, dtype=np.float32)
+    keys = list(frame_keys) if frame_keys is not None else [None] * n
+
+    seeds = np.where(q >= params.seed_quality)[0]
+    labels = np.full(n, -1, dtype=int)
+    if len(seeds) >= 2:
+        seed_keys = [keys[i] for i in seeds]
+        penalties = _observation_penalties(e, q, keys, params)[seeds] if adaptive else None
+        if len(seeds) <= direct_limit:
+            seed_labels = _average_linkage(e[seeds], seed_keys, params.cluster_distance, penalties=penalties)
+        else:
+            seed_labels = _leader_then_link(e[seeds], q[seeds], seed_keys, params.cluster_distance,
+                                            penalties=penalties)
+        labels[seeds] = seed_labels
+    elif len(seeds) == 1:
+        labels[seeds] = 0
+
+    return _finalize_clusters(e, q, keys, labels, params, adaptive=adaptive)
+
+
+def _mutual_knn_graph(
+    e: np.ndarray,
+    keys: Sequence[Optional[Hashable]],
+    edge_floor: float,
+    k: int = 30,
+    *,
+    penalties: Optional[np.ndarray] = None,
+    e2: Optional[np.ndarray] = None,
+    valid_v2: Optional[np.ndarray] = None,
+    pair_create_bar: float = 1.01,
+) -> List[List[Tuple[int, float]]]:
+    """Chunked exact top-k mutual k-NN graph with shared-neighbor consistency filtering."""
+    m = len(e)
+    if m < 2 or k < 1:
+        return [[] for _ in range(m)]
+    kk = min(k, m - 1)
+    idx_by_key: Dict[Hashable, List[int]] = defaultdict(list)
+    for idx, key in enumerate(keys):
+        if key is not None:
+            idx_by_key[key].append(idx)
+
+    top_sets: List[Dict[int, float]] = [{} for _ in range(m)]
+    has_v2 = e2 is not None and valid_v2 is not None and bool(np.any(valid_v2))
+    for start in range(0, m, 1024):
+        end = min(start + 1024, m)
+        sims = e[start:end] @ e.T
+        if has_v2:
+            sims2 = e2[start:end] @ e2.T
+            both_v2 = valid_v2[start:end, None] & valid_v2[None, :]
+            veto = both_v2 & (np.minimum(sims, sims2) < edge_floor - 0.06)
+            sims = np.where(both_v2, 0.45 * sims + 0.55 * sims2, sims)
+            sims[veto] = -2.0
+        if penalties is not None:
+            sims = sims - np.maximum(penalties[start:end, None], penalties[None, :])
+        sims[np.arange(end - start), np.arange(start, end)] = -2.0
+        for row_idx in range(start, end):
+            key = keys[row_idx]
+            if key is not None:
+                same = idx_by_key[key]
+                if len(same) > 1:
+                    sims[row_idx - start, same] = -2.0
+        if kk < m:
+            top_cols = np.argpartition(sims, m - kk, axis=1)[:, -kk:]
+        else:
+            top_cols = np.broadcast_to(np.arange(m), (end - start, m))
+        row_arange = np.arange(end - start)[:, None]
+        top_vals = sims[row_arange, top_cols]
+        for r in range(end - start):
+            cols = top_cols[r]
+            vals = top_vals[r]
+            valid = vals >= edge_floor
+            if np.any(valid):
+                top_sets[start + r] = {int(c): float(v) for c, v in zip(cols[valid], vals[valid])}
+
+    adj: List[List[Tuple[int, float]]] = [[] for _ in range(m)]
+    for i in range(m):
+        ni = top_sets[i]
+        deg_i = len(ni)
+        if deg_i == 0:
+            continue
+        for j, sim_ij in ni.items():
+            if j <= i:
+                continue
+            nj = top_sets[j]
+            if i not in nj:
+                continue
+            deg_j = len(nj)
+            shared = len(ni.keys() & nj.keys())
+            if deg_i >= 3 and deg_j >= 3 and shared < 1 and sim_ij < pair_create_bar:
+                continue
+            union = deg_i + deg_j - shared
+            jaccard = (shared / union) if union > 0 else 0.0
+            weight = sim_ij * (0.7 + 0.3 * jaccard)
+            adj[i].append((j, weight))
+            adj[j].append((i, weight))
+    return adj
+
+
+def _constrained_label_propagation(
+    adj: List[List[Tuple[int, float]]],
+    q: np.ndarray,
+    keys: Sequence[Optional[Hashable]],
+    max_rounds: int = 25,
+) -> np.ndarray:
+    """Weighted Chinese-Whispers label propagation respecting single-frame uniqueness."""
+    m = len(adj)
+    lab = np.arange(m, dtype=int)
+    label_frames: Dict[int, set] = {
+        i: ({keys[i]} if keys[i] is not None else set()) for i in range(m)
+    }
+    order = sorted(range(m), key=lambda i: (-float(q[i]), i))
+    for _ in range(max_rounds):
+        changed = False
+        for i in order:
+            nbrs = adj[i]
+            if not nbrs:
+                continue
+            weights: Dict[int, float] = defaultdict(float)
+            for j, w in nbrs:
+                weights[int(lab[j])] += w
+            cur = int(lab[i])
+            ki = keys[i]
+            best_label = cur
+            for cand, _ in sorted(weights.items(), key=lambda kv: (-kv[1], kv[0])):
+                if cand == cur:
+                    best_label = cur
+                    break
+                if ki is None or ki not in label_frames[cand]:
+                    best_label = cand
+                    break
+            if best_label != cur:
+                if ki is not None:
+                    label_frames[cur].discard(ki)
+                    label_frames[best_label].add(ki)
+                lab[i] = best_label
+                changed = True
+        if not changed:
+            break
+    return lab
+
+
+def graph_cluster_faces(
+    embeddings: np.ndarray,
+    qualities: Sequence[float],
+    params: GroupingParams,
+    frame_keys: Optional[Sequence[Optional[Hashable]]] = None,
+    *,
+    adaptive: bool = False,
+    embeddings_v2: Optional[np.ndarray] = None,
+    k: int = 30,
+) -> List[Cluster]:
+    """Mutual k-NN + shared-neighbor + constrained label-propagation face clustering (O(N * k) memory)."""
+    e = normalize_rows(embeddings)
+    n = len(e)
+    if n == 0:
+        return []
+    q = np.asarray(qualities, dtype=np.float32)
+    keys = list(frame_keys) if frame_keys is not None else [None] * n
+    e2, valid_v2 = _normalize_valid_rows(embeddings_v2)
+    if e2 is not None and len(e2) != n:
+        raise ValueError(f"embeddings_v2 length ({len(e2)}) must match embeddings ({n})")
+
+    seeds = np.where(q >= params.seed_quality)[0]
+    labels = np.full(n, -1, dtype=int)
+    if len(seeds) >= 2:
+        seed_keys = [keys[i] for i in seeds]
+        penalties = _observation_penalties(e, q, keys, params)[seeds] if adaptive else None
+        edge_floor = 1.0 - params.cluster_distance
+        adj = _mutual_knn_graph(
+            e[seeds],
+            seed_keys,
+            edge_floor,
+            k=k,
+            penalties=penalties,
+            e2=e2[seeds] if e2 is not None else None,
+            valid_v2=valid_v2[seeds] if valid_v2 is not None else None,
+            pair_create_bar=max(params.pair_create_cohesion, 0.55),
+        )
+        labels[seeds] = _constrained_label_propagation(adj, q[seeds], seed_keys, max_rounds=25)
+    elif len(seeds) == 1:
+        labels[seeds] = 0
+
+    return _finalize_clusters(
+        e, q, keys, labels, params,
+        adaptive=adaptive, e2=e2, valid_v2=valid_v2, build_subs=True,
+    )
+
+
+def split_contaminated_person(
+    embeddings: np.ndarray,
+    qualities: Sequence[float],
+    frame_keys: Optional[Sequence[Optional[Hashable]]] = None,
+    confirmed_indices: Sequence[int] = (),
+    *,
+    embeddings_v2: Optional[np.ndarray] = None,
+    min_intruder_size: int = 2,
+) -> Dict[str, object]:
+    """Separate a person's faces into core identity, coherent intruder groups, and clear outliers."""
+    e = normalize_rows(embeddings)
+    n = len(e)
+    if n == 0:
+        return {"core_indices": [], "intruder_groups": [], "outlier_indices": []}
+    q = np.clip(np.asarray(qualities, dtype=np.float32), 0.05, 1.0)
+    keys = list(frame_keys) if frame_keys is not None else [None] * n
+    e2, valid_v2 = _normalize_valid_rows(embeddings_v2)
+    if e2 is not None and len(e2) != n:
+        raise ValueError(f"embeddings_v2 length ({len(e2)}) must match embeddings ({n})")
+    confirmed = {int(i) for i in confirmed_indices if 0 <= int(i) < n}
+
+    if n == 1:
+        return {"core_indices": [0], "intruder_groups": [], "outlier_indices": []}
+
+    adj = _mutual_knn_graph(
+        e,
+        keys,
+        edge_floor=0.42,
+        k=min(30, n - 1),
+        e2=e2,
+        valid_v2=valid_v2,
+        pair_create_bar=0.60,
+    )
+    lab = _constrained_label_propagation(adj, q, keys, max_rounds=25)
+    communities: Dict[int, List[int]] = defaultdict(list)
+    for i, c in enumerate(lab.tolist()):
+        communities[c].append(i)
+
+    core_set: set = set()
+    core_comm_ids: set = set()
+    if confirmed:
+        for cid, idxs in communities.items():
+            if confirmed.intersection(idxs):
+                core_comm_ids.add(cid)
+                core_set.update(idxs)
+    else:
+        best_cid, best_comm = max(
+            communities.items(),
+            key=lambda kv: (float(q[kv[1]].sum()), len(kv[1]), -min(kv[1])),
+        )
+        core_comm_ids.add(best_cid)
+        core_set = set(best_comm)
+
+    core_idx = sorted(core_set)
+    w = q[core_idx] ** 2
+    core_proto = normalize_rows((e[core_idx] * w[:, None]).sum(axis=0))
+    sim_to_core = (e @ core_proto).astype(np.float64)
+
+    has_v2 = e2 is not None and valid_v2 is not None and bool(np.any(valid_v2[core_idx]))
+    if has_v2:
+        v2_core = [i for i in core_idx if valid_v2[i]]
+        w2 = q[v2_core] ** 2
+        core_proto_v2 = normalize_rows((e2[v2_core] * w2[:, None]).sum(axis=0))
+        s2_all = (e2 @ core_proto_v2).astype(np.float64)
+        for i in range(n):
+            if valid_v2[i]:
+                s1 = sim_to_core[i]
+                s2 = s2_all[i]
+                sim_to_core[i] = min(s1, s2) if min(s1, s2) < 0.25 else (0.45 * s1 + 0.55 * s2)
+
+    intruder_groups = []
+    outliers: List[int] = []
+    # Check unconfirmed outliers inside core if core has multiple faces
+    if len(core_set) > 1:
+        for i in list(core_idx):
+            if i not in confirmed and sim_to_core[i] < 0.25 and len(core_set) > 1:
+                core_set.remove(i)
+                outliers.append(i)
+
+    for cid, idxs in communities.items():
+        if cid in core_comm_ids:
+            continue
+        if len(idxs) >= min_intruder_size:
+            members = e[idxs].astype(np.float64)
+            total = members.sum(axis=0)
+            cohesion = (float((total @ total - np.einsum("ij,ij->", members, members)) /
+                              (len(idxs) * (len(idxs) - 1)))
+                        if len(idxs) > 1 else 1.0)
+            mean_sim = float(np.mean([sim_to_core[i] for i in idxs]))
+            intruder_groups.append({
+                "indices": sorted(idxs),
+                "cohesion": round(cohesion, 4),
+                "mean_sim_to_core": round(mean_sim, 4),
+            })
+        else:
+            for i in idxs:
+                if sim_to_core[i] < 0.25:
+                    outliers.append(i)
+                else:
+                    core_set.add(i)
+
+    intruder_groups.sort(key=lambda g: (-len(g["indices"]), -g["cohesion"]))
+    return {
+        "core_indices": sorted(core_set),
+        "intruder_groups": intruder_groups,
+        "outlier_indices": sorted(outliers),
+    }
+
+
 def _merge_alike_groups(e: np.ndarray, q: np.ndarray, keys, labels: np.ndarray, threshold: float) -> np.ndarray:
     """Average linkage stops early on pose-split groups of one person; fold
     groups whose person-pair score clears `threshold` (union-find, best pair
@@ -609,12 +1043,15 @@ def _merge_alike_groups(e: np.ndarray, q: np.ndarray, keys, labels: np.ndarray, 
     if len(labs) < 2:
         return labels
     models = build_person_models(e[labels >= 0], labels[labels >= 0].tolist(), q[labels >= 0])
+    protos = np.stack([models[lab].proto for lab in labs])
+    quick = protos @ protos.T
     pairs = []
-    for i, a in enumerate(labs):
-        for b in labs[i + 1:]:
-            sc = person_pair_score(models[a], models[b])
-            if sc >= threshold:
-                pairs.append((sc, a, b))
+    ii, jj = np.nonzero(np.triu(quick >= threshold - 0.15, 1))
+    for i, j in zip(ii.tolist(), jj.tolist()):
+        a, b = labs[i], labs[j]
+        sc = person_pair_score(models[a], models[b])
+        if sc >= threshold:
+            pairs.append((sc, a, b))
     parent = {lab: lab for lab in labs}
     frames = {lab: {keys[i] for i in np.where(labels == lab)[0] if keys[i] is not None} for lab in labs}
 

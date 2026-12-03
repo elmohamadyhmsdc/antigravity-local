@@ -1,5 +1,6 @@
 import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
+import 'package:antigravity_mobile/data/repositories/app_settings.dart';
 import 'package:antigravity_mobile/data/repositories/identity_groups.dart';
 import 'package:antigravity_mobile/features/people/organize_media_screen.dart';
 import 'package:antigravity_mobile/library_providers.dart';
@@ -35,6 +36,9 @@ void main() {
     final bridge = FakeMediaOrganizer()
       ..seed('42')
       ..seed('43');
+    await AppSettings(
+      env.db,
+    ).setSharedFolderPolicy(SharedFolderPolicy.askManually);
     await env.pump(
       tester,
       extra: [
@@ -57,7 +61,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(check);
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView).last, const Offset(0, 600));
+    await tester.drag(find.byType(CustomScrollView).last, const Offset(0, 600));
     await tester.pumpAndSettle();
     final owner = find.byKey(ValueKey('organize-owner-$shared-null'));
     await tester.scrollUntilVisible(
@@ -141,6 +145,9 @@ void main() {
       await seedFace(env.db, mediaId: media, personId: luffy);
       await seedFace(env.db, mediaId: media, personId: zoro);
       final bridge = FakeMediaOrganizer()..seed('42');
+      await AppSettings(
+        env.db,
+      ).setSharedFolderPolicy(SharedFolderPolicy.askManually);
       await env.pump(
         tester,
         extra: [
@@ -204,6 +211,9 @@ void main() {
       final media = await seedMedia(env.db, asset: '42');
       await seedFace(env.db, mediaId: media, personId: person);
       final bridge = FakeMediaOrganizer()..seed('42');
+      await AppSettings(
+        env.db,
+      ).setSharedFolderPolicy(SharedFolderPolicy.askManually);
       await env.pump(
         tester,
         extra: [

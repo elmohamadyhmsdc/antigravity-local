@@ -8343,6 +8343,426 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Moved to {name}'**
   String reassignedToPerson(String name);
+
+  /// No description provided for @peopleFocusMain.
+  ///
+  /// In en, this message translates to:
+  /// **'Focus: Main'**
+  String get peopleFocusMain;
+
+  /// No description provided for @peopleMinorHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Background & minor (1 hidden)} other{Background & minor ({count} hidden)}}'**
+  String peopleMinorHidden(int count);
+
+  /// No description provided for @peopleMinorShown.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Background & minor (1 shown)} other{Background & minor ({count} shown)}}'**
+  String peopleMinorShown(int count);
+
+  /// No description provided for @smartCollectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart Collect'**
+  String get smartCollectTitle;
+
+  /// No description provided for @smartCollectEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching faces found'**
+  String get smartCollectEmpty;
+
+  /// No description provided for @smartCollectEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan more photos or confirm existing faces to improve discovery.'**
+  String get smartCollectEmptyBody;
+
+  /// No description provided for @smartCollectAlmostCertain.
+  ///
+  /// In en, this message translates to:
+  /// **'Almost certain ({count})'**
+  String smartCollectAlmostCertain(int count);
+
+  /// No description provided for @smartCollectLikely.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely ({count})'**
+  String smartCollectLikely(int count);
+
+  /// No description provided for @smartCollectToughAngles.
+  ///
+  /// In en, this message translates to:
+  /// **'Tough angles ({count})'**
+  String smartCollectToughAngles(int count);
+
+  /// No description provided for @smartCollectConfirmAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm & Add {count}'**
+  String smartCollectConfirmAdd(int count);
+
+  /// No description provided for @smartCollectRejectSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject {count}'**
+  String smartCollectRejectSelected(int count);
+
+  /// No description provided for @smartCollectRejectUnchecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject unchecked in Almost certain'**
+  String get smartCollectRejectUnchecked;
+
+  /// No description provided for @smartCollectAddedSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{added, plural, =1{Added 1 face} other{Added {added} faces}} · {strong} new strong matches'**
+  String smartCollectAddedSummary(int added, int strong);
+
+  /// No description provided for @smartCollectMoveToFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to Folder'**
+  String get smartCollectMoveToFolder;
+
+  /// No description provided for @mergeRadarTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge Radar'**
+  String get mergeRadarTitle;
+
+  /// No description provided for @mergeRadarSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed clusters that look like this person'**
+  String get mergeRadarSubtitle;
+
+  /// No description provided for @mergeRadarButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge selected ({count})'**
+  String mergeRadarButton(int count);
+
+  /// No description provided for @mergeRadarMerged.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Merged 1 cluster} other{Merged {count} clusters}}'**
+  String mergeRadarMerged(int count);
+
+  /// No description provided for @collectInspectPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Inspect photo'**
+  String get collectInspectPhoto;
+
+  /// No description provided for @collectClearSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get collectClearSelection;
+
+  /// No description provided for @puritySplitTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean Mix-ups'**
+  String get puritySplitTitle;
+
+  /// No description provided for @purityCoreTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Core Identity'**
+  String get purityCoreTitle;
+
+  /// No description provided for @purityCoreStats.
+  ///
+  /// In en, this message translates to:
+  /// **'{faces} faces · {confirmed} confirmed'**
+  String purityCoreStats(int faces, int confirmed);
+
+  /// No description provided for @purityCleanTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No mix-ups detected'**
+  String get purityCleanTitle;
+
+  /// No description provided for @purityCleanBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Every visible face on this identity fits together cleanly.'**
+  String get purityCleanBody;
+
+  /// No description provided for @purityMixupGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Possible mix-up group'**
+  String get purityMixupGroup;
+
+  /// No description provided for @purityGroupStats.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} faces · {percent}% match to core'**
+  String purityGroupStats(int count, int percent);
+
+  /// No description provided for @puritySplitToNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Split to new person'**
+  String get puritySplitToNew;
+
+  /// No description provided for @purityNotThisPerson.
+  ///
+  /// In en, this message translates to:
+  /// **'Not this person'**
+  String get purityNotThisPerson;
+
+  /// No description provided for @purityKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep'**
+  String get purityKeep;
+
+  /// No description provided for @purityCleanAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean all mix-ups'**
+  String get purityCleanAll;
+
+  /// No description provided for @purityOutliersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Isolated outliers ({count})'**
+  String purityOutliersTitle(int count);
+
+  /// No description provided for @purityOutliersHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Single faces that do not resemble the core identity.'**
+  String get purityOutliersHint;
+
+  /// No description provided for @sharedFolderPolicyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared-photo folder rule'**
+  String get sharedFolderPolicyTitle;
+
+  /// No description provided for @sharedFolderPolicyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How photos and videos with multiple named people are placed into folders.'**
+  String get sharedFolderPolicyHint;
+
+  /// No description provided for @sharedFolderPolicySmartShared.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart shared folders'**
+  String get sharedFolderPolicySmartShared;
+
+  /// No description provided for @sharedFolderPolicySmartSharedDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Recurring pairs ({count}+ files) get Shared/A & B/; other group photos go to Shared/Group Photos/.'**
+  String sharedFolderPolicySmartSharedDesc(int count);
+
+  /// No description provided for @sharedFolderPolicySingleShared.
+  ///
+  /// In en, this message translates to:
+  /// **'Single Shared folder'**
+  String get sharedFolderPolicySingleShared;
+
+  /// No description provided for @sharedFolderPolicySingleSharedDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Move all multi-person photos into one Shared/ folder.'**
+  String get sharedFolderPolicySingleSharedDesc;
+
+  /// No description provided for @sharedFolderPolicyPrimaryOwner.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary person\'s folder'**
+  String get sharedFolderPolicyPrimaryOwner;
+
+  /// No description provided for @sharedFolderPolicyPrimaryOwnerDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Place shared photos in the main person\'s solo folder.'**
+  String get sharedFolderPolicyPrimaryOwnerDesc;
+
+  /// No description provided for @sharedFolderPolicyAskManually.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask for each photo'**
+  String get sharedFolderPolicyAskManually;
+
+  /// No description provided for @sharedFolderPolicyAskManuallyDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait until you pick one owner on the Organize screen.'**
+  String get sharedFolderPolicyAskManuallyDesc;
+
+  /// No description provided for @keepOriginalFilenamesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep original filenames'**
+  String get keepOriginalFilenamesTitle;
+
+  /// No description provided for @keepOriginalFilenamesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the camera or original file name instead of renaming with person sequence numbers.'**
+  String get keepOriginalFilenamesHint;
+
+  /// No description provided for @organizePolicyLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared photos'**
+  String get organizePolicyLabel;
+
+  /// No description provided for @organizePolicyShortSmart.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart Shared'**
+  String get organizePolicyShortSmart;
+
+  /// No description provided for @organizePolicyShortSingle.
+  ///
+  /// In en, this message translates to:
+  /// **'Single Shared'**
+  String get organizePolicyShortSingle;
+
+  /// No description provided for @organizePolicyShortPrimary.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary Owner'**
+  String get organizePolicyShortPrimary;
+
+  /// No description provided for @organizePolicyShortAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask'**
+  String get organizePolicyShortAsk;
+
+  /// No description provided for @organizeSummaryReady.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} ready'**
+  String organizeSummaryReady(int count);
+
+  /// No description provided for @organizeSummaryAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} already'**
+  String organizeSummaryAlready(int count);
+
+  /// No description provided for @organizeSummaryChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} choose'**
+  String organizeSummaryChoose(int count);
+
+  /// No description provided for @organizeSummarySkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} skipped'**
+  String organizeSummarySkipped(int count);
+
+  /// No description provided for @organizeDestinationsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No destinations} =1{1 destination folder} other{{count} destination folders}}'**
+  String organizeDestinationsCount(int count);
+
+  /// No description provided for @organizeClearFolderFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'All folders'**
+  String get organizeClearFolderFilter;
+
+  /// No description provided for @organizeFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All ({count})'**
+  String organizeFilterAll(int count);
+
+  /// No description provided for @organizeFilterReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready ({count})'**
+  String organizeFilterReady(int count);
+
+  /// No description provided for @organizeFilterChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose ({count})'**
+  String organizeFilterChoose(int count);
+
+  /// No description provided for @organizeFilterAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'Already ({count})'**
+  String organizeFilterAlready(int count);
+
+  /// No description provided for @organizeFilteredEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No files match the current filter.'**
+  String get organizeFilteredEmpty;
+
+  /// No description provided for @organizeSharedFolderDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared folder'**
+  String get organizeSharedFolderDestination;
+
+  /// No description provided for @glintUpgradeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade face accuracy (GlintR100)'**
+  String get glintUpgradeTitle;
+
+  /// No description provided for @glintUpgradeProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{upgraded} / {total} upgraded'**
+  String glintUpgradeProgress(int upgraded, int total);
+
+  /// No description provided for @glintUpgradeAllDone.
+  ///
+  /// In en, this message translates to:
+  /// **'All {total} faces upgraded'**
+  String glintUpgradeAllDone(int total);
+
+  /// No description provided for @glintUpgradeNoFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'No faces to upgrade yet'**
+  String get glintUpgradeNoFaces;
+
+  /// No description provided for @glintUpgradeBadgeReady.
+  ///
+  /// In en, this message translates to:
+  /// **'GlintR100 ready'**
+  String get glintUpgradeBadgeReady;
+
+  /// No description provided for @glintUpgradeNeedsPc.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair and connect your PC to upgrade'**
+  String get glintUpgradeNeedsPc;
+
+  /// No description provided for @glintUpgradeModelMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'GlintR100 model is not installed on your PC'**
+  String get glintUpgradeModelMissing;
+
+  /// No description provided for @glintUpgradeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get glintUpgradeStart;
 }
 
 class _AppLocalizationsDelegate

@@ -1,36 +1,24 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
 import '../../data/db/app_database.dart';
 import '../../data/platform/media_organizer.dart';
+import '../../data/repositories/app_settings.dart';
 import '../library_action.dart';
+import 'folder_routing_policy.dart';
 
-/// A readable, portable single path component; never accepts a path supplied as a name.
-String organizationSegment(String name, {String fallback = 'Unnamed'}) {
-  var value = name
-      .trim()
-      .replaceAll(RegExp(r'[\x00-\x1f/\\:*?"<>|]'), '_')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
-  if (value.isEmpty) value = fallback;
-  final out = StringBuffer();
-  var bytes = 0;
-  for (final rune in value.runes) {
-    final character = String.fromCharCode(rune);
-    final size = utf8.encode(character).length;
-    if (bytes + size > 80) break;
-    out.write(character);
-    bytes += size;
-  }
-  return out.toString();
-}
-
-bool canOrganizePerson(PersonRow? person) =>
-    person != null &&
-    person.kind == 'person' &&
-    (person.name ?? '').trim().isNotEmpty;
+export 'folder_routing_policy.dart'
+    show
+        FolderBreakdownEntry,
+        FolderLayout,
+        FolderRoute,
+        FolderRouteKind,
+        OrganizePlanSummary,
+        OrganizeRoutingConfig,
+        canOrganizePerson,
+        organizationSegment,
+        summarizePlanEntries;
 
 class PersonOrganizeItem {
   const PersonOrganizeItem({
@@ -41,7 +29,9 @@ class PersonOrganizeItem {
     required this.sequence,
     required this.request,
     required this.status,
+    this.route,
   });
+
   final MediaRow media;
   final List<PersonRow> owners;
   final OriginalMediaInfo? source;
@@ -49,9 +39,16 @@ class PersonOrganizeItem {
   final int sequence;
   final OriginalMediaMove? request;
   final String status;
+  final FolderRoute? route;
+
   bool get canApply =>
       request != null && (status == 'ready' || status == 'already');
 }
+
+OrganizePlanSummary summarizeOrganizePlan(List<PersonOrganizeItem> items) =>
+    summarizePlanEntries(
+      items.map((i) => (status: i.status, targetPath: i.request?.targetPath)),
+    );
 
 class PersonMediaOrganizer {
   PersonMediaOrganizer({
@@ -61,7 +58,12 @@ class PersonMediaOrganizer {
     this.afterMove,
     this.rootFolder,
     this.runExclusive,
+    this.sharedFolderPolicy = SharedFolderPolicy.askManually,
+    this.sharedPairMinMedia = 3,
+    this.keepOriginalFilenames = false,
+    this.routingConfigReader,
   });
+
   final AppDatabase db;
   final MediaOrganizerBridge bridge;
   final LibraryActionRunner? runExclusive;
@@ -73,8 +75,32 @@ class PersonMediaOrganizer {
   static const topRoot = 'Your Gallery/';
   final Future<void> Function()? beforeMove;
   final FutureOr<void> Function()? afterMove;
+  final SharedFolderPolicy sharedFolderPolicy;
+  final int sharedPairMinMedia;
+  final bool keepOriginalFilenames;
+  final Future<OrganizeRoutingConfig> Function()? routingConfigReader;
   bool _busy = false;
   bool get isRunning => _busy;
+
+  Future<OrganizeRoutingConfig> readRoutingConfig({
+    SharedFolderPolicy? policyOverride,
+    bool? keepOriginalFilenamesOverride,
+  }) async {
+    final base = await (routingConfigReader?.call() ??
+        Future.value(
+          OrganizeRoutingConfig(
+            policy: sharedFolderPolicy,
+            sharedPairMinMedia: sharedPairMinMedia,
+            keepOriginalFilenames: keepOriginalFilenames,
+          ),
+        ));
+    return OrganizeRoutingConfig(
+      policy: policyOverride ?? base.policy,
+      sharedPairMinMedia: base.sharedPairMinMedia,
+      keepOriginalFilenames:
+          keepOriginalFilenamesOverride ?? base.keepOriginalFilenames,
+    );
+  }
 
   Future<int?> pruneEmptyFolders() async {
     final storage = bridge;
@@ -139,35 +165,154 @@ class PersonMediaOrganizer {
       if (canOrganizePerson(row)) row.id,
   };
 
-  Future<_FolderIndex> _folders() async => _FolderIndex(
+  Future<FolderLayout> _folders() async => FolderLayout(
     await (rootFolder?.call() ?? Future.value(dcimRoot)),
     await db.select(db.identityGroups).get(),
     await db.select(db.persons).get(),
   );
 
+  Future<Map<String, int>> _pairCountsForScopedMedia(
+    Map<int, Set<int>> scopedOwnersByMedia,
+    FolderLayout layout,
+  ) async {
+    final pairPeople = <int>{
+      for (final owners in scopedOwnersByMedia.values)
+        if (owners.length == 2) ...owners,
+    };
+    if (pairPeople.isEmpty) return const {};
+
+    final personMediaHits = <int, int>{};
+    for (final row in await _linksFor('person_id', pairPeople)) {
+      final mediaId = row.read<int>('media_id');
+      personMediaHits[mediaId] = (personMediaHits[mediaId] ?? 0) + 1;
+    }
+    final sharedCandidateMedia = [
+      for (final e in personMediaHits.entries)
+        if (e.value >= 2) e.key,
+    ];
+    if (sharedCandidateMedia.isEmpty) return const {};
+
+    final allOwners = await ownersForMedia(sharedCandidateMedia);
+    final namedSets = [
+      for (final set in allOwners.values)
+        [
+          for (final id in set)
+            if (layout.people.containsKey(id)) id,
+        ],
+    ];
+    return computePairFrequencies(namedSets);
+  }
+
+  Future<Map<int, int>> _personFaceCounts() async {
+    final rows = await db
+        .customSelect(
+          'SELECT person_id, COUNT(*) AS cnt FROM faces '
+          'WHERE person_id IS NOT NULL AND hidden = 0 '
+          "AND ownership IS NOT 'none' GROUP BY person_id",
+          readsFrom: {db.faces},
+        )
+        .get();
+    return {
+      for (final r in rows) r.read<int>('person_id'): r.read<int>('cnt'),
+    };
+  }
+
+  Future<Map<int, Map<int, double>>> _faceAreasForMedia(
+    Iterable<int> mediaIds,
+  ) async {
+    final ids = mediaIds.toSet().toList();
+    if (ids.isEmpty) return const {};
+    final out = <int, Map<int, double>>{};
+    for (var i = 0; i < ids.length; i += 300) {
+      final chunk = ids.skip(i).take(300).toList();
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      final rows = await db
+          .customSelect(
+            'SELECT d.media_id, f.person_id, '
+            'MAX(d.w * d.h) AS area '
+            'FROM media_detections d '
+            "JOIN faces f ON d.kind = 'f' AND f.id = d.ref_id "
+            "WHERE d.media_id IN ($placeholders) AND f.person_id IS NOT NULL "
+            "AND f.hidden = 0 AND f.ownership IS NOT 'none' "
+            'GROUP BY d.media_id, f.person_id '
+            'UNION ALL '
+            'SELECT media_id, person_id, MAX(bbox_w * bbox_h) AS area '
+            'FROM faces WHERE media_id IN ($placeholders) '
+            "AND person_id IS NOT NULL AND hidden = 0 AND ownership IS NOT 'none' "
+            'GROUP BY media_id, person_id',
+            variables: [
+              for (final id in chunk) Variable.withInt(id),
+              for (final id in chunk) Variable.withInt(id),
+            ],
+            readsFrom: {db.mediaDetections, db.faces},
+          )
+          .get();
+      for (final row in rows) {
+        final mediaId = row.read<int>('media_id');
+        final personId = row.read<int>('person_id');
+        final area = row.readNullable<double>('area') ?? 0.0;
+        final byPerson = out.putIfAbsent(mediaId, () => {});
+        if ((byPerson[personId] ?? 0.0) < area) {
+          byPerson[personId] = area;
+        }
+      }
+    }
+    return out;
+  }
+
   Future<List<PersonOrganizeItem>> plan(
     Set<int> personIds, {
     Map<int, int?> choices = const {},
     Set<int>? mediaIds,
+    SharedFolderPolicy? policyOverride,
+    bool? keepOriginalFilenamesOverride,
+    Map<int, Map<int, double>> faceAreasByMedia = const {},
   }) async {
     if (personIds.isEmpty) return [];
     final layout = await _folders();
-    final peopleById = {
+    final config = await readRoutingConfig(
+      policyOverride: policyOverride,
+      keepOriginalFilenamesOverride: keepOriginalFilenamesOverride,
+    );
+    final requestedPeople = {
       for (final id in personIds)
-        if (layout.people[id] case final person?) id: person,
+        if (layout.people[id] != null) id: layout.people[id]!,
     };
-    if (peopleById.isEmpty) return [];
-    final links = mediaIds == null
-        ? await _linksFor('person_id', peopleById.keys)
-        : await _linksFor('media_id', mediaIds);
+    if (requestedPeople.isEmpty) return [];
+
+    final Set<int> targetMediaIds;
+    final List<QueryRow> allLinks;
+    if (mediaIds == null) {
+      final scopedLinks = await _linksFor('person_id', requestedPeople.keys);
+      targetMediaIds = {
+        for (final link in scopedLinks) link.read<int>('media_id'),
+      };
+      if (targetMediaIds.isEmpty) return [];
+      allLinks = await _linksFor('media_id', targetMediaIds);
+    } else {
+      if (mediaIds.isEmpty) return [];
+      allLinks = await _linksFor('media_id', mediaIds);
+      targetMediaIds = {
+        for (final link in allLinks)
+          if (requestedPeople.containsKey(link.readNullable<int>('person_id')))
+            link.read<int>('media_id'),
+      };
+      if (targetMediaIds.isEmpty) return [];
+    }
+
+    // Collect ALL named owners of every planned media item so single-person
+    // organization still knows about co-occurring named people.
     final ownersByMedia = <int, Set<int>>{};
-    for (final link in links) {
+    for (final link in allLinks) {
       final person = link.readNullable<int>('person_id');
       final mediaId = link.read<int>('media_id');
-      if (person != null && peopleById.containsKey(person)) {
+      if (!targetMediaIds.contains(mediaId)) continue;
+      if (person != null && layout.people.containsKey(person)) {
         ownersByMedia.putIfAbsent(mediaId, () => {}).add(person);
       }
     }
+    if (ownersByMedia.isEmpty) return [];
+
     final media = <MediaRow>[];
     final ids = ownersByMedia.keys.toList();
     for (var i = 0; i < ids.length; i += 300) {
@@ -181,6 +326,35 @@ class PersonMediaOrganizer {
       final date = (a.takenAt ?? a.id).compareTo(b.takenAt ?? b.id);
       return date == 0 ? a.id.compareTo(b.id) : date;
     });
+
+    final pairCounts = config.policy == SharedFolderPolicy.smartShared
+        ? (mediaIds == null
+              ? computePairFrequencies(ownersByMedia.values)
+              : await _pairCountsForScopedMedia(ownersByMedia, layout))
+        : const <String, int>{};
+
+    final multiOwnerMediaIds = [
+      for (final entry in ownersByMedia.entries)
+        if (entry.value.length > 1) entry.key,
+    ];
+    final Map<int, int> personFaceCounts;
+    final Map<int, Map<int, double>> resolvedFaceAreas;
+    if (config.policy == SharedFolderPolicy.primaryOwner &&
+        multiOwnerMediaIds.isNotEmpty) {
+      personFaceCounts = await _personFaceCounts();
+      final missingAreas = [
+        for (final id in multiOwnerMediaIds)
+          if (!faceAreasByMedia.containsKey(id)) id,
+      ];
+      resolvedFaceAreas = {
+        ...faceAreasByMedia,
+        if (missingAreas.isNotEmpty) ...await _faceAreasForMedia(missingAreas),
+      };
+    } else {
+      personFaceCounts = const {};
+      resolvedFaceAreas = faceAreasByMedia;
+    }
+
     final originals = <String, OriginalMediaInfo>{};
     for (var i = 0; i < media.length; i += 1000) {
       for (final original in await bridge.inspect([
@@ -192,27 +366,31 @@ class PersonMediaOrganizer {
     }
     final journal = await db.select(db.personMediaMoves).get();
     final oldByMedia = {for (final j in journal) j.mediaId: j};
-    final pendingOwners = await ownersForMedia([
-      for (final j in journal)
-        if (j.state == 'pending' && ownersByMedia.containsKey(j.mediaId))
-          j.mediaId,
-    ]);
     final next = <String, int>{};
     for (final j in journal) {
-      final key = '${j.personId}:${j.mediaKind}';
+      final key = j.personId != null
+          ? '${j.personId}:${j.mediaKind}'
+          : 'path:${j.targetPath}:${j.mediaKind}';
       if ((next[key] ?? 0) < j.sequence) next[key] = j.sequence;
     }
+
+    final plannedTargets = <String>{};
     final output = <PersonOrganizeItem>[];
     for (final m in media) {
-      final owners = [for (final id in ownersByMedia[m.id]!) peopleById[id]!];
-      final owner = choices.containsKey(m.id)
-          ? choices[m.id]
-          : owners.length == 1
-          ? owners.single.id
-          : null;
-      final selected = owners.where((p) => p.id == owner).firstOrNull;
+      final ownerIds = ownersByMedia[m.id]!.toList()..sort();
+      final owners = [for (final id in ownerIds) layout.people[id]!];
+      final route = layout.resolve(
+        owners: owners,
+        policy: config.policy,
+        sharedPairMinMedia: config.sharedPairMinMedia,
+        pairCounts: pairCounts,
+        explicitChoice: choices[m.id],
+        hasExplicitChoiceKey: choices.containsKey(m.id),
+        faceAreas: resolvedFaceAreas[m.id] ?? const {},
+        personFaceCounts: personFaceCounts,
+      );
       final source = originals[m.assetId];
-      String status = selected == null
+      String status = !route.isResolved
           ? 'choose_owner'
           : source?.available != true
           ? 'missing'
@@ -225,69 +403,83 @@ class PersonMediaOrganizer {
       final prior = oldByMedia[m.id];
       if (prior != null &&
           prior.state == 'pending' &&
-          pendingOwners[m.id]?.contains(prior.personId) == true &&
+          (prior.personId == null ||
+              ownersByMedia[m.id]?.contains(prior.personId) == true) &&
           layout.accepts(
             prior.personId,
             prior.mediaKind,
             prior.targetPath,
             prior.targetName,
+            mediaOwners: owners,
+            policy: config.policy,
+            keepOriginalFilenames: config.keepOriginalFilenames,
           )) {
         status = 'pending';
       }
       var sequence = 0;
       OriginalMediaMove? request;
-      if (selected != null && source?.available == true && status == 'ready') {
-        final key = '${selected.id}:${m.kind}';
-        if (prior != null && prior.personId == selected.id) {
+      if (route.isResolved && source?.available == true && status == 'ready') {
+        final targetPath = route.targetPath!;
+        final seqKey = '${route.sequenceKeyPrefix}:${m.kind}';
+        if (prior != null &&
+            prior.personId == route.ownerId &&
+            prior.targetPath == targetPath &&
+            prior.mediaKind == m.kind) {
           sequence = prior.sequence;
         } else {
-          sequence = (next[key] ?? 0) + 1;
-          next[key] = sequence;
+          sequence = (next[seqKey] ?? 0) + 1;
+          next[seqKey] = sequence;
         }
-        final extension = source!.name.contains('.')
-            ? source.name.split('.').last.toLowerCase()
-            : const {
-                    'image/jpeg': 'jpg',
-                    'image/png': 'png',
-                    'image/heic': 'heic',
-                    'image/heif': 'heif',
-                    'image/webp': 'webp',
-                    'image/avif': 'avif',
-                    'image/gif': 'gif',
-                    'video/mp4': 'mp4',
-                    'video/quicktime': 'mov',
-                    'video/x-matroska': 'mkv',
-                    'video/webm': 'webm',
-                  }[source.mimeType] ??
-                  '';
-        if (!RegExp(r'^[a-z0-9]{1,12}$').hasMatch(extension)) {
+        final extension = resolveMediaExtension(source!.name, source.mimeType);
+        if (extension == null) {
           status = 'unsupported';
+        } else {
+          final prefix = route.filePrefix(m.kind);
+          var name = layout.buildTargetFileName(
+            route: route,
+            mediaKind: m.kind,
+            sourceName: source.name,
+            extension: extension,
+            sequence: sequence,
+            keepOriginalFilenames: config.keepOriginalFilenames,
+          );
+          if (!config.keepOriginalFilenames &&
+              prior != null &&
+              prior.targetPath == targetPath &&
+              source.name == prior.targetName &&
+              prior.targetName.startsWith(prefix)) {
+            name = prior.targetName;
+          } else if (config.keepOriginalFilenames &&
+              source.path == targetPath &&
+              source.name.endsWith('_m${m.id}.$extension')) {
+            name = source.name;
+          }
+
+          final targetKey = '${targetPath.toLowerCase()}|${name.toLowerCase()}';
+          if (plannedTargets.contains(targetKey)) {
+            final dot = name.lastIndexOf('.');
+            name =
+                '${name.substring(0, dot)}_m${m.id}.${name.substring(dot + 1)}';
+          }
+          plannedTargets.add('${targetPath.toLowerCase()}|${name.toLowerCase()}');
+          request = OriginalMediaMove(
+            asset: OrganizeAsset(m.assetId, m.kind),
+            source: source,
+            targetName: name,
+            targetPath: targetPath,
+          );
         }
-        final path = layout.path(selected);
-        final prefix = layout.filePrefix(selected, m.kind);
-        var name = '$prefix${sequence.toString().padLeft(4, '0')}.$extension';
-        if (prior != null &&
-            prior.targetPath == path &&
-            source.name == prior.targetName &&
-            prior.targetName.startsWith(prefix)) {
-          name = prior.targetName;
-        }
-        request = OriginalMediaMove(
-          asset: OrganizeAsset(m.assetId, m.kind),
-          source: source,
-          targetName: name,
-          targetPath: path,
-        );
       }
       output.add(
         PersonOrganizeItem(
           media: m,
           owners: owners,
           source: source,
-          ownerId: selected?.id,
+          ownerId: route.ownerId,
           sequence: sequence,
           request: request,
           status: status,
+          route: route.isResolved ? route : null,
         ),
       );
     }
@@ -321,6 +513,7 @@ class PersonMediaOrganizer {
           status: item.status == 'ready'
               ? statuses[item.media.assetId] ?? 'failed'
               : item.status,
+          route: item.route,
         ),
     ];
     if (!resolveCollisions || !checked.any((i) => i.status == 'conflict')) {
@@ -340,6 +533,7 @@ class PersonMediaOrganizer {
             ownerId: item.ownerId,
             sequence: item.sequence,
             status: 'ready',
+            route: item.route,
             request: OriginalMediaMove(
               asset: item.request!.asset,
               source: item.request!.source,
@@ -354,6 +548,7 @@ class PersonMediaOrganizer {
 
   Future<List<PersonOrganizeItem>> pending() async {
     final layout = await _folders();
+    final config = await readRoutingConfig();
     final records = await (db.select(
       db.personMediaMoves,
     )..where((m) => m.state.equals('pending'))).get();
@@ -364,12 +559,48 @@ class PersonMediaOrganizer {
         db.media,
       )..where((m) => m.id.equals(j.mediaId))).getSingleOrNull();
       if (media == null || media.assetId != j.assetId) continue;
-      final owner = layout.people[j.personId];
-      if (owner == null ||
-          owners[j.mediaId]?.contains(owner.id) != true ||
-          !layout.accepts(owner.id, j.mediaKind, j.targetPath, j.targetName)) {
-        continue;
+      final mediaOwners = [
+        for (final id in owners[j.mediaId] ?? const <int>{})
+          ?layout.people[id],
+      ];
+      final bool accepted;
+      if (j.personId != null) {
+        final owner = layout.people[j.personId];
+        accepted =
+            owner != null &&
+            owners[j.mediaId]?.contains(owner.id) == true &&
+            layout.accepts(
+              owner.id,
+              j.mediaKind,
+              j.targetPath,
+              j.targetName,
+              mediaOwners: mediaOwners,
+              policy: config.policy,
+              keepOriginalFilenames: config.keepOriginalFilenames,
+            );
+      } else {
+        accepted =
+            mediaOwners.length >= 2 &&
+            (layout.accepts(
+                  null,
+                  j.mediaKind,
+                  j.targetPath,
+                  j.targetName,
+                  mediaOwners: mediaOwners,
+                  policy: SharedFolderPolicy.smartShared,
+                  keepOriginalFilenames: config.keepOriginalFilenames,
+                ) ||
+                layout.accepts(
+                  null,
+                  j.mediaKind,
+                  j.targetPath,
+                  j.targetName,
+                  mediaOwners: mediaOwners,
+                  policy: SharedFolderPolicy.singleShared,
+                  keepOriginalFilenames: config.keepOriginalFilenames,
+                ));
       }
+      if (!accepted) continue;
       final source = OriginalMediaInfo(
         assetId: j.assetId,
         name: j.sourceName,
@@ -380,7 +611,9 @@ class PersonMediaOrganizer {
       items.add(
         PersonOrganizeItem(
           media: media,
-          owners: [owner],
+          owners: j.personId != null
+              ? [layout.people[j.personId]!]
+              : mediaOwners,
           source: source,
           ownerId: j.personId,
           sequence: j.sequence,
@@ -443,13 +676,29 @@ class PersonMediaOrganizer {
   Future<List<OriginalMoveResult>> apply(
     List<PersonOrganizeItem> items, {
     void Function(int, int)? onProgress,
+    SharedFolderPolicy? policyOverride,
+    bool? keepOriginalFilenamesOverride,
   }) =>
-      runExclusive?.call(() => _apply(items, onProgress: onProgress)) ??
-      _apply(items, onProgress: onProgress);
+      runExclusive?.call(
+        () => _apply(
+          items,
+          onProgress: onProgress,
+          policyOverride: policyOverride,
+          keepOriginalFilenamesOverride: keepOriginalFilenamesOverride,
+        ),
+      ) ??
+      _apply(
+        items,
+        onProgress: onProgress,
+        policyOverride: policyOverride,
+        keepOriginalFilenamesOverride: keepOriginalFilenamesOverride,
+      );
 
   Future<List<OriginalMoveResult>> _apply(
     List<PersonOrganizeItem> items, {
     void Function(int, int)? onProgress,
+    SharedFolderPolicy? policyOverride,
+    bool? keepOriginalFilenamesOverride,
   }) async {
     if (_busy) throw StateError('A media move is already running');
     final approved = items.where((i) => i.canApply).toList();
@@ -459,18 +708,32 @@ class PersonMediaOrganizer {
     try {
       await beforeMove?.call();
       final layout = await _folders();
+      final config = await readRoutingConfig(
+        policyOverride: policyOverride,
+        keepOriginalFilenamesOverride: keepOriginalFilenamesOverride,
+      );
       final owners = await ownersForMedia(
         approved.map((item) => item.media.id),
       );
       final selected = <PersonOrganizeItem>[];
       for (final item in approved) {
         final request = item.request!;
-        if (owners[item.media.id]?.contains(item.ownerId) == true &&
+        final ownerIds = owners[item.media.id] ?? const <int>{};
+        final mediaOwners = [
+          for (final id in ownerIds) ?layout.people[id],
+        ];
+        final validOwner = item.ownerId != null
+            ? ownerIds.contains(item.ownerId)
+            : mediaOwners.length >= 2;
+        if (validOwner &&
             layout.accepts(
               item.ownerId,
               item.media.kind,
               request.targetPath,
               request.targetName,
+              mediaOwners: mediaOwners,
+              policy: config.policy,
+              keepOriginalFilenames: config.keepOriginalFilenames,
             )) {
           selected.add(item);
         } else {
@@ -588,63 +851,5 @@ class PersonMediaOrganizer {
       await afterMove?.call();
     }
     return results;
-  }
-}
-
-class _FolderIndex {
-  _FolderIndex(
-    this.root,
-    List<IdentityGroupRow> groupRows,
-    List<PersonRow> rows,
-  ) : groups = {for (final group in groupRows) group.id: group},
-      people = {
-        for (final row in rows)
-          if (canOrganizePerson(row)) row.id: row,
-      };
-
-  final String root;
-  final Map<int, IdentityGroupRow> groups;
-  final Map<int, PersonRow> people;
-
-  final _paths = <int, String>{};
-
-  String path(PersonRow person) => _paths.putIfAbsent(person.id, () {
-    final group = groups[person.groupId];
-    var category = '';
-    if (group != null) {
-      final base = organizationSegment(group.name);
-      final duplicate = groups.values.any(
-        (g) =>
-            g.id != group.id &&
-            organizationSegment(g.name).toLowerCase() == base.toLowerCase(),
-      );
-      category = duplicate ? '${base}_${group.id}/' : '$base/';
-    }
-    final base = organizationSegment(person.name!);
-    final duplicate = people.values.any(
-      (p) =>
-          p.id != person.id &&
-          p.groupId == person.groupId &&
-          organizationSegment(p.name!).toLowerCase() == base.toLowerCase(),
-    );
-    final folder = duplicate ? '${base}_${person.id}' : base;
-    return '$root$category$folder/';
-  });
-
-  String filePrefix(PersonRow person, String kind) {
-    final name = organizationSegment(person.name!).replaceAll(' ', '_');
-    return '${name}_${kind == 'video' ? 'video' : 'image'}_';
-  }
-
-  bool accepts(
-    int? ownerId,
-    String kind,
-    String targetPath,
-    String targetName,
-  ) {
-    final owner = people[ownerId];
-    return owner != null &&
-        path(owner) == targetPath &&
-        targetName.startsWith(filePrefix(owner, kind));
   }
 }

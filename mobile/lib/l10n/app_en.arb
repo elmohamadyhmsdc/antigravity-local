@@ -2730,5 +2730,262 @@
         "type": "String"
       }
     }
-  }
+  },
+  "peopleFocusMain": "Focus: Main",
+  "peopleMinorHidden": "{count, plural, =1{Background & minor (1 hidden)} other{Background & minor ({count} hidden)}}",
+  "@peopleMinorHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "peopleMinorShown": "{count, plural, =1{Background & minor (1 shown)} other{Background & minor ({count} shown)}}",
+  "@peopleMinorShown": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectTitle": "Smart Collect",
+  "smartCollectEmpty": "No matching faces found",
+  "smartCollectEmptyBody": "Scan more photos or confirm existing faces to improve discovery.",
+  "smartCollectAlmostCertain": "Almost certain ({count})",
+  "@smartCollectAlmostCertain": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectLikely": "Likely ({count})",
+  "@smartCollectLikely": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectToughAngles": "Tough angles ({count})",
+  "@smartCollectToughAngles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectConfirmAdd": "Confirm & Add {count}",
+  "@smartCollectConfirmAdd": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectRejectSelected": "Reject {count}",
+  "@smartCollectRejectSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectRejectUnchecked": "Reject unchecked in Almost certain",
+  "smartCollectAddedSummary": "{added, plural, =1{Added 1 face} other{Added {added} faces}} · {strong} new strong matches",
+  "@smartCollectAddedSummary": {
+    "placeholders": {
+      "added": {
+        "type": "int"
+      },
+      "strong": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectMoveToFolder": "Move to Folder",
+  "mergeRadarTitle": "Merge Radar",
+  "mergeRadarSubtitle": "Unnamed clusters that look like this person",
+  "mergeRadarButton": "Merge selected ({count})",
+  "@mergeRadarButton": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mergeRadarMerged": "{count, plural, =1{Merged 1 cluster} other{Merged {count} clusters}}",
+  "@mergeRadarMerged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "collectInspectPhoto": "Inspect photo",
+  "collectClearSelection": "Clear",
+  "puritySplitTitle": "Clean Mix-ups",
+  "purityCoreTitle": "Core Identity",
+  "purityCoreStats": "{faces} faces · {confirmed} confirmed",
+  "@purityCoreStats": {
+    "placeholders": {
+      "faces": {
+        "type": "int"
+      },
+      "confirmed": {
+        "type": "int"
+      }
+    }
+  },
+  "purityCleanTitle": "No mix-ups detected",
+  "purityCleanBody": "Every visible face on this identity fits together cleanly.",
+  "purityMixupGroup": "Possible mix-up group",
+  "purityGroupStats": "{count} faces · {percent}% match to core",
+  "@purityGroupStats": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "puritySplitToNew": "Split to new person",
+  "purityNotThisPerson": "Not this person",
+  "purityKeep": "Keep",
+  "purityCleanAll": "Clean all mix-ups",
+  "purityOutliersTitle": "Isolated outliers ({count})",
+  "@purityOutliersTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "purityOutliersHint": "Single faces that do not resemble the core identity.",
+  "sharedFolderPolicyTitle": "Shared-photo folder rule",
+  "sharedFolderPolicyHint": "How photos and videos with multiple named people are placed into folders.",
+  "sharedFolderPolicySmartShared": "Smart shared folders",
+  "sharedFolderPolicySmartSharedDesc": "Recurring pairs ({count}+ files) get Shared/A & B/; other group photos go to Shared/Group Photos/.",
+  "@sharedFolderPolicySmartSharedDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sharedFolderPolicySingleShared": "Single Shared folder",
+  "sharedFolderPolicySingleSharedDesc": "Move all multi-person photos into one Shared/ folder.",
+  "sharedFolderPolicyPrimaryOwner": "Primary person's folder",
+  "sharedFolderPolicyPrimaryOwnerDesc": "Place shared photos in the main person's solo folder.",
+  "sharedFolderPolicyAskManually": "Ask for each photo",
+  "sharedFolderPolicyAskManuallyDesc": "Wait until you pick one owner on the Organize screen.",
+  "keepOriginalFilenamesTitle": "Keep original filenames",
+  "keepOriginalFilenamesHint": "Keep the camera or original file name instead of renaming with person sequence numbers.",
+  "organizePolicyLabel": "Shared photos",
+  "organizePolicyShortSmart": "Smart Shared",
+  "organizePolicyShortSingle": "Single Shared",
+  "organizePolicyShortPrimary": "Primary Owner",
+  "organizePolicyShortAsk": "Ask",
+  "organizeSummaryReady": "{count} ready",
+  "@organizeSummaryReady": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeSummaryAlready": "{count} already",
+  "@organizeSummaryAlready": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeSummaryChoose": "{count} choose",
+  "@organizeSummaryChoose": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeSummarySkipped": "{count} skipped",
+  "@organizeSummarySkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeDestinationsCount": "{count, plural, =0{No destinations} =1{1 destination folder} other{{count} destination folders}}",
+  "@organizeDestinationsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeClearFolderFilter": "All folders",
+  "organizeFilterAll": "All ({count})",
+  "@organizeFilterAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeFilterReady": "Ready ({count})",
+  "@organizeFilterReady": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeFilterChoose": "Choose ({count})",
+  "@organizeFilterChoose": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeFilterAlready": "Already ({count})",
+  "@organizeFilterAlready": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "organizeFilteredEmpty": "No files match the current filter.",
+  "organizeSharedFolderDestination": "Shared folder",
+  "glintUpgradeTitle": "Upgrade face accuracy (GlintR100)",
+  "glintUpgradeProgress": "{upgraded} / {total} upgraded",
+  "@glintUpgradeProgress": {
+    "placeholders": {
+      "upgraded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "glintUpgradeAllDone": "All {total} faces upgraded",
+  "@glintUpgradeAllDone": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "glintUpgradeNoFaces": "No faces to upgrade yet",
+  "glintUpgradeBadgeReady": "GlintR100 ready",
+  "glintUpgradeNeedsPc": "Pair and connect your PC to upgrade",
+  "glintUpgradeModelMissing": "GlintR100 model is not installed on your PC",
+  "glintUpgradeStart": "Start"
 }

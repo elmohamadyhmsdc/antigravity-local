@@ -152,6 +152,13 @@ class SidecarIngestionService {
           f.embedding.offsetInBytes,
           f.embedding.lengthInBytes,
         );
+        final v2Bytes = f.embeddingV2 != null
+            ? Uint8List.view(
+                f.embeddingV2!.buffer,
+                f.embeddingV2!.offsetInBytes,
+                f.embeddingV2!.lengthInBytes,
+              )
+            : null;
 
         final faceId = await db
             .into(db.faces)
@@ -161,6 +168,12 @@ class SidecarIngestionService {
                 personId: Value(pId),
                 modelId: f.embeddingModel,
                 embedding: rawBytes,
+                glintEmbedding: Value(v2Bytes),
+                glintModelId: Value(
+                  v2Bytes == null
+                      ? null
+                      : (f.embeddingV2Model ?? 'glintr100@1'),
+                ),
                 qualityScore: f.quality,
                 qualityVersion: 1,
                 detScore: f.quality,

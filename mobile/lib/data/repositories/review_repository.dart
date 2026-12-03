@@ -372,7 +372,10 @@ class ReviewRepository {
 
   /// Counts describe the same grouped, actionable questions shown by quick
   /// review. Raw tab counts remain available for inspecting deferred evidence.
-  Future<ReviewCounts> counts() async {
+  Future<ReviewCounts> counts({
+    bool focusMode = false,
+    int focusMinFaces = 5,
+  }) async {
     final lists = await _readLists();
     return ReviewCounts(
       matches: lists.matches.fold(0, (n, g) => n + g.faces.length),
@@ -380,11 +383,18 @@ class ReviewRepository {
       duplicates: lists.duplicates.length,
       bodyLinks: lists.outfits.length,
       doubtful: lists.doubtful.fold(0, (n, g) => n + g.faces.length),
-      decisions: _questionsFrom(lists).length,
+      decisions: _questionsFrom(
+        lists,
+        focusMode: focusMode,
+        focusMinFaces: focusMinFaces,
+      ).length,
     );
   }
 
-  Stream<ReviewCounts> watchCounts() => _watch(() => counts());
+  Stream<ReviewCounts> watchCounts({
+    bool focusMode = false,
+    int focusMinFaces = 5,
+  }) => _watch(() => counts(focusMode: focusMode, focusMinFaces: focusMinFaces));
 
   Stream<List<ReviewMatchGroup>> watchMatches() => _watch(() => matches());
 
@@ -836,6 +846,8 @@ class ReviewRepository {
   List<ReviewQuestion> _questionsFrom(
     _ReviewLists lists, {
     bool includeDeferred = false,
+    bool focusMode = false,
+    int focusMinFaces = 5,
   }) => buildQuestions(
     matches: lists.matches,
     groups: lists.groups,
@@ -844,14 +856,27 @@ class ReviewRepository {
     doubtful: lists.doubtful,
     snoozes: lists.snoozes,
     includeDeferred: includeDeferred,
+    focusMode: focusMode,
+    focusMinFaces: focusMinFaces,
   );
 
   Future<List<ReviewQuestion>> questions({
     bool includeDeferred = false,
-  }) async =>
-      _questionsFrom(await _readLists(), includeDeferred: includeDeferred);
+    bool focusMode = false,
+    int focusMinFaces = 5,
+  }) async => _questionsFrom(
+    await _readLists(),
+    includeDeferred: includeDeferred,
+    focusMode: focusMode,
+    focusMinFaces: focusMinFaces,
+  );
 
-  Stream<List<ReviewQuestion>> watchQuestions() => _watch(() => questions());
+  Stream<List<ReviewQuestion>> watchQuestions({
+    bool focusMode = false,
+    int focusMinFaces = 5,
+  }) => _watch(
+    () => questions(focusMode: focusMode, focusMinFaces: focusMinFaces),
+  );
 
   // Park the actual members, so regrouping cannot bring the same unresolved
   // matches back under a different batch key. Undo uses the same members.

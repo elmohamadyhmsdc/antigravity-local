@@ -1,3 +1,4 @@
+import 'people_repository.dart';
 import 'review_repository.dart';
 
 /// A visible batch, never an implicit acceptance of unseen matches.
@@ -171,6 +172,10 @@ class ReviewSnooze {
       q.score < score + scoreStep && q.evidence <= evidence;
 }
 
+/// Whether [p] belongs to the main cast (named, pinned, favorite, or >= [minFaces]).
+bool isMainCastPerson(PersonSummary p, {int minFaces = 5}) =>
+    p.isNamed || p.pinned || p.favorite || p.faceCount >= minFaces;
+
 /// Every open question minus the snoozed ones, highest impact first, then the most certain
 /// (the easiest to answer) first.
 List<ReviewQuestion> buildQuestions({
@@ -181,9 +186,14 @@ List<ReviewQuestion> buildQuestions({
   List<ReviewDoubtfulItem> doubtful = const [],
   Map<String, ReviewSnooze> snoozes = const {},
   bool includeDeferred = false,
+  bool focusMode = false,
+  int focusMinFaces = 5,
 }) {
   final matchQuestions = <ReviewQuestion>[];
   for (final m in matches) {
+    if (focusMode && !isMainCastPerson(m.person, minFaces: focusMinFaces)) {
+      continue;
+    }
     // Stable ID order prevents score jitter from reshuffling every batch.
     final faces = [...m.faces]..sort((a, b) => a.faceId.compareTo(b.faceId));
     for (final likelihood in Likelihood.values) {
@@ -206,11 +216,21 @@ List<ReviewQuestion> buildQuestions({
     }
   }
   final all = [
-    for (final d in duplicates) ReviewQuestion.duplicate(d),
-    for (final g in groups) ReviewQuestion.group(g),
+    for (final d in duplicates)
+      if (!focusMode ||
+          isMainCastPerson(d.a, minFaces: focusMinFaces) ||
+          isMainCastPerson(d.b, minFaces: focusMinFaces))
+        ReviewQuestion.duplicate(d),
+    for (final g in groups)
+      if (!focusMode || g.faces.length >= focusMinFaces)
+        ReviewQuestion.group(g),
     ...matchQuestions,
-    for (final o in outfits) ReviewQuestion.outfit(o),
-    for (final x in doubtful) ReviewQuestion.doubtful(x),
+    for (final o in outfits)
+      if (!focusMode || isMainCastPerson(o.person, minFaces: focusMinFaces))
+        ReviewQuestion.outfit(o),
+    for (final x in doubtful)
+      if (!focusMode || isMainCastPerson(x.person, minFaces: focusMinFaces))
+        ReviewQuestion.doubtful(x),
   ];
   final open = [
     for (final q in all)

@@ -94,7 +94,10 @@ abstract interface class MobileApi {
   );
 
   /// POST /v1/grouping/plan - a pure function on the PC (nothing is stored there).
-  Future<GroupingPlanResponse> groupingPlan(GroupingPlanRequest request);
+  Future<GroupingPlanResponse> groupingPlan(
+    GroupingPlanRequest request, {
+    bool useBinaryF16 = false,
+  });
 
   /// POST /v1/analyze/targeted - on-demand high-accuracy detection for bodies, areas, faces, and objects.
   Future<TargetedAnalysisResponse> analyzeTargeted(
@@ -103,6 +106,12 @@ abstract interface class MobileApi {
     BBox? roi,
     String? prompt,
     bool highRes = true,
+  });
+
+  /// POST /v1/analyze/face_embeddings_v2 - batched GlintR100 embeddings from 1..64 face crops.
+  Future<FaceEmbeddingsV2Response> analyzeFaceEmbeddingsV2({
+    required List<Uint8List> crops,
+    List<List<List<double>>?> kps = const [],
   });
 }
 
@@ -600,6 +609,39 @@ class HttpMobileApi
   }
 
   @override
+  Future<FaceEmbeddingsV2Response> analyzeFaceEmbeddingsV2({
+    required List<Uint8List> crops,
+    List<List<List<double>>?> kps = const [],
+  }) {
+    return _guard(() async {
+      if (crops.isEmpty || crops.length > 64) {
+        throw const FormatException('Send between 1 and 64 face crops.');
+      }
+      final form = FormData();
+      for (var i = 0; i < crops.length; i++) {
+        form.files.add(
+          MapEntry(
+            'crops',
+            MultipartFile.fromBytes(
+              crops[i],
+              filename: 'face_$i.jpg',
+              contentType: DioMediaType('image', 'jpeg'),
+            ),
+          ),
+        );
+      }
+      if (kps.isNotEmpty) {
+        form.fields.add(MapEntry('kps', jsonEncode(kps)));
+      }
+      final response = await _dio.post(
+        '/v1/analyze/face_embeddings_v2',
+        data: form,
+      );
+      return FaceEmbeddingsV2Response.fromJson(_json(response));
+    });
+  }
+
+  @override
   Future<List<List<Offset>?>> analyzeOutlines(
     Uint8List jpegBytes,
     List<OutlineTargetDto> targets, {
@@ -710,15 +752,24 @@ class HttpMobileApi
   }
 
   @override
-  Future<GroupingPlanResponse> groupingPlan(GroupingPlanRequest request) async {
-    // base64 + JSON + gzip of a few thousand embeddings is real work: keep it off the UI isolate
-    final body = await _guard(() => Isolate.run(request.encodeGzip));
+  Future<GroupingPlanResponse> groupingPlan(
+    GroupingPlanRequest request, {
+    bool useBinaryF16 = false,
+  }) async {
+    // base64/float16 + gzip of thousands of embeddings is real work: keep it off the UI isolate
+    final body = await _guard(
+      () => Isolate.run(
+        useBinaryF16 ? request.encodeBinaryGzip : request.encodeGzip,
+      ),
+    );
     return _guard(() async {
       final response = await _dio.post(
         '/v1/grouping/plan',
         data: body,
         options: Options(
-          contentType: 'application/json',
+          contentType: useBinaryF16
+              ? 'application/vnd.antigravity.grouping+bin'
+              : 'application/json',
           headers: {'Content-Encoding': 'gzip'},
           receiveTimeout: const Duration(minutes: 10),
         ),

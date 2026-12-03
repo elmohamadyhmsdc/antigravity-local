@@ -35,6 +35,8 @@ def encode_result(result):
         payload['body_embeddings'] = py(result.body_embeddings)
     if getattr(result, 'character_body_embeddings', None) is not None:
         payload['character_body_embeddings'] = py(result.character_body_embeddings)
+    if getattr(result, 'face_embeddings_v2', None) is not None:
+        payload['face_embeddings_v2'] = py(result.face_embeddings_v2)
     return payload
 
 
@@ -88,6 +90,11 @@ def decode_result(value):
         value['body_outlines'] = [
             np.asarray(poly, dtype=np.float32) if poly is not None else None
             for poly in value['body_outlines']
+        ]
+    if 'face_embeddings_v2' in value and value['face_embeddings_v2'] is not None:
+        value['face_embeddings_v2'] = [
+            np.asarray(vec, dtype=np.float32) if vec is not None else None
+            for vec in value['face_embeddings_v2']
         ]
     return FrameAnalysis(**value)
 
@@ -265,6 +272,51 @@ class ScanWorker:
                     'The image analysis worker stopped. The server is online; retry this image.',
                     retryable=True, headers={'Retry-After': '2'}) from error
 
+    def face_embeddings_v2(self, crops):
+        """Batched GlintR100 embeddings for (bgr_crop, optional_5x2_kps) items."""
+        from .schemas import py
+        with self._lock:
+            self._start()
+            encoded_crops = []
+            for img, kps in crops:
+                if img is None:
+                    encoded_crops.append(None)
+                else:
+                    encoded_crops.append({
+                        'shape': list(img.shape),
+                        'pixels': base64.b64encode(np.ascontiguousarray(img, dtype=np.uint8)).decode('ascii'),
+                        'kps': py(kps) if kps is not None else None,
+                    })
+            message = json.dumps(
+                {'type': 'face_embeddings_v2', 'crops': encoded_crops},
+                separators=(',', ':'),
+            ).encode('utf-8') + b'\n'
+            try:
+                self.process.stdin.write(message)
+                self.process.stdin.flush()
+                raw = self.responses.get(timeout=self.timeout)
+                if raw is None:
+                    self.process.wait(timeout=5)
+                    raise RuntimeError(f'inference process exited with code {self.process.returncode} '
+                                       f'(0x{self.process.returncode & 0xffffffff:08X})')
+                response = json.loads(raw)
+                if response.get('error'):
+                    raise RuntimeError(response['error'])
+                if response.get('api_error'):
+                    error = response['api_error']
+                    raise ApiError(error['status'], error['code'], error['message'],
+                                   retryable=error.get('retryable', False))
+                return [
+                    np.asarray(v, dtype=np.float32) if v is not None else None
+                    for v in response['embeddings']
+                ]
+            except (OSError, ValueError, RuntimeError, queue.Empty, subprocess.TimeoutExpired) as error:
+                self.log(f'[scan worker] face_embeddings_v2 failed: {error}')
+                self.close()
+                raise ApiError(503, 'engine_unavailable',
+                    'The image analysis worker stopped. The server is online; retry this image.',
+                    retryable=True, headers={'Retry-After': '2'}) from error
+
     def close(self):
         with self._lock:
             process, self.process = self.process, None
@@ -295,6 +347,26 @@ def main():
         try:
             if len(line) > MAX_MESSAGE: raise ValueError('Image IPC message is too large')
             request = json.loads(line)
+            if request.get('type') == 'face_embeddings_v2':
+                crops = []
+                for item in request.get('crops', []):
+                    if item is None:
+                        crops.append((None, None))
+                        continue
+                    c_shape = item['shape']
+                    if len(c_shape) != 3 or c_shape[2] != 3 or min(c_shape) < 1 or max(c_shape) > 4096:
+                        raise ValueError('Invalid crop image shape')
+                    c_img = np.frombuffer(base64.b64decode(item['pixels'], validate=True), np.uint8).reshape(c_shape)
+                    c_kps = np.asarray(item['kps'], dtype=np.float32) if item.get('kps') is not None else None
+                    crops.append((c_img, c_kps))
+                try:
+                    vectors = engines.compute_face_embeddings_v2(crops)
+                except FileNotFoundError as exc:
+                    raise ApiError(409, 'model_missing', str(exc)) from exc
+                response = {'embeddings': py(vectors)}
+                output.write(PREFIX + json.dumps(response, separators=(',', ':')) + '\n')
+                output.flush()
+                continue
             shape = request['shape']
             if len(shape) != 3 or shape[2] != 3 or min(shape) < 1 or max(shape) > 4096:
                 raise ValueError('Invalid image shape')
@@ -323,7 +395,7 @@ def main():
                 result = engines.analyze(image, AnalyzeOptions(**request['options']))
                 response = {'result': encode_result(result)}
         except ApiError as error:
-            if request.get('type') == 'anime_face':
+            if request.get('type') in ('anime_face', 'face_embeddings_v2'):
                 response = {'api_error': dict(status=error.status, code=error.code,
                                               message=error.message, retryable=error.retryable)}
             else:

@@ -84,15 +84,15 @@ check(not bad_schemas, f"all {len(SCHEMAS)} component schemas are valid JSON Sch
 
 paths = SPEC["paths"]
 for needed in ("/v1/health", "/v1/capabilities", "/v1/pair/complete", "/v1/blobs/{sha256}", "/v1/analyze/image",
-               "/v1/analyze/outlines", "/v1/analyze/targeted",
-               "/v1/grouping/plan", "/v1/jobs", "/v1/jobs/{job_id}", "/v1/jobs/{job_id}/events",
+               "/v1/analyze/outlines", "/v1/analyze/targeted", "/v1/analyze/face_embeddings_v2",
+               "/v1/grouping/plan", "/v1/grouping/purity_split", "/v1/jobs", "/v1/jobs/{job_id}", "/v1/jobs/{job_id}/events",
                "/v1/jobs/{job_id}/stop", "/v1/jobs/{job_id}/resume", "/v1/jobs/{job_id}/result",
                "/v1/jobs/{job_id}/result/{name}"):
     check(needed in paths, f"path {needed} is defined")
 
 # --------------------------------------------------------------------------- 2 + 3. fixtures
 
-EMBEDDING_KEYS = {"embedding", "proto", "weak_face_embedding", "target_embeddings", "anchor_embedding"}
+EMBEDDING_KEYS = {"embedding", "embedding_v2", "proto", "weak_face_embedding", "target_embeddings", "anchor_embedding"}
 
 
 CCIP_BYTES = 768 * 4  # character faces: CCIP, announced by embedding_model_id

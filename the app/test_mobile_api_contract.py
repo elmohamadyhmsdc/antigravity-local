@@ -936,6 +936,153 @@ def test_grouping_plan_rejects_bad_bodies_with_the_error_envelope():
         check(r.status_code == 413, f"inflated size must be capped: {r.status_code} {r.text[:200]}")
 
 
+@test
+def test_grouping_plan_accepts_binary_f16_and_rejects_malformed_binary():
+    import gzip
+    from test_grouping_core import _encode_aggp_v1
+    with Env() as e:
+        req = _big_grouping_request(n_pending=40)
+        req["algorithm"] = "graph_v2"
+        raw = _encode_aggp_v1(req)
+        zipped = gzip.compress(raw)
+        r = e.client.post(
+            "/v1/grouping/plan",
+            content=zipped,
+            headers={
+                **e.auth,
+                "Content-Type": "application/vnd.antigravity.grouping+bin",
+                "Content-Encoding": "gzip",
+            },
+        )
+        check(r.status_code == 200, f"binary grouping failed: {r.status_code} {r.text[:200]}")
+        check_schema("GroupingPlanResponse", r.json())
+        check(len(r.json()["assignments"]) > 20, f"expected matches: {r.json()['assignments']}")
+
+        bad = e.client.post(
+            "/v1/grouping/plan",
+            content=b"BAD_MAGIC_BYTES",
+            headers={**e.auth, "Content-Type": "application/vnd.antigravity.grouping+bin"},
+        )
+        check(bad.status_code == 400 and bad.json()["error"]["code"] == "bad_request", bad.text)
+        check_schema("Error", bad.json())
+
+
+@test
+def test_grouping_purity_split_endpoint_and_capability_flags():
+    from mobile_api.engines import CapabilityProbe
+    rng = np.random.default_rng(19)
+
+    def unit(v):
+        v = np.asarray(v, dtype=np.float32)
+        return v / np.linalg.norm(v)
+
+    def enc(v):
+        return base64.b64encode(np.asarray(v, dtype="<f4").tobytes()).decode("ascii")
+
+    alice = unit(rng.standard_normal(512))
+    bob = unit(rng.standard_normal(512))
+    carol = unit(rng.standard_normal(512))
+    faces = (
+        [unit(alice + 0.12 * unit(rng.standard_normal(512))) for _ in range(5)]
+        + [unit(bob + 0.12 * unit(rng.standard_normal(512))) for _ in range(3)]
+        + [carol]
+    )
+    payload = {
+        "face_ids": [10 + i for i in range(len(faces))],
+        "embeddings": [enc(v) for v in faces],
+        "qualities": [0.9] * 5 + [0.85] * 3 + [0.7],
+        "frame_keys": [f"m{i}:" for i in range(len(faces))],
+        "confirmed_face_ids": [10],
+        "min_intruder_size": 2,
+    }
+    check_schema("PuritySplitRequest", payload)
+
+    with Env() as e:
+        unauth = e.client.post("/v1/grouping/purity_split", json=payload)
+        check(unauth.status_code == 401, f"purity_split must require auth: {unauth.status_code}")
+
+        r = e.client.post("/v1/grouping/purity_split", json=payload, headers=e.auth)
+        check(r.status_code == 200, f"purity_split failed: {r.status_code} {r.text}")
+        body = r.json()
+        check_schema("PuritySplitResponse", body)
+        check(body["core_face_ids"] == [10, 11, 12, 13, 14], f"core mismatch: {body}")
+        check(len(body["intruder_groups"]) == 1 and body["intruder_groups"][0]["face_ids"] == [15, 16, 17],
+              f"intruder mismatch: {body}")
+        check(body["outlier_face_ids"] == [18], f"outlier mismatch: {body}")
+
+        bad = dict(payload, qualities=[0.9])
+        rb = e.client.post("/v1/grouping/purity_split", json=bad, headers=e.auth)
+        check(rb.status_code == 400 and rb.json()["error"]["code"] == "bad_request", rb.text)
+
+        engines = CapabilityProbe(e.ctx.workspace.root).snapshot()["engines"]
+        check(engines.get("grouping_graph_v2") is True, f"grouping_graph_v2 flag missing: {engines}")
+        check(engines.get("grouping_binary_f16") is True, f"grouping_binary_f16 flag missing: {engines}")
+
+
+@test
+def test_face_embeddings_v2_endpoint_and_optional_analyze_glint_fields():
+    from mobile_api import APP_DIR
+    from mobile_api.engines import CapabilityProbe
+    with Env() as e:
+        # 1. Default /v1/analyze/image omits embedding_v2 & model_v2_id
+        r_plain = e.client.post("/v1/analyze/image", files={"image": ("a.jpg", jpeg_bytes(), "image/jpeg")}, headers=e.auth)
+        check(r_plain.status_code == 200, r_plain.text)
+        check("embedding_v2" not in r_plain.json()["faces"][0], "default analyze must omit embedding_v2")
+        check("model_v2_id" not in r_plain.json()["faces"][0], "default analyze must omit model_v2_id")
+
+        # 2. return_glint_embedding=true emits embedding_v2 & model_v2_id
+        r_glint = e.client.post(
+            "/v1/analyze/image",
+            files={"image": ("a.jpg", jpeg_bytes(), "image/jpeg")},
+            data={"options": json.dumps({"return_glint_embedding": True})},
+            headers=e.auth,
+        )
+        check(r_glint.status_code == 200, r_glint.text)
+        check_schema("AnalyzeImageResponse", r_glint.json(), "analyze with glint")
+        check(r_glint.json()["faces"][0]["model_v2_id"] == "glintr100@1", r_glint.text)
+        check(len(r_glint.json()["faces"][0]["embedding_v2"]) == 2732, "512-d base64")
+
+        # 3. /v1/analyze/face_embeddings_v2 requires auth & validates crops/kps
+        crop = jpeg_bytes(112, 112)
+        unauth = e.client.post("/v1/analyze/face_embeddings_v2", files=[("crops", ("c0.jpg", crop, "image/jpeg"))])
+        check(unauth.status_code == 401, f"requires auth: {unauth.status_code}")
+
+        kps = [[[0.3, 0.35], [0.7, 0.35], [0.5, 0.55], [0.35, 0.75], [0.65, 0.75]], None]
+        r_batch = e.client.post(
+            "/v1/analyze/face_embeddings_v2",
+            files=[("crops", ("c0.jpg", crop, "image/jpeg")), ("crops", ("c1.jpg", crop, "image/jpeg"))],
+            data={"kps": json.dumps(kps)},
+            headers=e.auth,
+        )
+        check(r_batch.status_code == 200, f"batch failed: {r_batch.status_code} {r_batch.text}")
+        check_schema("FaceEmbeddingsV2Response", r_batch.json())
+        check(r_batch.json()["model_v2_id"] == "glintr100@1", r_batch.text)
+        check(len(r_batch.json()["embeddings"]) == 2, r_batch.text)
+
+        # Bad kps length
+        r_bad_kps = e.client.post(
+            "/v1/analyze/face_embeddings_v2",
+            files=[("crops", ("c0.jpg", crop, "image/jpeg"))],
+            data={"kps": json.dumps([None, None])},
+            headers=e.auth,
+        )
+        check(r_bad_kps.status_code == 400 and r_bad_kps.json()["error"]["code"] == "bad_request", r_bad_kps.text)
+
+        # Missing model -> 409 model_missing
+        e.ctx.engines.glint_ready = False
+        r_missing = e.client.post(
+            "/v1/analyze/face_embeddings_v2",
+            files=[("crops", ("c0.jpg", crop, "image/jpeg"))],
+            headers=e.auth,
+        )
+        check(r_missing.status_code == 409 and r_missing.json()["error"]["code"] == "model_missing", r_missing.text)
+
+        # Real CapabilityProbe detects glintr100.onnx in APP_DIR
+        real_engines = CapabilityProbe(APP_DIR).snapshot()["engines"]
+        check(real_engines.get("face_glint_v2") is (APP_DIR / "models" / "eval" / "glintr100.onnx").exists(),
+              f"face_glint_v2 mismatch: {real_engines}")
+
+
 def main(argv):
     pattern = argv[0] if argv else ""
     selected = [t for t in _TESTS if pattern in t.__name__]

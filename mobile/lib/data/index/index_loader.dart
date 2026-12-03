@@ -53,6 +53,21 @@ class LazyEmbeddingIndex implements EmbeddingIndex {
       (await _ready).nearest(queries);
 
   @override
+  Future<List<IndexHit>> topK(
+    List<Float32List> queries, {
+    required double minCosine,
+    int limit = 600,
+    Set<int> excludeIds = const {},
+    Set<int>? includeIds,
+  }) async => (await _ready).topK(
+    queries,
+    minCosine: minCosine,
+    limit: limit,
+    excludeIds: excludeIds,
+    includeIds: includeIds,
+  );
+
+  @override
   Future<int> size() async => (await _ready).size();
 
   /// Throws the loaded index away: it is rebuilt from the database on next use (after a restore).

@@ -1,0 +1,277 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:antigravity_mobile/app.dart';
+import 'package:antigravity_mobile/data/api/dtos/embedding.dart';
+import 'package:antigravity_mobile/data/repositories/app_settings.dart';
+import 'package:antigravity_mobile/features/people/organize_media_screen.dart';
+import 'package:antigravity_mobile/library_providers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/fake_media_organizer.dart';
+import '../support/fakes.dart';
+import '../support/harness.dart';
+import '../support/seed.dart';
+
+Float32List _ortho(Float32List basis, int seed) {
+  final raw = unitVec(seed);
+  final proj = dot(raw, basis);
+  final out = Float32List(embeddingDim);
+  var sum = 0.0;
+  for (var i = 0; i < embeddingDim; i++) {
+    out[i] = raw[i] - proj * basis[i];
+    sum += out[i] * out[i];
+  }
+  final inv = 1.0 / math.sqrt(sum);
+  for (var i = 0; i < embeddingDim; i++) {
+    out[i] *= inv;
+  }
+  return out;
+}
+
+Float32List _withCosine(Float32List a, Float32List b, double sim) {
+  final ortho = math.sqrt(math.max(0.0, 1.0 - sim * sim));
+  final out = Float32List(embeddingDim);
+  var sum = 0.0;
+  for (var i = 0; i < embeddingDim; i++) {
+    out[i] = sim * a[i] + ortho * b[i];
+    sum += out[i] * out[i];
+  }
+  final inv = 1.0 / math.sqrt(sum);
+  for (var i = 0; i < embeddingDim; i++) {
+    out[i] *= inv;
+  }
+  return out;
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 80));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('SmartCollectScreen', () {
+    appTest(
+      'navigates from PersonDetailScreen, switches Confidence Bands, and commits Active Learning batch',
+      (tester, env) async {
+        final frontal = unitVec(10);
+        final profile = _ortho(frontal, 11);
+        final jitter = _ortho(profile, 12);
+
+        final sara = await seedPerson(env.db, name: 'Sara');
+        for (var i = 0; i < 5; i++) {
+          await seedFace(
+            env.db,
+            personId: sara,
+            embedding: _withCosine(frontal, jitter, 0.98 - i * 0.004),
+          );
+        }
+
+        final strong1 = await seedFace(
+          env.db,
+          embedding: _withCosine(frontal, profile, 0.72),
+        );
+        final strong2 = await seedFace(
+          env.db,
+          embedding: _withCosine(frontal, profile, 0.58),
+        );
+        final likelyFace = await seedFace(
+          env.db,
+          embedding: _withCosine(frontal, profile, 0.43),
+        );
+        final toughFace = await seedFace(
+          env.db,
+          embedding: _withCosine(frontal, profile, 0.31),
+        );
+
+        await env.pump(
+          tester,
+          extra: [initialLocationProvider.overrideWithValue('/people/$sara')],
+        );
+        await _settle(tester);
+
+        await tester.tap(find.byKey(const Key('person-smart-collect')));
+        await _settle(tester);
+
+        expect(find.text('Almost certain (2)'), findsOneWidget);
+        expect(find.text('Likely (1)'), findsOneWidget);
+        expect(find.text('Tough angles (1)'), findsOneWidget);
+        expect(find.byKey(Key('collect-face-$strong1')), findsOneWidget);
+        expect(find.byKey(Key('collect-face-$strong2')), findsOneWidget);
+        expect(find.text('Confirm & Add 2'), findsOneWidget);
+
+        // Switch to Likely tab -> shows likelyFace.
+        await tester.tap(find.byKey(const Key('collect-band-likely')));
+        await _settle(tester);
+        expect(find.byKey(Key('collect-face-$likelyFace')), findsOneWidget);
+
+        // Switch to Tough angles tab -> shows toughFace.
+        await tester.tap(find.byKey(const Key('collect-band-toughAngles')));
+        await _settle(tester);
+        expect(find.byKey(Key('collect-face-$toughFace')), findsOneWidget);
+
+        // Back to Almost certain: uncheck strong2, commit -> strong1 added, strong2 rejected.
+        await tester.tap(find.byKey(const Key('collect-band-almostCertain')));
+        await _settle(tester);
+        await tester.tap(find.byKey(Key('collect-face-$strong2')));
+        await _settle(tester);
+        expect(find.text('Confirm & Add 1'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('collect-commit-btn')));
+        await _settle(tester);
+
+        final faces = {
+          for (final f in await env.db.select(env.db.faces).get()) f.id: f,
+        };
+        expect(faces[strong1]!.personId, sara);
+        expect(faces[strong2]!.personId, isNull);
+        final rejections = await env.db.select(env.db.faceRejections).get();
+        expect(rejections.map((r) => r.faceId), [strong2]);
+        expect(find.text('Almost certain (0)'), findsOneWidget);
+      },
+      session: testSession,
+    );
+
+    appTest(
+      'Merge Radar displays matching unnamed cluster and merges with 1 tap',
+      (tester, env) async {
+        final base = unitVec(50);
+        final ortho = _ortho(base, 51);
+        final sara = await seedPerson(env.db, name: 'Sara');
+        await seedFace(env.db, personId: sara, embedding: base);
+
+        final cluster = await seedPerson(env.db, name: null);
+        final cf1 = await seedFace(
+          env.db,
+          personId: cluster,
+          embedding: _withCosine(base, ortho, 0.72),
+        );
+        final cf2 = await seedFace(
+          env.db,
+          personId: cluster,
+          embedding: _withCosine(base, ortho, 0.70),
+        );
+
+        await env.pump(
+          tester,
+          extra: [
+            initialLocationProvider.overrideWithValue('/people/$sara/collect'),
+          ],
+        );
+        await _settle(tester);
+
+        expect(find.byKey(const Key('collect-merge-radar')), findsOneWidget);
+        expect(find.byKey(Key('radar-item-$cluster')), findsOneWidget);
+
+        await tester.tap(find.byKey(Key('radar-item-$cluster')));
+        await _settle(tester);
+        expect(find.text('Merge selected (1)'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('collect-merge-btn')));
+        await _settle(tester);
+
+        final people = await env.db.select(env.db.persons).get();
+        expect(people.map((p) => p.id), [sara]);
+        final faces = {
+          for (final f in await env.db.select(env.db.faces).get())
+            f.id: f.personId,
+        };
+        expect(faces[cf1], sara);
+        expect(faces[cf2], sara);
+        expect(find.byKey(const Key('collect-merge-radar')), findsNothing);
+      },
+      session: testSession,
+    );
+
+    appTest(
+      'renders Merge Radar with 4 sample crops and bottom bar cleanly on 320dp at 1.8x text scale',
+      (tester, env) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+        addTearDown(() {
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+          tester.view.reset();
+        });
+
+        final base = unitVec(80);
+        final ortho = _ortho(base, 81);
+        final sara = await seedPerson(env.db, name: 'Sara');
+        await seedFace(env.db, personId: sara, embedding: base);
+
+        // Candidate face in Almost certain so Reject N + Confirm & Add N both render.
+        await seedFace(
+          env.db,
+          embedding: _withCosine(base, ortho, 0.75),
+        );
+
+        final cluster = await seedPerson(env.db, name: null);
+        for (var i = 0; i < 4; i++) {
+          await seedFace(
+            env.db,
+            personId: cluster,
+            embedding: _withCosine(base, ortho, 0.72 - i * 0.01),
+            cropPath: 'crops/radar_$i.jpg',
+          );
+        }
+
+        await env.pump(
+          tester,
+          extra: [
+            initialLocationProvider.overrideWithValue('/people/$sara/collect'),
+          ],
+        );
+        await _settle(tester);
+
+        expect(find.byKey(const Key('collect-merge-radar')), findsOneWidget);
+        expect(find.byKey(const Key('collect-reject-btn')), findsOneWidget);
+        expect(find.byKey(const Key('collect-commit-btn')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      session: testSession,
+    );
+
+    appTest(
+      'Move to Folder on PersonDetailScreen prompts NameSheet if unnamed then opens Organize screen',
+      (tester, env) async {
+        final unnamed = await seedPerson(env.db, name: null);
+        final mediaId = await seedMedia(env.db, asset: 'move_asset_1');
+        await seedFace(env.db, mediaId: mediaId, personId: unnamed);
+        await AppSettings(env.db).setAutoOrganizeEnabled(false);
+        final bridge = FakeMediaOrganizer()..seed('move_asset_1');
+
+        await env.pump(
+          tester,
+          extra: [
+            mediaOrganizerBridgeProvider.overrideWithValue(bridge),
+            initialLocationProvider.overrideWithValue('/people/$unnamed'),
+          ],
+        );
+        await _settle(tester);
+
+        final moveBtn = find.byKey(const Key('person-move-to-folder'));
+        expect(moveBtn, findsOneWidget);
+        await tester.tap(moveBtn);
+        await _settle(tester);
+
+        // Unnamed person prompts NameSheet.
+        expect(find.byKey(const Key('name-sheet-input')), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const Key('name-sheet-input')),
+          'Mona',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('name-sheet-save')));
+        await _settle(tester);
+
+        // Person is now named and Organize screen opened.
+        final updated = (await env.db.select(env.db.persons).get()).single;
+        expect(updated.name, 'Mona');
+        expect(find.byType(OrganizePersonMediaScreen), findsOneWidget);
+        expect(find.byKey(const Key('organize-apply')), findsOneWidget);
+      },
+      session: testSession,
+    );
+  });
+}

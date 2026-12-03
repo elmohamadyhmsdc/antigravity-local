@@ -28,6 +28,8 @@ import '../features/people/identity_groups_screen.dart';
 import '../features/people/organize_media_screen.dart';
 import '../features/people/people_screen.dart';
 import '../features/people/person_detail_screen.dart';
+import '../features/people/purity_split_screen.dart';
+import '../features/people/smart_collect_screen.dart';
 import '../features/people/unsorted_screen.dart';
 import '../features/photo_edit/photo_edit_screen.dart';
 import '../features/reface/reface_screen.dart';
@@ -60,6 +62,8 @@ abstract final class Routes {
   static const person = '/people'; // /people/:id
   static const group = '/groups'; // /groups/:id
   static const personFiles = '/people'; // /people/:id/files
+  static const personCollect = '/people/:id/collect';
+  static const personPurity = '/people/:id/purity';
   static const unsorted = '/people/unsorted';
   static const review = '/review';
   static const merge = '/merge'; // /merge/:a/:b
@@ -299,6 +303,18 @@ GoRouter createRouter({
         path: '${Routes.person}/:id/files',
         builder: (context, state) => OrganizePersonMediaScreen(
           personIds: {int.parse(state.pathParameters['id']!)},
+        ),
+      ),
+      GoRoute(
+        path: Routes.personCollect,
+        builder: (context, state) => SmartCollectScreen(
+          personId: int.parse(state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: Routes.personPurity,
+        builder: (context, state) => PuritySplitScreen(
+          personId: int.parse(state.pathParameters['id']!),
         ),
       ),
       GoRoute(

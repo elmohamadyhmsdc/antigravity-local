@@ -22,6 +22,7 @@ from . import EMBEDDING_DIM, EMBEDDING_MODEL_ID
 from .errors import bad_request
 
 CHARACTER_FACE_MODEL_ID = "ccip-caformer24@1"  # 768 x float32 little-endian, unit length
+GLINT_FACE_MODEL_ID = "glintr100@1"  # 512 x float32 little-endian, unit length
 FACE_CROP_MAX_PX = 256
 BODY_CROP_MAX_HEIGHT = 384
 CROP_JPEG_QUALITY = 85
@@ -92,6 +93,7 @@ class AnalyzeRequestOptions:
     return_sensitive: bool = False   # roadmap section 8; off = the response is byte-identical to before
     return_body_embeddings: bool = False   # roadmap 7.5 (Phase 8); implies the regions are computed
     faces_only: bool = False
+    return_glint_embedding: bool = False
 
     def engine_options(self, timestamp_ms: Optional[int] = None, tolerance_ms: int = 0) -> AnalyzeOptions:
         """What analysis.analyze_frame needs. In a video only the corrections made near
@@ -105,7 +107,8 @@ class AnalyzeRequestOptions:
                               force_kind=self.force_kind, kind_overrides=overrides,
                               sensitive=self.return_sensitive and not self.faces_only,
                               body_embeddings=self.return_body_embeddings and not self.faces_only,
-                              faces_only=self.faces_only)
+                              faces_only=self.faces_only,
+                              glint_embedding=self.return_glint_embedding)
 
 
 MAX_KIND_OVERRIDES = 4096
@@ -175,6 +178,7 @@ def parse_analyze_options(raw: Optional[str]) -> AnalyzeRequestOptions:
         return_sensitive=_flag(opts, "return_sensitive", False),
         return_body_embeddings=_flag(opts, "return_body_embeddings", False),
         faces_only=_flag(opts, "faces_only", False),
+        return_glint_embedding=_flag(opts, "return_glint_embedding", False),
     )
 
 
@@ -277,6 +281,13 @@ def analysis_to_response(result: FrameAnalysis, img: np.ndarray, options: Analyz
         )
         for i, (f, q, p) in enumerate(zip(result.faces, result.quality, result.passes_gate))
     ]
+    if getattr(options, "return_glint_embedding", False):
+        v2_list = getattr(result, "face_embeddings_v2", None) or []
+        for i, face_dict in enumerate(faces):
+            vec = v2_list[i] if i < len(v2_list) else None
+            if vec is not None:
+                face_dict["embedding_v2"] = encode_embedding(vec)
+                face_dict["model_v2_id"] = GLINT_FACE_MODEL_ID
     bodies = [
         body_json(
             b, a, img, options.return_crops,

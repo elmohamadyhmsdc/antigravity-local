@@ -14,6 +14,7 @@ import '../../data/repositories/people_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
+import '../../ui/sheets/name_sheet.dart';
 import '../shared/crop_image.dart';
 import '../shared/person_picker.dart';
 import '../shared/empty_state.dart';
@@ -259,6 +260,29 @@ Future<void> showPeopleDetails(
     ),
   ),
 );
+
+/// Opens the Organize Media screen for [person], prompting for a name first if unnamed.
+Future<void> openMoveToFolderForPerson(
+  BuildContext context,
+  WidgetRef ref,
+  PersonSummary person,
+) async {
+  final l10n = AppLocalizations.of(context);
+  final repo = peopleRepositoryFor(ref, person.kind);
+  final router = GoRouter.of(context);
+  if (!person.isNamed) {
+    final name = await NameSheet.show(
+      context: context,
+      title: l10n.rename,
+      hintText: l10n.personNameLabel,
+    );
+    final trimmed = name?.trim();
+    if (trimmed == null || trimmed.isEmpty || !context.mounted) return;
+    await repo.renamePerson(person.id, trimmed);
+    if (!context.mounted) return;
+  }
+  await router.push('${Routes.people}/${person.id}/files');
+}
 
 Future<void> runPersonAction(
   BuildContext context,

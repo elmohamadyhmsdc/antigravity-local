@@ -108,6 +108,8 @@ class SidecarFace {
     this.roll = 0.0,
     this.embeddingModel = 'buffalo_l',
     required this.embedding,
+    this.embeddingV2,
+    this.embeddingV2Model,
     this.trackId,
   });
 
@@ -121,6 +123,8 @@ class SidecarFace {
   final double roll;
   final String embeddingModel;
   final Float32List embedding;
+  final Float32List? embeddingV2;
+  final String? embeddingV2Model;
   final int? trackId;
 
   Map<String, dynamic> toJson() => {
@@ -134,6 +138,8 @@ class SidecarFace {
     'roll': roll,
     'embedding_model': embeddingModel,
     'embedding': encodeVectorBase64(embedding),
+    if (embeddingV2 != null) 'embedding_v2': encodeVectorBase64(embeddingV2!),
+    if (embeddingV2Model != null) 'embedding_v2_model': embeddingV2Model,
     if (trackId != null) 'track_id': trackId,
   };
 
@@ -150,6 +156,10 @@ class SidecarFace {
     roll: (json['roll'] as num?)?.toDouble() ?? 0.0,
     embeddingModel: json['embedding_model'] as String? ?? 'buffalo_l',
     embedding: decodeVectorBase64(json['embedding'] as String? ?? ''),
+    embeddingV2: json['embedding_v2'] is String && (json['embedding_v2'] as String).isNotEmpty
+        ? decodeVectorBase64(json['embedding_v2'] as String)
+        : null,
+    embeddingV2Model: json['embedding_v2_model'] as String?,
     trackId: (json['track_id'] as num?)?.toInt(),
   );
 }
