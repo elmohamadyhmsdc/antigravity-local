@@ -19,6 +19,9 @@ from face_restore import FaceRestorer
 from mask_utils import get_person_bbox
 
 QUALITY_THRESHOLD = 0.6  # matches database.py / reface_engine_v3.py convention
+DATASET_MODES = ("full", "face_only")
+FACE_ONLY_SIZE = 512
+FACE_ONLY_MARGIN = 1.6
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".3gp", ".wmv"}
@@ -88,7 +91,44 @@ def classify_shot_type(bbox, image_shape) -> str:
 _DEFAULT_RESTORER = object()
 
 
-def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RESTORER) -> Dict:
+def crop_square_face(image_bgr: np.ndarray, bbox_xyxy=None, margin: float = FACE_ONLY_MARGIN,
+                     output_size: int = FACE_ONLY_SIZE) -> Optional[np.ndarray]:
+    """Return a square (output_size x output_size) face crop with `margin` around `bbox_xyxy`."""
+    if image_bgr is None or image_bgr.size == 0:
+        return None
+    h, w = image_bgr.shape[:2]
+    if bbox_xyxy is None:
+        side = min(h, w)
+        if side <= 0:
+            return None
+        cx, cy = w * 0.5, h * 0.5
+        target_side = int(side)
+    else:
+        x1, y1, x2, y2 = [float(v) for v in bbox_xyxy[:4]]
+        bw, bh = x2 - x1, y2 - y1
+        if bw <= 0 or bh <= 0:
+            return None
+        target_side = max(16, int(round(max(bw, bh) * float(margin))))
+        cx, cy = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+    ix0 = int(round(cx - target_side * 0.5))
+    iy0 = int(round(cy - target_side * 0.5))
+    ix1 = ix0 + target_side
+    iy1 = iy0 + target_side
+    rx0, ry0 = max(0, ix0), max(0, iy0)
+    rx1, ry1 = min(w, ix1), min(h, iy1)
+    if rx1 <= rx0 or ry1 <= ry0:
+        return None
+    patch = image_bgr[ry0:ry1, rx0:rx1]
+    pl, pt = rx0 - ix0, ry0 - iy0
+    pr, pb = ix1 - rx1, iy1 - ry1
+    if pl > 0 or pt > 0 or pr > 0 or pb > 0:
+        patch = cv2.copyMakeBorder(patch, pt, pb, pl, pr, cv2.BORDER_REPLICATE)
+    interp = cv2.INTER_AREA if patch.shape[0] > output_size else cv2.INTER_LANCZOS4
+    return cv2.resize(patch, (output_size, output_size), interpolation=interp)
+
+
+def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RESTORER,
+                               *, dataset_mode: str = "full") -> Dict:
     """
     Given one face record (as stored in database.py's faces.json) and an
     insightface FaceAnalysis instance, return:
@@ -108,6 +148,10 @@ def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RE
     face-only crop (image_path) in that case, and whenever the source image
     is missing or unreadable.
     """
+    if dataset_mode not in DATASET_MODES:
+        raise ValueError(f"Unsupported dataset_mode: {dataset_mode!r}")
+    face_only = dataset_mode == "face_only"
+
     if face_record.get('identity_kind') == 'character':
         image = cv2.imread(face_record.get('source_path', ''))
         result = {
@@ -128,6 +172,9 @@ def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RE
             x1, x2 = max(0, x1), min(w, x2)
             y1, y2 = max(0, y1), min(h, y2)
             return image[y1:y2, x1:x2].copy() if x2 > x1 and y2 > y1 else None
+        if face_only:
+            result['face_crop'] = crop_square_face(image, face_record.get('portrait_bbox')) if face_record.get('portrait_bbox') is not None else None
+            return result
         result['face_crop'] = crop(face_record.get('portrait_bbox'))
         result['body_crop'] = crop(face_record.get('body_bbox'))
         result['skipped_body'] = result['body_crop'] is None
@@ -136,7 +183,7 @@ def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RE
         return result
 
     if restorer is _DEFAULT_RESTORER:
-        restorer = FaceRestorer(model_name="codeformer", weight=0.5)
+        restorer = None if face_only else FaceRestorer(model_name="codeformer", weight=0.5)
 
     source_path = face_record.get("source_path", "")
     quality_score = float(face_record.get("quality_score", 0.0))
@@ -149,6 +196,10 @@ def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RE
         "body_shot_type": None,
     }
 
+    view = face_record.get('training_view')
+    if face_only and view in ('body', 'confirmed_body'):
+        return result
+
     source_image = None
     if source_path and _is_image_source(source_path) and os.path.exists(source_path):
         source_image = cv2.imread(source_path)
@@ -160,6 +211,8 @@ def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RE
             face_crop = cv2.imread(saved_crop_path)
         else:
             face_crop = None
+        if face_only and face_crop is not None:
+            face_crop = crop_square_face(face_crop, None)
         if face_crop is not None and restorer is not None and quality_score < QUALITY_THRESHOLD:
             face_crop = restorer.enhance(face_crop)
             result["restored"] = restorer.available
@@ -167,7 +220,6 @@ def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RE
         return result
 
     h, w = source_image.shape[:2]
-    view = face_record.get('training_view')
     if view in ('body', 'confirmed_body'):
         result.update(body_crop=source_image, skipped_body=False,
                       body_shot_type=face_record.get('body_shot_type', 'body shot'))
@@ -176,6 +228,15 @@ def extract_face_and_body_crop(face_record: Dict, face_app, restorer=_DEFAULT_RE
     bw, bh = int(face_record.get("bbox_width") or 0), int(face_record.get("bbox_height") or 0)
     x1, y1 = max(0, bx), max(0, by)
     x2, y2 = min(w, bx + bw), min(h, by + bh)
+
+    if face_only:
+        bbox = (bx, by, bx + bw, by + bh) if (bw > 0 and bh > 0) else None
+        face_crop = crop_square_face(source_image, bbox)
+        if face_crop is not None and restorer is not None and quality_score < QUALITY_THRESHOLD:
+            face_crop = restorer.enhance(face_crop)
+            result["restored"] = restorer.available
+        result["face_crop"] = face_crop
+        return result
 
     face_crop = source_image[y1:y2, x1:x2].copy() if x2 > x1 and y2 > y1 else None
     if view == 'portrait':
@@ -270,6 +331,8 @@ def build_caption(
     description: Optional[str] = None,
     shot_type: Optional[str] = None,
     observation_tags=(),
+    *,
+    dataset_mode: str = "full",
 ) -> str:
     """
     Builds the caption using the idea.txt trick: trigger word + class first,
@@ -278,26 +341,36 @@ def build_caption(
     then descriptive tags (WD14 tagger),
     then explicit quality-flag tags for low-quality or blurry sources so the
     LoRA learns those are photo defects, not identity.
+
+    In `dataset_mode="face_only"`, generates a clean face-focused portrait
+    caption without full-body/clothing filler tokens.
     """
-    if shot_type:
-        parts = [f"{shot_type} of {trigger_word} person"]
+    if dataset_mode not in DATASET_MODES:
+        raise ValueError(f"Unsupported dataset_mode: {dataset_mode!r}")
+
+    if dataset_mode == "face_only":
+        parts = [f"close-up candid portrait photo of {trigger_word} person, natural skin texture, sharp facial features"]
+        parts.extend(t for t in observation_tags if t in ("front view", "three-quarter view", "profile view"))
     else:
-        parts = [f"{trigger_word} person"]
+        if shot_type:
+            parts = [f"{shot_type} of {trigger_word} person"]
+        else:
+            parts = [f"{trigger_word} person"]
 
-    parts.extend(observation_tags)
+        parts.extend(observation_tags)
 
-    if description:
-        parts.append(description)
-    elif captioner is not None and getattr(captioner, "available", False):
-        try:
-            desc = captioner.caption(image_bgr)
-            if desc:
-                parts.append(desc)
-        except Exception as e:
-            print(f"[CAPTIONER] caption generation failed: {e}")
+        if description:
+            parts.append(description)
+        elif captioner is not None and getattr(captioner, "available", False):
+            try:
+                desc = captioner.caption(image_bgr)
+                if desc:
+                    parts.append(desc)
+            except Exception as e:
+                print(f"[CAPTIONER] caption generation failed: {e}")
 
-    if tagger is not None and tagger.available:
-        parts.extend(tagger.tag(image_bgr))
+        if tagger is not None and tagger.available:
+            parts.extend(tagger.tag(image_bgr))
 
     quality_flags = []
     if quality_score < QUALITY_THRESHOLD:
@@ -351,8 +424,8 @@ def _weighted_body_image(crop, outline):
 
 
 def _write_dataset_records(face_records, trigger_word: str, slug: str, output_root: Path, repeats: int,
-                            face_app, restorer: FaceRestorer, tagger: "WD14Tagger", progress=None,
-                            captioner=None) -> Dict:
+                            face_app, restorer: Optional[FaceRestorer], tagger: Optional["WD14Tagger"], progress=None,
+                            captioner=None, *, dataset_mode: str = "full") -> Dict:
     """Shared write loop: turns a list of face-record-shaped dicts (either pulled
     from the database or synthesized fresh by detect_face_record_from_image)
     into the sd-scripts folder layout. Both build_dataset() and
@@ -362,6 +435,10 @@ def _write_dataset_records(face_records, trigger_word: str, slug: str, output_ro
     (florence_captioner.caption_paths), so a torch/CUDA crash there can never take
     down this process; any failure just leaves the descriptions out.
     AG_FLORENCE_CAPTIONS=0 turns them off. An explicit captioner runs in-process."""
+    if dataset_mode not in DATASET_MODES:
+        raise ValueError(f"Unsupported dataset_mode: {dataset_mode!r}")
+    face_only = dataset_mode == "face_only"
+
     dataset_dir = Path(output_root) / slug / f"{repeats}_{trigger_word} person"
     dataset_dir.mkdir(parents=True, exist_ok=True)
 
@@ -372,11 +449,12 @@ def _write_dataset_records(face_records, trigger_word: str, slug: str, output_ro
     for i, face in enumerate(face_records):
         if progress:
             progress(0.8 * i / max(len(face_records), 1), f"Cropping {i + 1}/{len(face_records)}")
-        extracted = extract_face_and_body_crop(face, face_app, restorer=restorer)
+        extracted = extract_face_and_body_crop(face, face_app, restorer=restorer, dataset_mode=dataset_mode)
         if extracted["skipped_body"]:
             skipped_body_count += 1
 
-        for kind, crop in (("face", extracted["face_crop"]), ("body", extracted["body_crop"])):
+        kinds = (("face", extracted["face_crop"]),) if face_only else (("face", extracted["face_crop"]), ("body", extracted["body_crop"]))
+        for kind, crop in kinds:
             if crop is None:
                 continue
             stem = f"{slug}_{i:04d}_{kind}"
@@ -389,7 +467,7 @@ def _write_dataset_records(face_records, trigger_word: str, slug: str, output_ro
             written.append((img_path, float(face.get("quality_score", 0.0)), shot_type, tags))
 
     descriptions = {}
-    if captioner is None and written:
+    if not face_only and captioner is None and written:
         if progress:
             progress(0.8, f"Describing {len(written)} images (Florence-2)")
         from florence_captioner import caption_paths
@@ -404,9 +482,11 @@ def _write_dataset_records(face_records, trigger_word: str, slug: str, output_ro
             progress(0.9 + 0.1 * n / len(written), f"Captioning {n + 1}/{len(written)}")
         crop = cv2.imread(str(img_path))
         caption = build_caption(crop, trigger_word=trigger_word, quality_score=quality,
-                                tagger=tagger, captioner=captioner,
+                                tagger=None if face_only else tagger,
+                                captioner=None if face_only else captioner,
                                 description=descriptions.get(str(img_path)),
-                                shot_type=shot_type, observation_tags=tags)
+                                shot_type=shot_type, observation_tags=tags,
+                                dataset_mode=dataset_mode)
         img_path.with_suffix(".txt").write_text(caption, encoding="utf-8")
         image_count += 1
 
@@ -424,6 +504,7 @@ def _write_dataset_records(face_records, trigger_word: str, slug: str, output_ro
                           for name in (image.name, image.with_suffix(".txt").name)],
         "image_count": image_count,
         "skipped_body_count": skipped_body_count,
+        "dataset_mode": dataset_mode,
         "warning": warning,
         "blocked": blocked,
     }
@@ -431,7 +512,8 @@ def _write_dataset_records(face_records, trigger_word: str, slug: str, output_ro
 
 def build_dataset(person_id: int, person_name: str, face_app, output_root: Path = None,
                    repeats: int = DEFAULT_REPEATS, restorer: Optional[FaceRestorer] = None,
-                   tagger: Optional["WD14Tagger"] = None, captioner=None) -> Dict:
+                   tagger: Optional["WD14Tagger"] = None, captioner=None,
+                   *, dataset_mode: str = "full", enable_face_detailer: Optional[bool] = None) -> Dict:
     """
     Builds an sd-scripts-compatible dataset for one person from faces already
     mined into the gallery database (database.py's get_faces_by_person):
@@ -440,19 +522,22 @@ def build_dataset(person_id: int, person_name: str, face_app, output_root: Path 
     Returns {"dataset_dir": str, "image_count": int, "skipped_body_count": int,
              "warning": Optional[str], "blocked": bool}
     """
+    if dataset_mode not in DATASET_MODES:
+        raise ValueError(f"Unsupported dataset_mode: {dataset_mode!r}")
     from database import get_faces_by_person
     if output_root is None:
         output_root = Path(__file__).parent / "lora_datasets"
     if restorer is None:
-        restorer = FaceRestorer(model_name="codeformer", weight=0.5)
-    if tagger is None:
+        use_detailer = (dataset_mode != "face_only") if enable_face_detailer is None else bool(enable_face_detailer)
+        restorer = FaceRestorer(model_name="codeformer", weight=0.5) if use_detailer else None
+    if tagger is None and dataset_mode != "face_only":
         tagger = WD14Tagger()
 
     trigger_word = _get_or_create_trigger_word(person_id)
     slug = _slugify(person_name)
     faces = get_faces_by_person(person_id)
     return _write_dataset_records(faces, trigger_word, slug, output_root, repeats, face_app, restorer, tagger,
-                                 captioner=captioner)
+                                 captioner=captioner, dataset_mode=dataset_mode)
 
 
 def _body_evidence(body, image_shape):
@@ -620,7 +705,8 @@ def detect_character_record_from_image(image_path, detector, embedder, body_anal
 def build_dataset_from_uploads(image_paths, person_id: int, person_name: str, face_app,
                                 output_root: Path = None, repeats: int = DEFAULT_REPEATS,
                                 restorer: Optional[FaceRestorer] = None, tagger: Optional["WD14Tagger"] = None,
-                                progress=None, captioner=None) -> Dict:
+                                progress=None, captioner=None,
+                                *, dataset_mode: str = "full", enable_face_detailer: Optional[bool] = None) -> Dict:
     """
     Builds an sd-scripts-compatible dataset directly from a list of uploaded
     image paths, without requiring those photos to already be mined into the
@@ -638,11 +724,14 @@ def build_dataset_from_uploads(image_paths, person_id: int, person_name: str, fa
     for uploaded images (or video frames) where no face could be detected at
     all, "video_count", and "unreadable_video_count".
     """
+    if dataset_mode not in DATASET_MODES:
+        raise ValueError(f"Unsupported dataset_mode: {dataset_mode!r}")
     if output_root is None:
         output_root = Path(__file__).parent / "lora_datasets"
     if restorer is None:
-        restorer = FaceRestorer(model_name="codeformer", weight=0.5)
-    if tagger is None:
+        use_detailer = (dataset_mode != "face_only") if enable_face_detailer is None else bool(enable_face_detailer)
+        restorer = FaceRestorer(model_name="codeformer", weight=0.5) if use_detailer else None
+    if tagger is None and dataset_mode != "face_only":
         tagger = WD14Tagger()
 
     trigger_word = _get_or_create_trigger_word(person_id)
@@ -677,7 +766,7 @@ def build_dataset_from_uploads(image_paths, person_id: int, person_name: str, fa
 
     result = _write_dataset_records(records, trigger_word, slug, output_root, repeats, face_app, restorer, tagger,
                                     progress=(lambda f, text: progress(0.5 + f / 2, text)) if progress else None,
-                                    captioner=captioner)
+                                    captioner=captioner, dataset_mode=dataset_mode)
     if progress:
         progress(1.0, "Done")
     result.update(skipped_no_face_count=skipped_no_face, video_count=video_count,

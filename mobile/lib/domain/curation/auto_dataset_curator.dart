@@ -5,6 +5,8 @@ import '../scan/scan_math.dart' show appearanceSimilarity;
 
 enum CurationCategory { face, upper, body }
 
+enum CurationDatasetMode { fullCharacter, faceOnly }
+
 class CurationCandidate {
   const CurationCandidate({
     required this.detectionId,
@@ -87,6 +89,7 @@ class CurationResult {
 class AutoDatasetCurator {
   const AutoDatasetCurator({
     this.targetFaceCount = 7,
+    this.targetFaceOnlyCount = 40,
     this.targetUpperCount = 5,
     this.targetBodyCount = 8,
     this.minVideoGapMs = 1500,
@@ -94,9 +97,11 @@ class AutoDatasetCurator {
     this.diversityWeight = 60.0,
     this.preferExposed = false,
     this.maxExposedShare = 0.9,
+    this.mode = CurationDatasetMode.fullCharacter,
   });
 
   final int targetFaceCount;
+  final int targetFaceOnlyCount;
   final int targetUpperCount;
   final int targetBodyCount;
   final int minVideoGapMs;
@@ -114,6 +119,10 @@ class AutoDatasetCurator {
   /// With [preferExposed], at most this share of the body slots goes to exposed bodies (a little variety
   /// is kept). Without it there is no cap: nothing is preferred.
   final double maxExposedShare;
+
+  /// `fullCharacter` curates faces + upper + full body; `faceOnly` curates up to [targetFaceOnlyCount]
+  /// pose-diverse sharp faces with empty `upper` & `body`.
+  final CurationDatasetMode mode;
 
   double scoreCandidate(CurationCandidate c) {
     switch (c.category) {
@@ -290,13 +299,20 @@ class AutoDatasetCurator {
     List<CurationCandidate> of(CurationCategory category) =>
         clean.where((c) => c.category == category).toList();
 
+    final sharpFaces = of(
+      CurationCategory.face,
+    ).where((c) => c.quality >= minFaceQuality).toList();
+
+    if (mode == CurationDatasetMode.faceOnly) {
+      return CurationResult(
+        faces: _pick(sharpFaces, targetFaceOnlyCount),
+        upper: const [],
+        body: const [],
+      );
+    }
+
     return CurationResult(
-      faces: _pick(
-        of(
-          CurationCategory.face,
-        ).where((c) => c.quality >= minFaceQuality).toList(),
-        targetFaceCount,
-      ),
+      faces: _pick(sharpFaces, targetFaceCount),
       upper: _pick(of(CurationCategory.upper), targetUpperCount),
       body: _pick(
         of(CurationCategory.body),

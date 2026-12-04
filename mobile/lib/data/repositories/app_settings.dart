@@ -4,6 +4,7 @@ import '../db/app_database.dart';
 import '../media/scan_scope.dart';
 import 'artifact_context.dart';
 import 'action_frames.dart';
+import 'dfm_repository.dart';
 import 'face_refresh.dart';
 import 'ai_media_repository.dart' show AiMediaRepository;
 
@@ -72,7 +73,9 @@ abstract final class SettingKeys {
       key.startsWith('video.detail.') ||
       key.startsWith(FaceRefresh.evidencePrefix) ||
       key.startsWith(FaceRefresh.checkedPrefix) ||
-      key.startsWith(actionFramePrefix);
+      key.startsWith(actionFramePrefix) ||
+      key.startsWith(DfmRepository.modelPrefix) ||
+      key.startsWith(DfmRepository.facesetPrefix);
 }
 
 const strictnessChoices = ['strict', 'balanced', 'loose'];

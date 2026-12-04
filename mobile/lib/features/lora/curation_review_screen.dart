@@ -17,6 +17,7 @@ import '../../domain/curation/training_view.dart';
 import '../people/training_export_controller.dart' show cropSourceProvider;
 import '../../features/settings/background_screen.dart';
 import '../../features/studio/studio_helpers.dart';
+import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
 import '../../studio_providers.dart';
@@ -29,10 +30,12 @@ class CurationReviewScreen extends ConsumerStatefulWidget {
     super.key,
     required this.personId,
     this.personName = 'person',
+    this.initialMode,
   });
 
   final int personId;
   final String personName;
+  final CurationDatasetMode? initialMode;
 
   @override
   ConsumerState<CurationReviewScreen> createState() =>
@@ -49,7 +52,11 @@ class _CurationReviewScreenState extends ConsumerState<CurationReviewScreen> {
     Future.microtask(() {
       ref
           .read(curationControllerProvider.notifier)
-          .load(widget.personId, widget.personName);
+          .load(
+            widget.personId,
+            widget.personName,
+            initialMode: widget.initialMode,
+          );
     });
   }
 
@@ -97,11 +104,13 @@ class _CurationReviewScreenState extends ConsumerState<CurationReviewScreen> {
       return;
     }
 
-    final currentCat = switch (_activeCategory) {
-      'face' => CurationCategory.face,
-      'upper' => CurationCategory.upper,
-      _ => CurationCategory.body,
-    };
+    final currentCat = state.datasetMode == CurationDatasetMode.faceOnly
+        ? CurationCategory.face
+        : switch (_activeCategory) {
+            'face' => CurationCategory.face,
+            'upper' => CurationCategory.upper,
+            _ => CurationCategory.body,
+          };
 
     ref
         .read(curationControllerProvider.notifier)
@@ -256,6 +265,9 @@ class _CurationReviewScreenState extends ConsumerState<CurationReviewScreen> {
               // accepts the job (an unknown option is a 400 there). The resolution choice is a training
               // setting (max_resolution), not a dataset one, so it is not sent here.
               if (!state.faceDetailerEnabled) 'enable_face_detailer': false,
+              if (state.datasetMode == CurationDatasetMode.faceOnly &&
+                  caps.engines.loraFaceOnly)
+                'dataset_mode': 'face_only',
               if (caps.hasOperationSupport) 'identity_model_id': identityModel,
             },
             inputs: {'images': photos},
@@ -405,6 +417,8 @@ class _CurationReviewScreenState extends ConsumerState<CurationReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    ref.watch(serverStatusProvider);
     final state = ref.watch(curationControllerProvider);
     final theme = Theme.of(context);
     final items = _filteredCandidates(state);
@@ -468,6 +482,31 @@ class _CurationReviewScreenState extends ConsumerState<CurationReviewScreen> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: SegmentedButton<CurationDatasetMode>(
+                    key: const Key('curation-dataset-mode'),
+                    segments: [
+                      ButtonSegment<CurationDatasetMode>(
+                        value: CurationDatasetMode.fullCharacter,
+                        label: Text(l10n.curationModeFullCharacter),
+                        icon: const Icon(Icons.accessibility_new_outlined),
+                      ),
+                      ButtonSegment<CurationDatasetMode>(
+                        value: CurationDatasetMode.faceOnly,
+                        label: Text(l10n.curationModeFaceOnly),
+                        icon: const Icon(Icons.face_retouching_natural),
+                      ),
+                    ],
+                    selected: {state.datasetMode},
+                    onSelectionChanged: (selection) {
+                      setState(() => _activeCategory = 'all');
+                      ref
+                          .read(curationControllerProvider.notifier)
+                          .setDatasetMode(selection.first);
+                    },
+                  ),
+                ),
                 // 1. Live Quality Status Pill
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -520,7 +559,9 @@ class _CurationReviewScreenState extends ConsumerState<CurationReviewScreen> {
                   ),
                 ),
 
-                if (state.totalCount > 0 && state.fullBodyCount < 4)
+                if (state.datasetMode == CurationDatasetMode.fullCharacter &&
+                    state.totalCount > 0 &&
+                    state.fullBodyCount < 4)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Text(
@@ -555,24 +596,27 @@ class _CurationReviewScreenState extends ConsumerState<CurationReviewScreen> {
                           if (s) setState(() => _activeCategory = 'face');
                         },
                       ),
-                      const SizedBox(width: 8),
-                      FilterChip(
-                        key: const Key('curation-tab-upper'),
-                        label: Text('👕 نصف جسم (${state.upper.length})'),
-                        selected: _activeCategory == 'upper',
-                        onSelected: (s) {
-                          if (s) setState(() => _activeCategory = 'upper');
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      FilterChip(
-                        key: const Key('curation-tab-body'),
-                        label: Text('لقطات الجسم (${state.body.length})'),
-                        selected: _activeCategory == 'body',
-                        onSelected: (s) {
-                          if (s) setState(() => _activeCategory = 'body');
-                        },
-                      ),
+                      if (state.datasetMode ==
+                          CurationDatasetMode.fullCharacter) ...[
+                        const SizedBox(width: 8),
+                        FilterChip(
+                          key: const Key('curation-tab-upper'),
+                          label: Text('👕 نصف جسم (${state.upper.length})'),
+                          selected: _activeCategory == 'upper',
+                          onSelected: (s) {
+                            if (s) setState(() => _activeCategory = 'upper');
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        FilterChip(
+                          key: const Key('curation-tab-body'),
+                          label: Text('لقطات الجسم (${state.body.length})'),
+                          selected: _activeCategory == 'body',
+                          onSelected: (s) {
+                            if (s) setState(() => _activeCategory = 'body');
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 ),

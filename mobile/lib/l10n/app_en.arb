@@ -2987,5 +2987,66 @@
   "glintUpgradeBadgeReady": "GlintR100 ready",
   "glintUpgradeNeedsPc": "Pair and connect your PC to upgrade",
   "glintUpgradeModelMissing": "GlintR100 model is not installed on your PC",
-  "glintUpgradeStart": "Start"
+  "glintUpgradeStart": "Start",
+  "jobTypeRefacePhotoLora": "Reface · Photo LoRA",
+  "jobTypeBuildDfmFaceset": "Build DFM faceset",
+  "jobTypeTrainDfm": "Train video model (.dfm)",
+  "curationModeFullCharacter": "Full character",
+  "curationModeFaceOnly": "Face Reface LoRA",
+  "dfmTrainTitle": "Train Video Model (.dfm)",
+  "dfmTrainHint": "Curate sharp gallery faces and train a reusable DeepFaceLab model for video Reface.",
+  "dfmPickPerson": "Choose person",
+  "dfmSharpFacesCount": "{count, plural, =0{No sharp faces found} =1{1 sharp face available} other{{count} sharp faces available}}",
+  "@dfmSharpFacesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dfmGlintPurityReady": "GlintR100 dual-model purity active ({count} faces)",
+  "@dfmGlintPurityReady": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dfmArcFacePurity": "ArcFace identity purity active",
+  "dfmArchitectureLabel": "Training architecture",
+  "dfmArchAmp": "Universal (AMP)",
+  "dfmArchAmpDesc": "Train once, swap onto any target video.",
+  "dfmArchSaehd": "Target-Specific (SAEHD)",
+  "dfmArchSaehdDesc": "Tailored to one target video for maximum cinema likeness.",
+  "dfmPickTargetVideo": "Choose target video",
+  "dfmResolutionLabel": "Resolution",
+  "dfmIterationsLabel": "Iterations",
+  "dfmModelNameLabel": "Model name",
+  "dfmBuildFaceset": "Build faceset from gallery",
+  "dfmStartTraining": "Start .dfm training",
+  "dfmSavedFacesets": "Saved facesets",
+  "dfmSavedModels": "Saved .dfm models",
+  "dfmNoFacesets": "No facesets built for this person yet.",
+  "dfmNoModels": "No trained .dfm models for this person yet.",
+  "dfmUseInReface": "Use in Reface",
+  "dfmTrainUnavailable": "DeepFaceLab training is unavailable on this PC.",
+  "dfmTrainVideoModelAction": "Train Video Model (.dfm)",
+  "refacePhotoLoraMode": "Photorealistic (Face LoRA)",
+  "refaceFastSwapMode": "Instant (Fast Swapper)",
+  "refaceDfmMode": "Trained Video Model (.dfm)",
+  "refaceChooseLora": "Trained Face LoRA",
+  "refaceLoraStrength": "Likeness / Strength",
+  "refaceLoraWeight": "LoRA weight",
+  "refaceLoraHybridSwap": "Anchor expression with quick swap",
+  "refaceLoraHybridSwapHint": "Preserves exact target gaze and expression before diffusion.",
+  "refaceTrainFaceLoraCta": "Train Face LoRA (~20 min)",
+  "refaceTrainFaceLoraHint": "For photorealistic lighting and natural face shape on photos, train a Face LoRA once.",
+  "refaceTrainDfmCta": "Train Video Model (.dfm)",
+  "refaceTrainDfmHint": "Best video quality: train a .dfm model once for this person.",
+  "refaceColorMatching": "Color matching",
+  "refaceColorMkl": "MKL Natural",
+  "refaceColorRct": "RCT Fast",
+  "refaceColorNone": "Off",
+  "refacePhoneDfmPrefix": "Phone model",
+  "refacePcDfmPrefix": "PC model"
 }

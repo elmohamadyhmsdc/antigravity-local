@@ -5,6 +5,7 @@ import '../data/db/app_database.dart';
 import '../data/media/media_library.dart';
 import '../data/repositories/media_queries.dart';
 import '../data/repositories/people_repository.dart';
+import '../domain/curation/auto_dataset_curator.dart';
 import '../domain/targets/target_ref.dart';
 import '../features/activity/activity_screen.dart';
 import '../features/activity/job_detail_screen.dart';
@@ -32,6 +33,7 @@ import '../features/people/purity_split_screen.dart';
 import '../features/people/smart_collect_screen.dart';
 import '../features/people/unsorted_screen.dart';
 import '../features/photo_edit/photo_edit_screen.dart';
+import '../features/reface/dfm_train_screen.dart';
 import '../features/reface/reface_screen.dart';
 import '../features/restyle/restyle_screen.dart';
 import '../features/results/results_screen.dart';
@@ -80,6 +82,7 @@ abstract final class Routes {
 
   // Studio
   static const studioReface = '/studio/reface';
+  static const studioRefaceTrainDfm = '/studio/reface/train-dfm';
   static const restyle = '/restyle';
   static const photoEdit = '/photo-edit';
   static const studioGenerate = '/studio/generate';
@@ -414,6 +417,12 @@ GoRouter createRouter({
       // Studio Routes
       // -----------------------------------------------------------------------
       GoRoute(
+        path: Routes.studioRefaceTrainDfm,
+        builder: (context, state) => DfmTrainScreen(
+          personId: int.tryParse(state.uri.queryParameters['personId'] ?? ''),
+        ),
+      ),
+      GoRoute(
         path: Routes.studioReface,
         builder: (context, state) {
           final target = TargetRef.fromQueryParams(state.uri.queryParameters);
@@ -454,9 +463,13 @@ GoRouter createRouter({
         path: '${Routes.studioCuration}/:id',
         builder: (context, state) {
           final pid = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          final mode = state.uri.queryParameters['mode'] == 'face_only'
+              ? CurationDatasetMode.faceOnly
+              : null;
           return CurationReviewScreen(
             personId: pid,
             personName: state.uri.queryParameters['name'] ?? 'person',
+            initialMode: mode,
           );
         },
       ),
@@ -482,9 +495,13 @@ GoRouter createRouter({
           // builder with that person already chosen: the user picks the photos themselves.
           if (personId != null &&
               state.uri.queryParameters['manual'] != 'true') {
+            final mode = state.uri.queryParameters['mode'] == 'face_only'
+                ? CurationDatasetMode.faceOnly
+                : null;
             return CurationReviewScreen(
               personId: personId,
               personName: state.uri.queryParameters['name'] ?? 'person',
+              initialMode: mode,
             );
           }
           return DatasetBuildScreen(

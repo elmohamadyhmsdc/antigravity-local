@@ -1,5 +1,53 @@
 # Antigravity handoff — 2026-10-19
 
+## Reface 2.0 Mobile-First Rebuild (Phases 1–4) — 2026-12-04
+
+Plan: `docs/plans/2026-12-04-reface-2-mobile-rebuild-plan.md`. Executed on `main` (no worktrees) by `hydrogen_implementer` (`Model: "flash"`, `Workspace: "inherit"`) sequentially across Phases 1–4, then audited by the coordinator. Uncommitted. Nothing was run against real user media, `the app/data/`, `the app/mobile_workspace/`, a phone, or a live PC server.
+
+**Phase 1 — Photo Reface 2.0 (Face-Only LoRA + Diffusion Inpainting, PC + API + Contract).**
+- Created `the app/reface_photo_diffusion.py` and `the app/reface_photo_worker.py` (offline `venv_ai` CUDA worker with `Realistic_Vision_V6.0-inpainting` / V5.1 fallback, `DPMSolverMultistepScheduler` Karras, `load_person_lora`, `enable_model_cpu_offload()`, `safety_checker=None`, unloading ONNX detector/masker/swapper before PyTorch touches VRAM). Supports generous 2.4x 768px face context crops, jawline-inclusive BiSeNet mask + XSeg occluder preservation, bit-identical outside-mask compositing, and `init_mode` (`target` | `hybrid_swap`).
+- Added `dataset_mode: "full" | "face_only"` to `the app/lora_dataset.py` and `the app/mobile_api/artifact_jobs.py` (512×512 square face crops, portrait captions without clothing/body filler, defaulting `enable_face_detailer=False` to preserve real skin texture).
+- Added Studio job type `reface_photo_lora` in `mobile_api/studio_jobs.py`, capability flags `reface_photo_lora` and `lora_face_only` in `mobile_api/engines.py`, and schemas in `mobile_api/contract/openapi.yaml` (also fixed a pre-existing duplicate `FaceEmbeddingsV2Response` key inside `Body` in `openapi.yaml`).
+
+**Phase 2 — Video Reface 2.0 (2-Pass GlintR100 Tracker + DFL-MKL/RCT Compositor, PC + API + Contract).**
+- Created `the app/reface_color_transfer.py` (Monge-Kantorovich Linear `color_transfer_mkl`, Reinhard LAB `color_transfer_rct`, `TemporalColorSmoother`).
+- Created `the app/reface_track_pass.py` (scene-cut splitting, constant-velocity + IoU + embedding track linking, holistic top-16 track-level identity locking with GlintR100 consensus and strict bystander margin, bidirectional 1–4 frame gap interpolation, zero-phase Savitzky-Golay landmark smoothing).
+- Created `the app/reface_video_v2_engine.py` (`CleanFaceCompositor` using DFM `celeb_mask * face_mask` or dilated `region_orig` + XSeg occluder without BiSeNet intersection shrinkage / 3D geometry / focus blur / forced restorer; `RefaceVideoV2Engine` Pass 1 detect/GlintR100 → unload → Pass 2 chronological FFmpeg H.264 render + pause/resume; `reface_image_v2`).
+- Extended `mobile_api/studio_jobs.py`, `mobile_api/reface_runner.py`, `mobile_api/engines.py`, and `openapi.yaml` with backward-compatible `pipeline_version` (`v1`|`v2`), `color_transfer` (`mkl`|`rct`|`none`), `use_glint_tracking`, `landmark_smoothing` (`zero_phase`|`ema`|`none`), and capability `reface_video_v2`. `v2` defaults `identity_boost` to `0.0`; `v1` and legacy contracts remain unchanged.
+
+**Phase 3 — Automated Per-Person `.dfm` Training & Private Phone `.dfm` Blobs (PC + API + Contract).**
+- Created `the app/dfm_trainer.py` and `the app/mobile_api/dfm_jobs.py`. Read-only `probe_dfl_environment()` confirmed `DeepFaceLab_NVIDIA_RTX3000_series/_internal/python-3.6.8/python.exe` and `main.py` exist (`ready=True`). Added 6 GB VRAM-safe `AMP` and `SAEHD` presets (`128`/`192`/`224`), `build_dfm_faceset` (DFL `whole_face` 512×512 alignment + `DFLJPG` `APP15` metadata + ArcFace & optional GlintR100 intruder filtering + deduplication), zip-slip-safe extraction, non-interactive `AMP`/`SAEHD` options/CLI/progress parsing, pause/checkpoint handling, and `exportdfm`.
+- Added Studio job types `build_dfm_faceset` and `train_dfm`, download allowlist entries (`dfm_faceset.zip`, `model.dfm`) in `mobile_api/routes_jobs.py`, private `inputs.dfm` blob upload on unified `reface_image`/`reface_video` (mutually exclusive with `params.dfm_model`, wired into both v1 and v2 engines in `reface_runner.py`), capability flags `dfm_train` and `dfm_blob_upload`, and `openapi.yaml` schemas.
+
+**Phase 4 — Mobile Flutter App (`mobile/`).**
+- `dtos/system.dart`: added `refacePhotoLora`, `refaceVideoV2`, `loraFaceOnly`, `dfmTrain`, `dfmBlobUpload`.
+- Created `data/repositories/dfm_repository.dart` (private `dfms/<id>.dfm` & `dfm_facesets/<id>.zip` indexed in backed-up `settings` under `dfm.model.v1.*` / `dfm.faceset.v1.*`), registered in `studio_providers.dart`, backed up via `app_settings.dart`, protected in `storage_sweeper.dart`, committed in `artifact_store.dart`, enqueued in `studio_repository.dart`, and labeled in `jobs_screen.dart`.
+- Added `CurationDatasetMode.faceOnly` (up to 40 sharp pose-diverse faces, `faceDetailerEnabled=false`, `dataset_mode: 'face_only'`) in `auto_dataset_curator.dart`, `curation_controller.dart`, `curation_review_screen.dart`, and `?mode=face_only` in `router.dart`.
+- Created `features/reface/dfm_train_screen.dart` (`/studio/reface/train-dfm`, entry points in `person_detail_screen.dart` and `reface_screen.dart`) for AMP/SAEHD faceset building and `.dfm` training.
+- Upgraded `features/reface/reface_screen.dart`: `photo_lora` Photorealistic Photo mode (`reface_photo_lora` + LoRA picker + strength/weight/hybrid-swap + "Train Face LoRA" CTA), Video Engine 2.0 auto-negotiation (`pipeline_version: 'v2'`, `color_transfer: 'mkl'`, `use_glint_tracking`, `zero_phase`, `identity_boost: 0.0`, `use_3d_geometry: false`), phone-owned `inputs.dfm` + PC `.dfm` picker + "Train Video Model (.dfm)" CTA. Regenerated `l10n` via `flutter gen-l10n`.
+
+**Verification actually run (2026-12-04, Windows, CPU only, stubs for GPU workers/DFL).**
+- Python (from `%TEMP%\reface2_test_run`, `PYTHONPATH=D:\AndroidScan\gallary\the app`, `the app\venv\Scripts\python.exe`):
+  - `py_compile` passed on all created/modified `.py` files.
+  - `mobile_api\contract\validate_contract.py`: all contract checks passed (85 `$ref`s, 83 schemas, 72 fixtures, all negative checks).
+  - `test_reface_photo_lora.py`: 8/8 passed.
+  - `test_reface_video_v2.py`: 11/11 passed.
+  - `test_dfm_training.py`: 7/7 passed.
+  - Existing regressions: `test_mobile_studio.py` 16/16, `test_mobile_api_contract.py` 35/35, `test_mobile_stateless.py` 5/5, `test_reface_unified.py` 10/10, `test_reface_quality.py` 36/36, `test_reface_video_continuity.py` 24/24, `test_mobile_artifacts.py` 13/13, `test_lora_training_views.py` 5/5 — all passed.
+- Flutter (`D:\AndroidScan\gallary\mobile`):
+  - `flutter gen-l10n`: exit 0.
+  - `flutter analyze --no-pub` on all 22 created/modified Dart files: 0 errors, 0 warnings (12 existing Flutter SDK 3.50 `deprecated_member_use` infos).
+  - `flutter test --no-pub` across 5 new suites (`dfm_repository_test`, `curation_face_only_test`, `reface_v2_photo_lora_test`, `reface_v2_video_test`, `dfm_train_screen_test`) + 16 existing Reface/LoRA/Studio/Storage/Router/Contract suites (21 suites total): **206 passed, 6 pre-existing skipped, 0 failed**.
+
+**Audit findings & known gaps.**
+- **AMP universal `data_dst` generalization note:** In `the app/dfm_trainer.py`, when training `architecture="amp"` without a `target_video_path`, `dst_dir` currently falls back to copying `src_dir` (the same person). For strong cross-person universal `AMP` generalization on live GPU runs, a diverse pretrain/generic `dst` faceset (e.g., FFHQ/CelebA) should be wired in before running multi-hour AMP training; `SAEHD` extracts `dst` directly from `target_video_path` and is unaffected.
+- **Pre-existing failures (unchanged, not hidden):** `mobile/test/features/reface_identity_bundle_integration_test.dart` (unmodified) still fails to compile on Dart 3.14 due to ambiguous `isNull` import (`drift` vs `flutter_test`). `the app/test_undress.py` (7 failures), `mobile/test/domain/scan_engine_test.dart` (2 timing failures), and `people_actions.dart:701` warning were not rerun.
+
+**Not tested.**
+- Live CUDA execution of `reface_photo_worker.py` (`venv_ai` diffusers + `load_person_lora` + `enable_model_cpu_offload()` on RTX 4050 6 GB), live ONNX `RefaceVideoV2Engine` + `GlintR100` pass on real video, real DeepFaceLab RTX 4050 GPU training/export (`DeepFaceLab_NVIDIA_RTX3000_series` TensorFlow runtime compatibility with Ada Lovelace RTX 4050 must be smoke-tested before long overnight runs), APK build/install, live PC server restart, and real Android MediaStore/CropSource uploads.
+
+**Server/phone state.** No PC server was started or restarted, no APK was built or installed, and no phone was connected. `the app/data/` and `the app/mobile_workspace/` were untouched.
+
 ## Intelligent 20k Identity Workflow (Phases 1–4) — 2026-12-03
 
 Plan: `docs/plans/2026-12-03-intelligent-20k-identity-workflow-plan.md`. All four phases are implemented on `main` (no worktrees) and uncommitted. Nothing was run against the real library, the real `the app/data/` folder, a phone or a live PC server.

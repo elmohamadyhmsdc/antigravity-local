@@ -8,6 +8,7 @@ import 'dart:ui';
 import 'l10n/app_localizations.dart';
 import 'data/repositories/studio_repository.dart';
 import 'data/repositories/lora_repository.dart';
+import 'data/repositories/dfm_repository.dart';
 import 'data/repositories/identity_repository.dart';
 import 'domain/jobs/job_tracker.dart';
 import 'domain/scan/scan_state.dart';
@@ -82,4 +83,16 @@ final lorasProvider = StreamProvider<List<LoraRow>>(
 final datasetItemsProvider = StreamProvider.autoDispose
     .family<List<DatasetItemRow>, String>(
       (ref, id) => ref.watch(loraRepositoryProvider).watchItems(id),
+    );
+final dfmRepositoryProvider = Provider<DfmRepository>(
+  (ref) =>
+      DfmRepository(ref.watch(databaseProvider), ref.watch(fileStoreProvider)),
+);
+final dfmModelsProvider = StreamProvider<List<DfmModelRecord>>(
+  (ref) => ref.watch(dfmRepositoryProvider).watchModels(),
+);
+final dfmFacesetsForPersonProvider = StreamProvider.autoDispose
+    .family<List<DfmFacesetRecord>, int>(
+      (ref, personId) =>
+          ref.watch(dfmRepositoryProvider).watchFacesetsForPerson(personId),
     );

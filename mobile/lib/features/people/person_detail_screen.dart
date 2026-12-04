@@ -343,6 +343,12 @@ class PersonDetailScreen extends ConsumerWidget {
             Icons.auto_awesome,
             label: 'Prepare model training',
           ),
+        if (p.kind == 'person')
+          PeopleMenuAction(
+            'trainDfm',
+            Icons.smart_display_outlined,
+            label: l.dfmTrainVideoModelAction,
+          ),
         // the export reads the person's own faces and bodies: it works the same for a drawn character
         PeopleMenuAction(
           'exportTraining',
@@ -373,6 +379,8 @@ class PersonDetailScreen extends ConsumerWidget {
         context.push(
           '${Routes.studioCuration}/$personId?name=${Uri.encodeComponent(personName(l, p))}',
         );
+      case 'trainDfm':
+        context.push('${Routes.studioRefaceTrainDfm}?personId=$personId');
       case 'rename':
         await _rename(context, ref, p);
       case 'merge':
@@ -1045,6 +1053,14 @@ class _PersonModels extends ConsumerWidget {
           onPressed: () => context.push('${Routes.studioCuration}/$personId'),
           icon: const Icon(Icons.auto_awesome),
           label: const Text('Prepare training (Auto-Select ⚡)'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const Key('person-train-dfm'),
+          onPressed: () =>
+              context.push('${Routes.studioRefaceTrainDfm}?personId=$personId'),
+          icon: const Icon(Icons.smart_display_outlined),
+          label: Text(AppLocalizations.of(context).dfmTrainVideoModelAction),
         ),
       ],
     );

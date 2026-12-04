@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../../data/db/app_database.dart';
 import '../../data/files/file_store.dart';
+import '../../data/repositories/dfm_repository.dart';
 
 /// Where the phone's bytes go, beyond the per-folder sizes of the private file store.
 class StorageUsage {
@@ -130,6 +131,7 @@ class StorageSweeper {
     await column('SELECT path FROM dataset_items');
     await column('SELECT path, original_path FROM results');
     await column('SELECT path FROM loras');
+    out.addAll(await DfmRepository(db, files).referencedPaths());
     // A paused/failed/running job still needs its staged inputs (it resumes from them).
     for (final row
         in await db

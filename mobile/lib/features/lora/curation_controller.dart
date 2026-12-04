@@ -12,6 +12,7 @@ class CurationState {
     this.triggerWord = '',
     this.faceDetailerEnabled = true,
     this.preferExposed = false,
+    this.datasetMode = CurationDatasetMode.fullCharacter,
     this.isLoading = false,
     this.error,
     this.lastRemoved,
@@ -28,6 +29,7 @@ class CurationState {
 
   /// "Prefer exposed bodies" in the auto-pick: a switch, off by default (see [AutoDatasetCurator]).
   final bool preferExposed;
+  final CurationDatasetMode datasetMode;
   final bool isLoading;
   final String? error;
   final CurationCandidate? lastRemoved;
@@ -36,7 +38,9 @@ class CurationState {
   int get totalCount => faces.length + upper.length + body.length;
   int get fullBodyCount => body.where((c) => c.extent == 'full').length;
   bool get canUndo => lastRemoved != null && lastRemovedCategory != null;
-  bool get isReady => totalCount >= 15 && totalCount <= 35;
+  bool get isReady => datasetMode == CurationDatasetMode.faceOnly
+      ? totalCount >= 12 && totalCount <= 40
+      : totalCount >= 15 && totalCount <= 35;
   bool get canSubmit => totalCount >= 5;
 
   List<CurationCandidate> get all => [...faces, ...upper, ...body];
@@ -50,6 +54,7 @@ class CurationState {
     String? triggerWord,
     bool? faceDetailerEnabled,
     bool? preferExposed,
+    CurationDatasetMode? datasetMode,
     bool? isLoading,
     String? error,
     CurationCandidate? lastRemoved,
@@ -65,6 +70,7 @@ class CurationState {
       triggerWord: triggerWord ?? this.triggerWord,
       faceDetailerEnabled: faceDetailerEnabled ?? this.faceDetailerEnabled,
       preferExposed: preferExposed ?? this.preferExposed,
+      datasetMode: datasetMode ?? this.datasetMode,
       isLoading: isLoading ?? this.isLoading,
       error: error,
       lastRemoved: clearUndo ? null : (lastRemoved ?? this.lastRemoved),
@@ -112,7 +118,10 @@ class CurationNotifier extends Notifier<CurationState> {
 
   AutoDatasetCurator get _curator =>
       _curatorOverride ??
-      AutoDatasetCurator(preferExposed: state.preferExposed);
+      AutoDatasetCurator(
+        preferExposed: state.preferExposed,
+        mode: state.datasetMode,
+      );
 
   /// What the last load found, so the switch can re-pick without asking the database again.
   List<CurationCandidate>? _candidates;
@@ -126,8 +135,20 @@ class CurationNotifier extends Notifier<CurationState> {
     }
   }
 
-  Future<void> load(int personId, String personName) async {
-    state = state.copyWith(isLoading: true, error: null);
+  Future<void> load(
+    int personId,
+    String personName, {
+    CurationDatasetMode? initialMode,
+  }) async {
+    final mode = initialMode ?? state.datasetMode;
+    state = state.copyWith(
+      isLoading: true,
+      error: null,
+      datasetMode: mode,
+      faceDetailerEnabled: initialMode == CurationDatasetMode.faceOnly
+          ? false
+          : state.faceDetailerEnabled,
+    );
     try {
       final safeName = personName.trim().isEmpty ? 'person' : personName.trim();
       final trigger =
@@ -256,6 +277,25 @@ class CurationNotifier extends Notifier<CurationState> {
     if (candidates == null) return;
     final curated = _curator.curate(candidates);
     state = state.copyWith(
+      upper: curated.upper,
+      body: curated.body,
+      clearUndo: true,
+    );
+  }
+
+  /// Switch between `fullCharacter` (faces + upper + body) and `faceOnly` (up to 40 sharp faces,
+  /// `faceDetailerEnabled = false`). Re-curates immediately when cached candidates are present.
+  void setDatasetMode(CurationDatasetMode mode) {
+    state = state.copyWith(
+      datasetMode: mode,
+      faceDetailerEnabled: mode == CurationDatasetMode.faceOnly ? false : true,
+      clearUndo: true,
+    );
+    final candidates = _candidates;
+    if (candidates == null) return;
+    final curated = _curator.curate(candidates);
+    state = state.copyWith(
+      faces: curated.faces,
       upper: curated.upper,
       body: curated.body,
       clearUndo: true,

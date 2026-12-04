@@ -480,6 +480,8 @@ class CapabilityProbe:
         return [p.stem for p in sorted((self.app_dir / "models").glob("sd15*.safetensors"))]
 
     def engines(self) -> Dict:
+        import dfm_trainer
+        import reface_photo_diffusion
         from equipment_detection import model_available as equipment_available
         from photo_edit import ready as photo_edit_ready
         from .model_readiness import clothing_parser_path, restyle_missing_models
@@ -531,6 +533,11 @@ class CapabilityProbe:
             "grouping_graph_v2": True,
             "grouping_binary_f16": True,
             "face_glint_v2": self._has("models", "eval", "glintr100.onnx"),
+            "reface_photo_lora": reface_photo_diffusion.ready(self.app_dir),
+            "reface_video_v2": has_swapper or bool(self.dfm_models()),
+            "lora_face_only": True,
+            "dfm_train": dfm_trainer.probe_dfl_environment().ready,
+            "dfm_blob_upload": True,
         }
 
     def snapshot(self) -> Dict:

@@ -52,6 +52,19 @@ def run_reface(job, directory, report, stopped):
         gc.collect()
 
 
+def _resolve_dfm_path(directory: Path, params: dict, has_uploaded_dfm: bool, dfm: bool):
+    if has_uploaded_dfm:
+        return str(directory / "input.dfm")
+    if dfm:
+        from .engines import available_dfm_models
+        dfm_path = next((m.path for m in available_dfm_models()
+                         if m.name == params["dfm_model"]), None)
+        if dfm_path is None:
+            raise ValueError("The selected DFM model is no longer available.")
+        return dfm_path
+    return None
+
+
 def _run_reface(job, directory, report, stopped):
     # Lazy imports: importing the API never loads a model or changes the GPU environment.
     from reface_engine import Faceset, FaceData
@@ -83,25 +96,38 @@ def _run_reface(job, directory, report, stopped):
             faceset.add_face(fd)
     legacy = job["type"].endswith("_v2")
     unified = job["type"] in ("reface_image", "reface_video")
-    dfm = job["type"].endswith("_dfm") or (unified and "dfm_model" in params)
+    use_v2_pipeline = unified and params.get("pipeline_version", "v1") == "v2"
+    has_uploaded_dfm = unified and (directory / "input.dfm").exists()
+    dfm = job["type"].endswith("_dfm") or (unified and ("dfm_model" in params or has_uploaded_dfm))
     if legacy:
         from reface_engine_v2 import RefaceEngineV2, EnhancementConfig, OcclusionConfig, VideoConfig
         engine = RefaceEngineV2(output_dir=str(directory / "render"),
                                 enhancement_config=EnhancementConfig(enhancer_type="none" if params.get("restorer") == "none" else "opencv"),
                                 occlusion_config=OcclusionConfig(enabled=params.get("use_occluder", True)),
                                 video_config=VideoConfig(temporal_smoothing=False))
+    elif use_v2_pipeline:
+        from reface_video_v2_engine import RefaceVideoV2Engine
+        dfm_path = _resolve_dfm_path(directory, params, has_uploaded_dfm, dfm)
+        restorer_req = params.get("restorer", "auto")
+        engine = RefaceVideoV2Engine(
+            output_dir=str(directory / "render"),
+            dfm_path=dfm_path,
+            swapper=params.get("swapper", "auto"),
+            restorer="none" if restorer_req in ("auto", "none") else restorer_req,
+            restorer_weight=params.get("restorer_weight", 0.5),
+            use_parser=params.get("use_parser", True),
+            use_occluder=params.get("use_occluder", True),
+            color_transfer=params.get("color_transfer", "mkl"),
+            use_glint_tracking=params.get("use_glint_tracking", True),
+            landmark_smoothing=params.get("landmark_smoothing", "zero_phase"),
+            identity_boost=params.get("identity_boost", 0.0),
+        )
     else:
         if unified:
             from reface import RefaceEngine as Engine
         else:
             from reface_engine_v3 import RefaceEngineV3 as Engine
-        dfm_path = None
-        if dfm:
-            from .engines import available_dfm_models
-            dfm_path = next((m.path for m in available_dfm_models()
-                             if m.name == params["dfm_model"]), None)
-            if dfm_path is None:
-                raise ValueError("The selected DFM model is no longer available.")
+        dfm_path = _resolve_dfm_path(directory, params, has_uploaded_dfm, dfm)
         engine = Engine(
             output_dir=str(directory / "render"), dfm_path=dfm_path,
             restorer=None if params.get("restorer", "auto") == "auto" else params["restorer"],
@@ -133,6 +159,8 @@ def _run_reface(job, directory, report, stopped):
         report(0.1, "Swapping selected faces")
         if legacy:
             result = engine.reface_with_faceset_v2(str(target), faceset, selected)
+        elif use_v2_pipeline:
+            result = engine.reface_image_v2(str(target), faceset, selected, references)
         elif unified:
             result = engine.reface_image(str(target), faceset, selected, references)
         else:
@@ -165,13 +193,21 @@ def _run_reface(job, directory, report, stopped):
     def progress(count, _total):
         nonlocal done
         done = count
-        report(min(0.98, (base + count) / length), "Rendering video",
+        fraction = (base + count) / length
+        if use_v2_pipeline:
+            fraction = 0.25 + 0.73 * fraction
+        report(min(0.98, fraction), "Rendering video",
                frames_done=base + count, last_frame=first + base + count - 1)
         return not stopped()
 
     kwargs = dict(progress_callback=progress, start_time=params.get("start_time", 0),
                   end_time=params.get("end_time"), resume_from_frame=base, finalize=False)
     kwargs.update(target_face_indices=selected, target_face_embeddings=references)
+    if use_v2_pipeline:
+        kwargs["status_callback"] = lambda p, msg: report(
+            min(0.98, p), msg, frames_done=base + done, last_frame=first + base + done - 1
+        )
+        kwargs["stop_callback"] = stopped
     if not legacy:
         kwargs["enable_diagnostics"] = True
     if legacy:
@@ -180,6 +216,8 @@ def _run_reface(job, directory, report, stopped):
         result = engine.reface_video(str(target), faceset, **kwargs)
     else:
         result = engine.reface_video_v3(str(target), faceset, **kwargs)
+    if use_v2_pipeline and result.success and not result.output_path and stopped():
+        return None
     if not result.success or not result.output_path:
         raise ValueError(result.message)
     if legacy:

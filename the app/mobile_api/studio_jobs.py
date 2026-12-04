@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import threading
 import time
@@ -16,13 +17,15 @@ from .errors import ApiError, bad_request, not_found
 from .gpu_guard import Busy
 from .reface_runner import run_reface
 from .reference_reface import REFERENCE_TYPES, run_reference_reface, validate_reference_reface
-from .artifact_jobs import ARTIFACT_TYPES, PortraitGenerationError, run_artifact, validate_artifact
+from .artifact_jobs import ARTIFACT_TYPES, PortraitGenerationError, bounded, run_artifact, validate_artifact
+from .dfm_jobs import DFM_JOB_TYPES, run_dfm_job, validate_dfm_job
 from .schemas import decode_embedding
 from .video_jobs import stamp
 from .photo_edit import TYPE as PHOTO_EDIT_TYPE, run_photo_edit, validate_photo_edit
 from .reface_poses import TYPE as POSE_TYPE, RESULT as POSE_RESULT, run_measurement, validate_measurement
 
 log = logging.getLogger("mobile_api")
+PHOTO_LORA_TYPE = "reface_photo_lora"
 REFACE_TYPES = {f"reface_{kind}_{engine}" for kind in ("image", "video") for engine in ("v3", "v2", "dfm")}
 REFACE_TYPES.update(("reface_image", "reface_video"))
 REFACE_TYPES.update(REFERENCE_TYPES)
@@ -55,42 +58,7 @@ def validate_generate_lora_request(params: dict) -> dict:
     return result
 
 
-def validate_reface(body, capabilities):
-    if body.get("type") in REFERENCE_TYPES:
-        return validate_reference_reface(body, capabilities)
-    kind, params, inputs = body.get("type"), body.get("params"), body.get("inputs")
-    if kind not in REFACE_TYPES or not isinstance(params, dict) or not isinstance(inputs, dict):
-        raise bad_request("A supported Reface type, params and inputs are required.")
-    allowed_inputs = {"target", "identity_bundle"}
-    if "target" not in inputs or set(inputs) - allowed_inputs:
-        raise bad_request("Reface requires exactly one target blob (and optional identity_bundle).")
-    if any(not isinstance(value, str) for value in inputs.values()):
-        raise bad_request("Reface inputs must be single blob references.")
-    allowed = {"source_faces", "model_id", "target_faces", "restorer", "restorer_weight", "use_parser",
-               "use_occluder", "realism_preset", "dfm_model", "start_time", "end_time",
-               "target_embeddings", "target_indices", "preview", "identity_boost", "swapper", "quality_profile",
-               "identity_bundle", "use_3d_geometry"}
-    if set(params) - allowed:
-        raise bad_request("An unsupported Reface option was supplied.")
-    if params.get("model_id", "buffalo_l@1") != "buffalo_l@1":
-        raise ApiError(409, "model_mismatch", "The source identity uses a different embedding model.")
-    has_bundle = "identity_bundle" in inputs or "identity_bundle" in params
-    if "identity_bundle" in inputs and "identity_bundle" in params:
-        raise bad_request("Supply the identity bundle as either a blob or an inline object.")
-    if "identity_bundle" in params:
-        from identity_bundle import validate_bundle_dict
-        valid_b, b_err = validate_bundle_dict(params["identity_bundle"])
-        if not valid_b:
-            raise bad_request(f"Invalid identity_bundle parameter: {b_err}")
-    faces = params.get("source_faces")
-    unified = kind in ("reface_image", "reface_video")
-    dfm = kind.endswith("_dfm") or (unified and "dfm_model" in params)
-    if not has_bundle:
-        if not isinstance(faces, list) or len(faces) > 100 or (not faces and not dfm):
-            raise bad_request("Choose between 1 and 100 source faces (DFM may omit them).")
-    elif faces is not None:
-        if not isinstance(faces, list) or len(faces) > 100:
-            raise bad_request("Choose between 1 and 100 source faces.")
+def _validate_source_faces(faces):
     for face in (faces or []):
         try:
             embedding = decode_embedding(face["embedding"])
@@ -112,12 +80,145 @@ def validate_reface(body, capabilities):
                         raise ValueError()
         except (KeyError, TypeError, ValueError):
             raise bad_request("A source face has an invalid embedding, quality or pose.")
+
+
+def validate_reface_photo_lora(body, capabilities):
+    kind, params, inputs = body.get("type"), body.get("params"), body.get("inputs")
+    if kind != PHOTO_LORA_TYPE or not isinstance(params, dict) or not isinstance(inputs, dict):
+        raise bad_request("A reface_photo_lora type, params and inputs are required.")
+    allowed_inputs = {"target", "lora", "identity_bundle"}
+    if not {"target", "lora"} <= set(inputs) or set(inputs) - allowed_inputs:
+        raise bad_request("Photo LoRA Reface requires target and lora blobs (and optional identity_bundle).")
+    if any(not isinstance(value, str) for value in inputs.values()):
+        raise bad_request("Photo LoRA Reface inputs must be single blob references.")
+    if not capabilities["engines"].get("reface_photo_lora", False):
+        raise ApiError(409, "engine_unavailable", "Photo LoRA Reface is not available on this PC.")
+
+    allowed = {
+        "trigger_word", "target_faces", "strength", "steps", "lora_scale", "guidance_scale",
+        "mask_expand", "use_occluder", "seed", "init_mode", "source_faces", "identity_bundle",
+        "prompt", "negative_prompt",
+    }
+    if set(params) - allowed:
+        raise bad_request("An unsupported photo LoRA Reface option was supplied.")
+    trigger = params.get("trigger_word")
+    if not isinstance(trigger, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{2,63}", trigger) is None:
+        raise bad_request("Use a trigger word of 3 to 64 letters, digits or underscores.")
+    bounded(params, "strength", 0.62, 0.30, 0.95)
+    bounded(params, "steps", 28, 12, 50, integer=True)
+    bounded(params, "lora_scale", 0.85, 0.20, 1.30)
+    bounded(params, "guidance_scale", 5.5, 1.5, 12.0)
+    bounded(params, "mask_expand", 0.22, 0.0, 0.50)
+    bounded(params, "seed", -1, -1, 2**31 - 1, integer=True)
+    if "use_occluder" in params and not isinstance(params["use_occluder"], bool):
+        raise bad_request("use_occluder must be true or false.")
+    if params.get("init_mode", "target") not in ("target", "hybrid_swap"):
+        raise bad_request("init_mode must be 'target' or 'hybrid_swap'.")
+    for key in ("prompt", "negative_prompt"):
+        if key in params and (not isinstance(params[key], str) or len(params[key]) > 2000):
+            raise bad_request(f"{key} must be text of at most 2000 characters.")
+    if "identity_bundle" in inputs and "identity_bundle" in params:
+        raise bad_request("Supply the identity bundle as either a blob or an inline object.")
+    if "identity_bundle" in params:
+        from identity_bundle import validate_bundle_dict
+        valid_b, b_err = validate_bundle_dict(params["identity_bundle"])
+        if not valid_b:
+            raise bad_request(f"Invalid identity_bundle parameter: {b_err}")
+    faces = params.get("source_faces")
+    if faces is not None:
+        if not isinstance(faces, list) or len(faces) > 100:
+            raise bad_request("Choose at most 100 source faces.")
+        _validate_source_faces(faces)
+    validate_reface_targets("reface_image", params)
+
+
+def run_reface_photo_lora_job(job, directory, report, stopped):
+    from reface_photo_diffusion import run_reface_photo_lora
+
+    params = dict(job["params"])
+    bundle_path = directory / "input.identity_bundle"
+    if bundle_path.exists():
+        params["identity_bundle"] = json.loads(bundle_path.read_text(encoding="utf-8"))
+    lora_path = directory / "uploaded.safetensors"
+    if not lora_path.exists():
+        shutil.copyfile(directory / "input.lora", lora_path)
+    return run_reface_photo_lora(
+        directory / "input.target",
+        lora_path,
+        directory / "result.png",
+        params,
+        report=report,
+        stopped=stopped,
+    )
+
+
+def validate_reface(body, capabilities):
+    if body.get("type") in REFERENCE_TYPES:
+        return validate_reference_reface(body, capabilities)
+    kind, params, inputs = body.get("type"), body.get("params"), body.get("inputs")
+    if kind not in REFACE_TYPES or not isinstance(params, dict) or not isinstance(inputs, dict):
+        raise bad_request("A supported Reface type, params and inputs are required.")
+    unified = kind in ("reface_image", "reface_video")
+    allowed_inputs = {"target", "identity_bundle", "dfm"} if unified else {"target", "identity_bundle"}
+    if "target" not in inputs or set(inputs) - allowed_inputs:
+        raise bad_request("Reface requires exactly one target blob (and optional identity_bundle or dfm).")
+    if any(not isinstance(value, str) for value in inputs.values()):
+        raise bad_request("Reface inputs must be single blob references.")
+    allowed = {"source_faces", "model_id", "target_faces", "restorer", "restorer_weight", "use_parser",
+               "use_occluder", "realism_preset", "dfm_model", "start_time", "end_time",
+               "target_embeddings", "target_indices", "preview", "identity_boost", "swapper", "quality_profile",
+               "identity_bundle", "use_3d_geometry",
+               "pipeline_version", "color_transfer", "use_glint_tracking", "landmark_smoothing"}
+    if set(params) - allowed:
+        raise bad_request("An unsupported Reface option was supplied.")
+    if params.get("model_id", "buffalo_l@1") != "buffalo_l@1":
+        raise ApiError(409, "model_mismatch", "The source identity uses a different embedding model.")
+    has_bundle = "identity_bundle" in inputs or "identity_bundle" in params
+    if "identity_bundle" in inputs and "identity_bundle" in params:
+        raise bad_request("Supply the identity bundle as either a blob or an inline object.")
+    if "identity_bundle" in params:
+        from identity_bundle import validate_bundle_dict
+        valid_b, b_err = validate_bundle_dict(params["identity_bundle"])
+        if not valid_b:
+            raise bad_request(f"Invalid identity_bundle parameter: {b_err}")
+    faces = params.get("source_faces")
+    has_dfm_blob = unified and "dfm" in inputs
+    if has_dfm_blob and "dfm_model" in params:
+        raise bad_request("Supply either inputs.dfm or params.dfm_model, not both.")
+    dfm = kind.endswith("_dfm") or (unified and ("dfm_model" in params or has_dfm_blob))
+    if not has_bundle:
+        if faces is None:
+            if not dfm:
+                raise bad_request("Choose between 1 and 100 source faces (DFM may omit them).")
+        elif not isinstance(faces, list) or len(faces) > 100 or (not faces and not dfm):
+            raise bad_request("Choose between 1 and 100 source faces (DFM may omit them).")
+    elif faces is not None:
+        if not isinstance(faces, list) or len(faces) > 100:
+            raise bad_request("Choose between 1 and 100 source faces.")
+    _validate_source_faces(faces)
     engines = capabilities["engines"]
+    v2_only_keys = ("pipeline_version", "color_transfer", "use_glint_tracking", "landmark_smoothing")
+    if not unified and any(k in params for k in v2_only_keys):
+        raise bad_request("pipeline_version and Reface 2.0 video options require unified reface_image or reface_video.")
+    pipeline_version = params.get("pipeline_version", "v1")
+    if pipeline_version not in ("v1", "v2"):
+        raise bad_request("pipeline_version must be 'v1' or 'v2'.")
+    if params.get("color_transfer", "mkl") not in ("mkl", "rct", "none"):
+        raise bad_request("color_transfer must be 'mkl', 'rct' or 'none'.")
+    if "use_glint_tracking" in params and not isinstance(params["use_glint_tracking"], bool):
+        raise bad_request("use_glint_tracking must be true or false.")
+    if params.get("landmark_smoothing", "zero_phase") not in ("zero_phase", "ema", "none"):
+        raise bad_request("landmark_smoothing must be 'zero_phase', 'ema' or 'none'.")
+    if has_dfm_blob and not engines.get("dfm_blob_upload", True):
+        raise ApiError(409, "engine_unavailable", "Private DFM blob upload is unavailable on this PC.")
     if dfm:
-        if params.get("dfm_model") not in engines["dfm_models"]:
+        if not has_dfm_blob and params.get("dfm_model") not in engines["dfm_models"]:
             raise bad_request("Choose an available DFM model.")
     elif "dfm_model" in params:
         raise bad_request("A DFM model is only valid with the DFM engine.")
+    elif unified and pipeline_version == "v2":
+        if not engines.get("reface_video_v2", engines.get("reface", False)):
+            raise ApiError(409, "engine_unavailable", "Reface 2.0 video engine is not available on the PC.")
     elif not (engines.get("reface", False) if unified else engines["reface_v2" if kind.endswith("_v2") else "reface_v3"]):
         raise ApiError(409, "engine_unavailable", "This Reface engine is not available on the PC.")
     if params.get("restorer", "auto") not in ["auto", "none", *capabilities["restorers"]]:
@@ -135,7 +236,7 @@ def validate_reface(body, capabilities):
         raise bad_request("Choose a supported realism preset.")
     if "preview" in params and not isinstance(params["preview"], bool):
         raise bad_request("preview must be true or false.")
-    boost = params.get("identity_boost", .5)
+    boost = params.get("identity_boost", 0.0 if pipeline_version == "v2" else .5)
     if isinstance(boost, bool) or not isinstance(boost, (int, float)) or not 0 <= boost <= 1:
         raise bad_request("identity_boost must be between zero and one.")
     if params.get("swapper", "auto") not in ("auto", "inswapper_128", "hyperswap_1b_256", "hyperswap_1c_256"):
@@ -224,8 +325,12 @@ class StudioJobs:
     def create(self, body, device):
         if body.get('type') == PHOTO_EDIT_TYPE:
             validate_photo_edit(body, self.ctx.probe.snapshot())
+        elif body.get('type') == PHOTO_LORA_TYPE:
+            validate_reface_photo_lora(body, self.ctx.probe.snapshot())
         elif body.get('type') == POSE_TYPE:
             validate_measurement(body, self.ctx.probe.snapshot(), validate_reface_targets)
+        elif body.get('type') in DFM_JOB_TYPES:
+            validate_dfm_job(body, self.ctx.probe.snapshot())
         elif body.get('type') in ARTIFACT_TYPES:
             validate_artifact(body, self.ctx.probe.snapshot())
         else:
@@ -326,6 +431,7 @@ class StudioJobs:
                 files = []
                 for name, mime in [("result.png", "image/png"), ("result.mp4", "video/mp4"),
                                    ('dataset.zip','application/zip'), ('portraits.zip','application/zip'),
+                                   ('dfm_faceset.zip', 'application/zip'), ('model.dfm', 'application/octet-stream'),
                                    ('lora.safetensors','application/octet-stream'), ('identity_bundle.json', 'application/json'),
                                    (POSE_RESULT, 'application/json')]:
                     path = directory / name
@@ -412,8 +518,12 @@ class StudioJobs:
             return run_measurement(job, directory, report, stopped, max_side=self.ctx.max_image_px)
         if job['type'] == PHOTO_EDIT_TYPE:
             return run_photo_edit(job, directory, report, stopped)
+        if job['type'] == PHOTO_LORA_TYPE:
+            return run_reface_photo_lora_job(job, directory, report, stopped)
         if job['type'] in REFERENCE_TYPES:
             return run_reference_reface(job, directory, report, stopped)
+        if job['type'] in DFM_JOB_TYPES:
+            return run_dfm_job(job, directory, report, stopped, self.ctx)
         if job['type'] in ARTIFACT_TYPES:
             return run_artifact(job,directory,report,stopped,self.ctx)
         return run_reface(job,directory,report,stopped)

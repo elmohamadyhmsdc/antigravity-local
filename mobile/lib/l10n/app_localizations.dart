@@ -8763,6 +8763,288 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start'**
   String get glintUpgradeStart;
+
+  /// No description provided for @jobTypeRefacePhotoLora.
+  ///
+  /// In en, this message translates to:
+  /// **'Reface · Photo LoRA'**
+  String get jobTypeRefacePhotoLora;
+
+  /// No description provided for @jobTypeBuildDfmFaceset.
+  ///
+  /// In en, this message translates to:
+  /// **'Build DFM faceset'**
+  String get jobTypeBuildDfmFaceset;
+
+  /// No description provided for @jobTypeTrainDfm.
+  ///
+  /// In en, this message translates to:
+  /// **'Train video model (.dfm)'**
+  String get jobTypeTrainDfm;
+
+  /// No description provided for @curationModeFullCharacter.
+  ///
+  /// In en, this message translates to:
+  /// **'Full character'**
+  String get curationModeFullCharacter;
+
+  /// No description provided for @curationModeFaceOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Face Reface LoRA'**
+  String get curationModeFaceOnly;
+
+  /// No description provided for @dfmTrainTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Train Video Model (.dfm)'**
+  String get dfmTrainTitle;
+
+  /// No description provided for @dfmTrainHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Curate sharp gallery faces and train a reusable DeepFaceLab model for video Reface.'**
+  String get dfmTrainHint;
+
+  /// No description provided for @dfmPickPerson.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose person'**
+  String get dfmPickPerson;
+
+  /// No description provided for @dfmSharpFacesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No sharp faces found} =1{1 sharp face available} other{{count} sharp faces available}}'**
+  String dfmSharpFacesCount(int count);
+
+  /// No description provided for @dfmGlintPurityReady.
+  ///
+  /// In en, this message translates to:
+  /// **'GlintR100 dual-model purity active ({count} faces)'**
+  String dfmGlintPurityReady(int count);
+
+  /// No description provided for @dfmArcFacePurity.
+  ///
+  /// In en, this message translates to:
+  /// **'ArcFace identity purity active'**
+  String get dfmArcFacePurity;
+
+  /// No description provided for @dfmArchitectureLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Training architecture'**
+  String get dfmArchitectureLabel;
+
+  /// No description provided for @dfmArchAmp.
+  ///
+  /// In en, this message translates to:
+  /// **'Universal (AMP)'**
+  String get dfmArchAmp;
+
+  /// No description provided for @dfmArchAmpDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Train once, swap onto any target video.'**
+  String get dfmArchAmpDesc;
+
+  /// No description provided for @dfmArchSaehd.
+  ///
+  /// In en, this message translates to:
+  /// **'Target-Specific (SAEHD)'**
+  String get dfmArchSaehd;
+
+  /// No description provided for @dfmArchSaehdDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailored to one target video for maximum cinema likeness.'**
+  String get dfmArchSaehdDesc;
+
+  /// No description provided for @dfmPickTargetVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose target video'**
+  String get dfmPickTargetVideo;
+
+  /// No description provided for @dfmResolutionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get dfmResolutionLabel;
+
+  /// No description provided for @dfmIterationsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Iterations'**
+  String get dfmIterationsLabel;
+
+  /// No description provided for @dfmModelNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Model name'**
+  String get dfmModelNameLabel;
+
+  /// No description provided for @dfmBuildFaceset.
+  ///
+  /// In en, this message translates to:
+  /// **'Build faceset from gallery'**
+  String get dfmBuildFaceset;
+
+  /// No description provided for @dfmStartTraining.
+  ///
+  /// In en, this message translates to:
+  /// **'Start .dfm training'**
+  String get dfmStartTraining;
+
+  /// No description provided for @dfmSavedFacesets.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved facesets'**
+  String get dfmSavedFacesets;
+
+  /// No description provided for @dfmSavedModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved .dfm models'**
+  String get dfmSavedModels;
+
+  /// No description provided for @dfmNoFacesets.
+  ///
+  /// In en, this message translates to:
+  /// **'No facesets built for this person yet.'**
+  String get dfmNoFacesets;
+
+  /// No description provided for @dfmNoModels.
+  ///
+  /// In en, this message translates to:
+  /// **'No trained .dfm models for this person yet.'**
+  String get dfmNoModels;
+
+  /// No description provided for @dfmUseInReface.
+  ///
+  /// In en, this message translates to:
+  /// **'Use in Reface'**
+  String get dfmUseInReface;
+
+  /// No description provided for @dfmTrainUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'DeepFaceLab training is unavailable on this PC.'**
+  String get dfmTrainUnavailable;
+
+  /// No description provided for @dfmTrainVideoModelAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Train Video Model (.dfm)'**
+  String get dfmTrainVideoModelAction;
+
+  /// No description provided for @refacePhotoLoraMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Photorealistic (Face LoRA)'**
+  String get refacePhotoLoraMode;
+
+  /// No description provided for @refaceFastSwapMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Instant (Fast Swapper)'**
+  String get refaceFastSwapMode;
+
+  /// No description provided for @refaceDfmMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Trained Video Model (.dfm)'**
+  String get refaceDfmMode;
+
+  /// No description provided for @refaceChooseLora.
+  ///
+  /// In en, this message translates to:
+  /// **'Trained Face LoRA'**
+  String get refaceChooseLora;
+
+  /// No description provided for @refaceLoraStrength.
+  ///
+  /// In en, this message translates to:
+  /// **'Likeness / Strength'**
+  String get refaceLoraStrength;
+
+  /// No description provided for @refaceLoraWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'LoRA weight'**
+  String get refaceLoraWeight;
+
+  /// No description provided for @refaceLoraHybridSwap.
+  ///
+  /// In en, this message translates to:
+  /// **'Anchor expression with quick swap'**
+  String get refaceLoraHybridSwap;
+
+  /// No description provided for @refaceLoraHybridSwapHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Preserves exact target gaze and expression before diffusion.'**
+  String get refaceLoraHybridSwapHint;
+
+  /// No description provided for @refaceTrainFaceLoraCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Train Face LoRA (~20 min)'**
+  String get refaceTrainFaceLoraCta;
+
+  /// No description provided for @refaceTrainFaceLoraHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For photorealistic lighting and natural face shape on photos, train a Face LoRA once.'**
+  String get refaceTrainFaceLoraHint;
+
+  /// No description provided for @refaceTrainDfmCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Train Video Model (.dfm)'**
+  String get refaceTrainDfmCta;
+
+  /// No description provided for @refaceTrainDfmHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Best video quality: train a .dfm model once for this person.'**
+  String get refaceTrainDfmHint;
+
+  /// No description provided for @refaceColorMatching.
+  ///
+  /// In en, this message translates to:
+  /// **'Color matching'**
+  String get refaceColorMatching;
+
+  /// No description provided for @refaceColorMkl.
+  ///
+  /// In en, this message translates to:
+  /// **'MKL Natural'**
+  String get refaceColorMkl;
+
+  /// No description provided for @refaceColorRct.
+  ///
+  /// In en, this message translates to:
+  /// **'RCT Fast'**
+  String get refaceColorRct;
+
+  /// No description provided for @refaceColorNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get refaceColorNone;
+
+  /// No description provided for @refacePhoneDfmPrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone model'**
+  String get refacePhoneDfmPrefix;
+
+  /// No description provided for @refacePcDfmPrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'PC model'**
+  String get refacePcDfmPrefix;
 }
 
 class _AppLocalizationsDelegate

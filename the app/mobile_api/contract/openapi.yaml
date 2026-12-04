@@ -819,6 +819,26 @@ components:
               type: boolean
               default: false
               description: "GlintR100 (glintr100@1) secondary face embedding model is installed."
+            reface_photo_lora:
+              type: boolean
+              default: false
+              description: "Photo Reface 2.0 (Face-Only LoRA + Realistic Vision inpainting) is ready."
+            reface_video_v2:
+              type: boolean
+              default: false
+              description: "Video Reface 2.0 (2-pass GlintR100 tracking + clean MKL/RCT compositor) is ready."
+            lora_face_only:
+              type: boolean
+              default: false
+              description: "build_lora_dataset supports dataset_mode=face_only (512x512 face crops with portrait captions)."
+            dfm_train:
+              type: boolean
+              default: false
+              description: "DeepFaceLab runtime is available for automated per-person .dfm training."
+            dfm_blob_upload:
+              type: boolean
+              default: false
+              description: "Unified Reface accepts phone-owned .dfm blobs via inputs.dfm."
         restorers:
           type: array
           items: { type: string }
@@ -1276,25 +1296,6 @@ components:
           oneOf:
             - { type: array, minItems: 3, maxItems: 64, items: { type: array, minItems: 2, maxItems: 2, items: { type: number } } }
             - { type: "null" }
-        embedding_v2:
-          $ref: "#/components/schemas/Embedding"
-        model_v2_id:
-          type: string
-          enum: ["glintr100@1"]
-
-    FaceEmbeddingsV2Response:
-      type: object
-      required: [model_v2_id, embeddings]
-      properties:
-        model_v2_id:
-          type: string
-          enum: ["glintr100@1"]
-        embeddings:
-          type: array
-          items:
-            oneOf:
-              - { $ref: "#/components/schemas/Embedding" }
-              - { type: "null" }
         chest_embedding:
           description: "Only with `return_body_embeddings`. DINOv2 ViT-S/14 of the exposed chest / torso patch; null when the body has none."
           oneOf:
@@ -1812,6 +1813,7 @@ components:
       enum:
         - reface_image
         - reface_video
+        - reface_photo_lora
         - reface_image_reference
         - reface_video_reference
         - reface_image_v3
@@ -1828,6 +1830,8 @@ components:
         - generate_lora_images
         - measure_reface_poses
         - build_identity
+        - build_dfm_faceset
+        - train_dfm
 
     SourceFace:
       type: object
@@ -1954,6 +1958,35 @@ components:
               id: { type: string }
               score: { type: [number, "null"], minimum: 0, maximum: 1 }
 
+    RefacePhotoLoraParams:
+      type: object
+      additionalProperties: false
+      description: "Photo Reface 2.0 using a trained Face-Only LoRA and Realistic Vision inpainting. Inputs: `target`, `lora`, optional `identity_bundle`."
+      required: [trigger_word]
+      properties:
+        trigger_word: { type: string, pattern: "^[A-Za-z][A-Za-z0-9_]{2,63}$" }
+        target_faces:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items: { $ref: "#/components/schemas/BBox" }
+        strength: { type: number, minimum: 0.30, maximum: 0.95, default: 0.62 }
+        steps: { type: integer, minimum: 12, maximum: 50, default: 28 }
+        lora_scale: { type: number, minimum: 0.20, maximum: 1.30, default: 0.85 }
+        guidance_scale: { type: number, minimum: 1.5, maximum: 12.0, default: 5.5 }
+        mask_expand: { type: number, minimum: 0.0, maximum: 0.50, default: 0.22 }
+        use_occluder: { type: boolean, default: true }
+        seed: { type: integer, minimum: -1, maximum: 2147483647, default: -1 }
+        init_mode: { type: string, enum: [target, hybrid_swap], default: target }
+        source_faces:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/SourceFace" }
+        identity_bundle:
+          type: object
+        prompt: { type: string, maxLength: 2000 }
+        negative_prompt: { type: string, maxLength: 2000 }
+
     RefaceParams:
       type: object
       description: |
@@ -2011,6 +2044,25 @@ components:
         use_angle_matching: { type: boolean, default: true, description: "Reserved; not accepted by P4." }
         start_time: { type: number, default: 0 }
         end_time: { type: [number, "null"] }
+        pipeline_version:
+          type: string
+          enum: [v1, v2]
+          default: v1
+          description: "Unified Reface pipeline version. v2 enables 2-pass GlintR100 video tracking and clean MKL/RCT compositing."
+        color_transfer:
+          type: string
+          enum: [mkl, rct, none]
+          default: mkl
+          description: "Color transfer algorithm used by Reface 2.0 (Monge-Kantorovich Linear, Reinhard LAB, or none)."
+        use_glint_tracking:
+          type: boolean
+          default: true
+          description: "Enable GlintR100 track-level identity consensus in Reface 2.0 Pass 1."
+        landmark_smoothing:
+          type: string
+          enum: [zero_phase, ema, none]
+          default: zero_phase
+          description: "Landmark smoothing filter for Reface 2.0 video tracks."
 
     MeasureRefacePosesParams:
       type: object
@@ -2097,6 +2149,30 @@ components:
         refine_strength: { type: number, default: 0.40 }
         refine_steps: { type: integer, default: 35 }
 
+    TrainDfmParams:
+      type: object
+      additionalProperties: false
+      description: "Train a 6 GB VRAM-safe DeepFaceLab AMP or SAEHD model and export model.dfm."
+      required: [model_name]
+      properties:
+        model_name: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+        architecture: { type: string, enum: [amp, saehd], default: amp }
+        resolution: { type: integer, enum: [128, 192, 224], default: 192 }
+        target_iterations: { type: integer, minimum: 1000, maximum: 300000, default: 50000 }
+        batch_size: { type: integer, minimum: 2, maximum: 16, default: 4 }
+
+    BuildDfmFacesetParams:
+      type: object
+      additionalProperties: false
+      description: "Curate a DFL whole_face 512x512 aligned faceset zip filtered by ArcFace and optional GlintR100."
+      required: [anchor_embedding]
+      properties:
+        anchor_embedding: { $ref: "#/components/schemas/Embedding" }
+        anchor_embedding_v2: { $ref: "#/components/schemas/Embedding" }
+        label: { type: string, maxLength: 64 }
+        min_quality: { type: number, minimum: 0, maximum: 1, default: 0.35 }
+        max_faces: { type: integer, minimum: 8, maximum: 128, default: 96 }
+
     BuildIdentityParams:
       type: object
       description: "Inputs: `images` blobs (up to 64). Result: identity_bundle.json containing multi-photo angle-aware representations, outlier exclusions and hash."
@@ -2119,6 +2195,11 @@ components:
         repeats: { type: integer, default: 20, minimum: 1, maximum: 100 }
         max_frames_per_video: { type: integer, default: 12, minimum: 1, maximum: 24 }
         enable_face_detailer: { type: boolean, default: true, description: "Restore each real face crop (GPEN) while building the dataset. Off keeps the crops as photographed. Not applied to drawn characters." }
+        dataset_mode:
+          type: string
+          enum: [full, face_only]
+          default: full
+          description: "full includes face+body crops; face_only builds 512x512 square face crops with portrait captions and defaults enable_face_detailer to false."
         training_views:
           type: array
           minItems: 1
@@ -2339,6 +2420,22 @@ components:
                     properties:
                       target_regions: { minItems: 1 }
 
+        - if: { properties: { type: { const: reface_photo_lora } }, required: [type] }
+          then:
+            properties:
+              params: { $ref: "#/components/schemas/RefacePhotoLoraParams" }
+              inputs:
+                type: object
+                additionalProperties: false
+                required: [target, lora]
+                properties:
+                  target: { $ref: "#/components/schemas/Sha256" }
+                  lora: { $ref: "#/components/schemas/Sha256" }
+                  identity_bundle: { $ref: "#/components/schemas/Sha256" }
+            not:
+              properties:
+                params: { required: [identity_bundle] }
+                inputs: { required: [identity_bundle] }
         - if: { properties: { type: { enum: [reface_image, reface_video, reface_image_v3, reface_image_v2, reface_image_dfm, reface_video_v3, reface_video_v2, reface_video_dfm] } }, required: [type] }
           then:
             properties:
@@ -2350,6 +2447,7 @@ components:
                 properties:
                   target: { $ref: "#/components/schemas/Sha256" }
                   identity_bundle: { $ref: "#/components/schemas/Sha256" }
+                  dfm: { $ref: "#/components/schemas/Sha256" }
             anyOf:
               - properties:
                   params:
@@ -2363,6 +2461,16 @@ components:
               - properties:
                   type: { enum: [reface_image, reface_video, reface_image_dfm, reface_video_dfm] }
                   params: { required: [dfm_model] }
+              - properties:
+                  type: { enum: [reface_image, reface_video] }
+                  inputs: { required: [dfm] }
+            allOf:
+              - if: { properties: { inputs: { required: [dfm] } }, required: [inputs] }
+                then:
+                  properties:
+                    type: { enum: [reface_image, reface_video] }
+                    params:
+                      not: { required: [dfm_model] }
             not:
               properties:
                 params: { required: [identity_bundle] }
@@ -2406,6 +2514,38 @@ components:
                 additionalProperties: false
                 properties:
                   target: { $ref: "#/components/schemas/Sha256" }
+        - if: { properties: { type: { const: build_dfm_faceset } }, required: [type] }
+          then:
+            properties:
+              params: { $ref: "#/components/schemas/BuildDfmFacesetParams" }
+              inputs:
+                type: object
+                additionalProperties: false
+                required: [images]
+                properties:
+                  images:
+                    type: array
+                    minItems: 1
+                    maxItems: 128
+                    items: { $ref: "#/components/schemas/Sha256" }
+        - if: { properties: { type: { const: train_dfm } }, required: [type] }
+          then:
+            properties:
+              params: { $ref: "#/components/schemas/TrainDfmParams" }
+              inputs:
+                type: object
+                additionalProperties: false
+                required: [faceset]
+                properties:
+                  faceset: { $ref: "#/components/schemas/Sha256" }
+                  target_video: { $ref: "#/components/schemas/Sha256" }
+            if:
+              properties:
+                params: { properties: { architecture: { const: saehd } }, required: [architecture] }
+              required: [params]
+            then:
+              properties:
+                inputs: { required: [faceset, target_video] }
 
     JobStatus:
       type: object

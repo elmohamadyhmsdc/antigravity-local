@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import '../../data/db/app_database.dart';
 import '../../data/files/file_store.dart';
 import '../../data/repositories/artifact_context.dart';
+import '../../data/repositories/dfm_repository.dart';
+import '../scan/video_scan.dart' show isolatedFileSha256;
 
 /// Imports only verified archives into private paths. Rows are committed with the owning result.
 class ArtifactStore {
@@ -39,7 +41,7 @@ class ArtifactStore {
       final existing = ArtifactContext.decode(row?.value);
       final engine = metadata['engine'] is String
           ? metadata['engine'] as String
-          : null;
+          : (job.type == 'reface_photo_lora' ? 'reface_photo_lora' : null);
       final warnings = metadata['warnings'] is List
           ? [
               for (final w in metadata['warnings'])
@@ -105,6 +107,108 @@ class ArtifactStore {
             await db.putSetting('identity_bundle_${job.id}', content);
           });
         }
+      };
+    }
+    if (job.type == 'build_dfm_faceset') {
+      final sourceFile = files.resolve(relative);
+      if (!await sourceFile.exists() || await sourceFile.length() <= 0) {
+        throw const FormatException('DFM faceset archive is missing or empty.');
+      }
+      final stream = InputFileStream(sourceFile.path);
+      var imageCount = 0;
+      try {
+        final archive = ZipDecoder().decodeStream(stream);
+        if (archive.isEmpty || archive.length > 2048) {
+          throw const FormatException('Invalid DFM faceset archive.');
+        }
+        for (final entry in archive.files) {
+          if (!entry.isFile) continue;
+          files.resolve('dfm_facesets/${job.id}/${entry.name}');
+          final ext = p.posix.extension(entry.name).toLowerCase();
+          if (const ['.jpg', '.jpeg', '.png'].contains(ext)) {
+            imageCount++;
+          }
+        }
+      } finally {
+        await stream.close();
+      }
+      final kept = metadata['faces_kept'] is int
+          ? metadata['faces_kept'] as int
+          : imageCount;
+      if (kept <= 0) {
+        throw const FormatException('The DFM faceset contains no faces.');
+      }
+      final destRelative = 'dfm_facesets/${job.id}.zip';
+      final destFile = files.resolve(destRelative);
+      await destFile.parent.create(recursive: true);
+      if (relative != destRelative) {
+        await sourceFile.copy(destFile.path);
+      }
+      final sha = await isolatedFileSha256(destFile.path);
+      return () async {
+        await commitContext();
+        await DfmRepository(db, files).saveFaceset(
+          DfmFacesetRecord(
+            id: job.id,
+            personId: job.personId,
+            path: destRelative,
+            faceCount: kept,
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+            sha256: sha,
+          ),
+        );
+      };
+    }
+    if (job.type == 'train_dfm') {
+      final sourceFile = files.resolve(relative);
+      if (!await sourceFile.exists()) {
+        throw const FormatException('Trained DFM artifact is missing.');
+      }
+      final sizeBytes = await sourceFile.length();
+      if (sizeBytes <= 0) {
+        throw const FormatException('Trained DFM artifact is empty.');
+      }
+      final destRelative = 'dfms/${job.id}.dfm';
+      final destFile = files.resolve(destRelative);
+      await destFile.parent.create(recursive: true);
+      if (relative != destRelative) {
+        await sourceFile.copy(destFile.path);
+      }
+      final sha = await isolatedFileSha256(destFile.path);
+      final name = metadata['model_name'] is String
+          ? metadata['model_name'] as String
+          : (params['model_name'] is String
+                ? params['model_name'] as String
+                : 'dfm_${job.id}');
+      final architecture = metadata['architecture'] is String
+          ? metadata['architecture'] as String
+          : (params['architecture'] is String
+                ? params['architecture'] as String
+                : 'amp');
+      final resolution = metadata['resolution'] is int
+          ? metadata['resolution'] as int
+          : (params['resolution'] is int ? params['resolution'] as int : 192);
+      final iterations = metadata['iterations'] is int
+          ? metadata['iterations'] as int
+          : (params['target_iterations'] is int
+                ? params['target_iterations'] as int
+                : 50000);
+      return () async {
+        await commitContext();
+        await DfmRepository(db, files).saveModel(
+          DfmModelRecord(
+            id: job.id,
+            personId: job.personId,
+            name: name,
+            path: destRelative,
+            architecture: architecture,
+            resolution: resolution,
+            iterations: iterations,
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+            sha256: sha,
+            sizeBytes: sizeBytes,
+          ),
+        );
       };
     }
     if (!const [

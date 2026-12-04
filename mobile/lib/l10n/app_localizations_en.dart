@@ -5537,4 +5537,162 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get glintUpgradeStart => 'Start';
+
+  @override
+  String get jobTypeRefacePhotoLora => 'Reface · Photo LoRA';
+
+  @override
+  String get jobTypeBuildDfmFaceset => 'Build DFM faceset';
+
+  @override
+  String get jobTypeTrainDfm => 'Train video model (.dfm)';
+
+  @override
+  String get curationModeFullCharacter => 'Full character';
+
+  @override
+  String get curationModeFaceOnly => 'Face Reface LoRA';
+
+  @override
+  String get dfmTrainTitle => 'Train Video Model (.dfm)';
+
+  @override
+  String get dfmTrainHint =>
+      'Curate sharp gallery faces and train a reusable DeepFaceLab model for video Reface.';
+
+  @override
+  String get dfmPickPerson => 'Choose person';
+
+  @override
+  String dfmSharpFacesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sharp faces available',
+      one: '1 sharp face available',
+      zero: 'No sharp faces found',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String dfmGlintPurityReady(int count) {
+    return 'GlintR100 dual-model purity active ($count faces)';
+  }
+
+  @override
+  String get dfmArcFacePurity => 'ArcFace identity purity active';
+
+  @override
+  String get dfmArchitectureLabel => 'Training architecture';
+
+  @override
+  String get dfmArchAmp => 'Universal (AMP)';
+
+  @override
+  String get dfmArchAmpDesc => 'Train once, swap onto any target video.';
+
+  @override
+  String get dfmArchSaehd => 'Target-Specific (SAEHD)';
+
+  @override
+  String get dfmArchSaehdDesc =>
+      'Tailored to one target video for maximum cinema likeness.';
+
+  @override
+  String get dfmPickTargetVideo => 'Choose target video';
+
+  @override
+  String get dfmResolutionLabel => 'Resolution';
+
+  @override
+  String get dfmIterationsLabel => 'Iterations';
+
+  @override
+  String get dfmModelNameLabel => 'Model name';
+
+  @override
+  String get dfmBuildFaceset => 'Build faceset from gallery';
+
+  @override
+  String get dfmStartTraining => 'Start .dfm training';
+
+  @override
+  String get dfmSavedFacesets => 'Saved facesets';
+
+  @override
+  String get dfmSavedModels => 'Saved .dfm models';
+
+  @override
+  String get dfmNoFacesets => 'No facesets built for this person yet.';
+
+  @override
+  String get dfmNoModels => 'No trained .dfm models for this person yet.';
+
+  @override
+  String get dfmUseInReface => 'Use in Reface';
+
+  @override
+  String get dfmTrainUnavailable =>
+      'DeepFaceLab training is unavailable on this PC.';
+
+  @override
+  String get dfmTrainVideoModelAction => 'Train Video Model (.dfm)';
+
+  @override
+  String get refacePhotoLoraMode => 'Photorealistic (Face LoRA)';
+
+  @override
+  String get refaceFastSwapMode => 'Instant (Fast Swapper)';
+
+  @override
+  String get refaceDfmMode => 'Trained Video Model (.dfm)';
+
+  @override
+  String get refaceChooseLora => 'Trained Face LoRA';
+
+  @override
+  String get refaceLoraStrength => 'Likeness / Strength';
+
+  @override
+  String get refaceLoraWeight => 'LoRA weight';
+
+  @override
+  String get refaceLoraHybridSwap => 'Anchor expression with quick swap';
+
+  @override
+  String get refaceLoraHybridSwapHint =>
+      'Preserves exact target gaze and expression before diffusion.';
+
+  @override
+  String get refaceTrainFaceLoraCta => 'Train Face LoRA (~20 min)';
+
+  @override
+  String get refaceTrainFaceLoraHint =>
+      'For photorealistic lighting and natural face shape on photos, train a Face LoRA once.';
+
+  @override
+  String get refaceTrainDfmCta => 'Train Video Model (.dfm)';
+
+  @override
+  String get refaceTrainDfmHint =>
+      'Best video quality: train a .dfm model once for this person.';
+
+  @override
+  String get refaceColorMatching => 'Color matching';
+
+  @override
+  String get refaceColorMkl => 'MKL Natural';
+
+  @override
+  String get refaceColorRct => 'RCT Fast';
+
+  @override
+  String get refaceColorNone => 'Off';
+
+  @override
+  String get refacePhoneDfmPrefix => 'Phone model';
+
+  @override
+  String get refacePcDfmPrefix => 'PC model';
 }

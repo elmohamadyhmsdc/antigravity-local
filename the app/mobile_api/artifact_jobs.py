@@ -109,7 +109,9 @@ def validate_artifact(body, caps):
         bounded(params, 'top_k', 20, 1, 100, True)
     elif kind == 'build_lora_dataset':
         allowed_params = {'trigger_word', 'repeats', 'anchor_embedding', 'identity_model_id', 'max_frames_per_video',
-                          'enable_face_detailer', 'resolution_mode', 'training_views', 'training_outlines'}
+                          'enable_face_detailer', 'resolution_mode', 'training_views', 'training_outlines', 'dataset_mode'}
+        if params.get('dataset_mode', 'full') not in ('full', 'face_only'):
+            raise bad_request("dataset_mode must be 'full' or 'face_only'.")
         if 'training_views' in params:
             views = params['training_views']
             if (params.get('identity_model_id', EMBEDDING_MODEL_ID) != EMBEDDING_MODEL_ID
@@ -348,13 +350,19 @@ def run_artifact(job, directory, report, stopped, ctx):
         def crop_progress(fraction,message):
             if stopped(): raise InterruptedError()
             report(.4+.5*fraction,message)
+        dataset_mode = params.get('dataset_mode', 'full')
+        default_detailer = dataset_mode != 'face_only'
+        use_detailer = (
+            identity_model != CHARACTER_FACE_MODEL_ID
+            and params.get('enable_face_detailer', default_detailer) is not False
+        )
         try:
             result = _write_dataset_records(records,params['trigger_word'],'mobile',directory/'dataset',
                 params.get('repeats',20),getattr(ctx.engines, '_face_app', None),
                 # the face detailer pass: GPEN restores each real face crop (drawn faces never go through it)
-                None if identity_model == CHARACTER_FACE_MODEL_ID or params.get('enable_face_detailer', True) is False
-                else FaceRestorer(model_name='gpen_bfr_512'),
-                WD14Tagger(),crop_progress)
+                FaceRestorer(model_name='gpen_bfr_512') if use_detailer else None,
+                None if dataset_mode == 'face_only' else WD14Tagger(), crop_progress,
+                dataset_mode=dataset_mode)
         except InterruptedError: return None
         if result['blocked']: raise ValueError(result['warning'])
         folder = Path(result['dataset_dir'])
@@ -362,7 +370,7 @@ def run_artifact(job, directory, report, stopped, ctx):
             for name in result['dataset_files']:
                 bundle.write(folder / name, f'{folder.name}/{name}')
         return {'trigger_word':params['trigger_word'],'image_count':result['image_count'], 'identity_model_id':identity_model,
-                'face_detailer': identity_model != CHARACTER_FACE_MODEL_ID and params.get('enable_face_detailer', True) is not False}
+                'face_detailer': use_detailer, 'dataset_mode': dataset_mode}
     if kind == 'train_lora':
         from lora_trainer import build_training_args, latest_resume_state, update_training_state, VENV_LORA_PYTHON, SD_SCRIPTS_TRAIN_SCRIPT, SD_SCRIPTS_DIR
         extracted = directory/'training'

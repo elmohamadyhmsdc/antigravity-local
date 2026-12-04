@@ -265,6 +265,7 @@ class StudioRepository {
     required File target,
     required bool video,
     File? identityBundle,
+    File? dfmFile,
     int? personId,
     ArtifactContext? context,
     String? expectedTargetSha,
@@ -276,10 +277,74 @@ class StudioRepository {
       inputs: {
         'target': [target],
         if (identityBundle != null) 'identity_bundle': [identityBundle],
+        if (dfmFile != null) 'dfm': [dfmFile],
       },
       personId: personId,
       context: context,
       expectedTargetSha: expectedTargetSha,
+    );
+  }
+
+  Future<String> enqueueRefacePhotoLora({
+    required String serverId,
+    required Map<String, dynamic> params,
+    required File target,
+    required File loraFile,
+    File? identityBundle,
+    int? personId,
+    ArtifactContext? context,
+    String? expectedTargetSha,
+  }) {
+    return enqueueInputs(
+      serverId: serverId,
+      type: 'reface_photo_lora',
+      params: params,
+      inputs: {
+        'target': [target],
+        'lora': [loraFile],
+        if (identityBundle != null) 'identity_bundle': [identityBundle],
+      },
+      personId: personId,
+      context: context,
+      expectedTargetSha: expectedTargetSha,
+    );
+  }
+
+  Future<String> enqueueBuildDfmFaceset({
+    required String serverId,
+    required Map<String, dynamic> params,
+    required List<File> images,
+    int? personId,
+    ArtifactContext? context,
+  }) {
+    return enqueueInputs(
+      serverId: serverId,
+      type: 'build_dfm_faceset',
+      params: params,
+      inputs: {'images': images},
+      personId: personId,
+      context: context,
+    );
+  }
+
+  Future<String> enqueueTrainDfm({
+    required String serverId,
+    required Map<String, dynamic> params,
+    required File facesetZip,
+    File? targetVideo,
+    int? personId,
+    ArtifactContext? context,
+  }) {
+    return enqueueInputs(
+      serverId: serverId,
+      type: 'train_dfm',
+      params: params,
+      inputs: {
+        'faceset': [facesetZip],
+        if (targetVideo != null) 'target_video': [targetVideo],
+      },
+      personId: personId,
+      context: context,
     );
   }
 
@@ -321,6 +386,7 @@ class StudioRepository {
           final hash = await isolatedFileSha256(staged.path);
           if (const {
             'target',
+            'target_video',
             'images',
             'video',
             'reference',

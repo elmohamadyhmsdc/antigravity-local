@@ -73,6 +73,11 @@ class Engines {
     this.groupingGraphV2 = false,
     this.groupingBinaryF16 = false,
     this.faceGlintV2 = false,
+    this.refacePhotoLora = false,
+    this.refaceVideoV2 = false,
+    this.loraFaceOnly = false,
+    this.dfmTrain = false,
+    this.dfmBlobUpload = false,
   });
 
   final bool reface;
@@ -118,6 +123,21 @@ class Engines {
   /// GlintR100 (`glintr100@1`) secondary face embedding model is installed on the PC.
   final bool faceGlintV2;
 
+  /// PC supports photorealistic Diffusion Inpaint Photo Reface with a Face LoRA.
+  final bool refacePhotoLora;
+
+  /// PC supports 2-Pass GlintR100 Video Reface 2.0 with MKL/RCT color transfer.
+  final bool refaceVideoV2;
+
+  /// PC supports `dataset_mode: 'face_only'` in `build_lora_dataset`.
+  final bool loraFaceOnly;
+
+  /// PC has DeepFaceLab installed and can train `.dfm` models.
+  final bool dfmTrain;
+
+  /// PC accepts a phone-owned `.dfm` uploaded via `inputs.dfm`.
+  final bool dfmBlobUpload;
+
   factory Engines.fromJson(Map<String, dynamic> json) => Engines(
     reface: json['reface'] as bool? ?? false,
     identityBundle: json['identity_bundle'] as bool? ?? false,
@@ -151,6 +171,11 @@ class Engines {
     groupingGraphV2: json['grouping_graph_v2'] as bool? ?? false,
     groupingBinaryF16: json['grouping_binary_f16'] as bool? ?? false,
     faceGlintV2: json['face_glint_v2'] as bool? ?? false,
+    refacePhotoLora: json['reface_photo_lora'] as bool? ?? false,
+    refaceVideoV2: json['reface_video_v2'] as bool? ?? false,
+    loraFaceOnly: json['lora_face_only'] as bool? ?? false,
+    dfmTrain: json['dfm_train'] as bool? ?? false,
+    dfmBlobUpload: json['dfm_blob_upload'] as bool? ?? false,
   );
 }
 

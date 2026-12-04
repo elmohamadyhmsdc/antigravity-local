@@ -33,6 +33,9 @@ String jobTypeLabel(AppLocalizations l10n, String type) => switch (type) {
   'train_lora' => l10n.loraTrain,
   'generate_lora_images' => l10n.loraGenerate,
   'measure_reface_poses' => l10n.refaceModelCheckingTarget,
+  'reface_photo_lora' => l10n.jobTypeRefacePhotoLora,
+  'build_dfm_faceset' => l10n.jobTypeBuildDfmFaceset,
+  'train_dfm' => l10n.jobTypeTrainDfm,
   _ =>
     '${l10n.refaceTitle} · ${type.contains('video') ? l10n.resultVideo : l10n.resultPhoto}',
 };
