@@ -139,9 +139,14 @@ def run_dfm_job(job: Dict[str, Any], directory, report, stopped, ctx) -> Optiona
     )
     if result is None or stopped():
         return None
-    return {
+    meta = {
         "model_name": result["model_name"],
         "architecture": result["architecture"],
         "resolution": result["resolution"],
         "iterations": result["iterations"],
+        "used_generic_dst": bool(result.get("used_generic_dst", False)),
+        "generic_dst_count": int(result.get("generic_dst_count", 0)),
     }
+    if result.get("warnings"):
+        meta["warnings"] = list(result["warnings"])
+    return meta

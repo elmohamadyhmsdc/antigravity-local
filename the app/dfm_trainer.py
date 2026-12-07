@@ -25,6 +25,12 @@ import dfm_engine
 import face_quality
 
 DFL_ROOT = Path(__file__).resolve().parent.parent / "DeepFaceLab_NVIDIA_RTX3000_series"
+GENERIC_DST_DIR = Path(__file__).resolve().parent / "models" / "dfm_generic_dst"
+GENERIC_DST_FALLBACK_DIRS = (
+    DFL_ROOT / "_internal" / "pretrain_CelebA",
+    DFL_ROOT / "workspace" / "data_dst" / "aligned",
+)
+_GENERIC_IMAGE_EXTENSIONS = frozenset((".jpg", ".jpeg", ".png", ".webp"))
 
 MIN_FACESET_IMAGES = 8
 MAX_FACESET_IMAGES = 128
@@ -283,6 +289,144 @@ def _encode_dfl_jpeg(aligned_bgr: np.ndarray, landmarks_68: np.ndarray, source_f
         if 2 + 2 + seg_len <= len(jpg):
             insert_at = 4 + seg_len
     return jpg[:insert_at] + app15 + jpg[insert_at:]
+
+
+def _has_dfl_app15(raw_bytes: bytes) -> bool:
+    """Return True when JPEG bytes contain a DFL APP15 (0xFF 0xEF) segment before SOS."""
+    if len(raw_bytes) < 6 or raw_bytes[:2] != b"\xff\xd8":
+        return False
+    pos = 2
+    n = len(raw_bytes)
+    while pos + 4 <= n:
+        if raw_bytes[pos] != 0xFF:
+            return False
+        while pos < n and raw_bytes[pos] == 0xFF:
+            pos += 1
+        if pos >= n:
+            return False
+        marker = raw_bytes[pos]
+        pos += 1
+        if marker == 0xDA or marker == 0xD9:  # SOS or EOI
+            return False
+        if marker in (0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0x01):
+            continue
+        if pos + 2 > n:
+            return False
+        seg_len = struct.unpack(">H", raw_bytes[pos : pos + 2])[0]
+        if seg_len < 2 or pos + seg_len > n:
+            return False
+        if marker == 0xEF:  # APP15
+            return True
+        pos += seg_len
+    return False
+
+
+def find_generic_dst_dir(generic_dst_dir: Optional[Union[str, Path]] = None) -> Optional[Path]:
+    """Return the first existing generic DST directory containing at least MIN_FACESET_IMAGES images."""
+    candidates: List[Path] = []
+    if generic_dst_dir is not None:
+        candidates.append(Path(generic_dst_dir))
+    else:
+        candidates.append(GENERIC_DST_DIR)
+        candidates.extend(GENERIC_DST_FALLBACK_DIRS)
+
+    for folder in candidates:
+        if not folder.is_dir():
+            continue
+        count = 0
+        for item in folder.iterdir():
+            if item.is_file() and item.suffix.lower() in _GENERIC_IMAGE_EXTENSIONS:
+                count += 1
+                if count >= MIN_FACESET_IMAGES:
+                    return folder
+    return None
+
+
+def populate_generic_dst(
+    dst_dir: Union[str, Path],
+    *,
+    generic_dst_dir: Optional[Union[str, Path]] = None,
+    max_faces: int = 512,
+    output_size: int = 512,
+    detector: Any = None,
+    stopped: Optional[Callable[[], bool]] = None,
+) -> Tuple[int, Optional[Path]]:
+    """Populate `dst_dir` from a fixed PC generic faceset folder for universal AMP training.
+
+    Accepts either pre-aligned DFL JPEGs (copied directly) or ordinary photos of diverse
+    people (automatically detected, aligned to DFL whole_face 512x512, and tagged with APP15).
+    """
+    source_dir = find_generic_dst_dir(generic_dst_dir)
+    if source_dir is None:
+        return 0, None
+
+    target_dir = Path(dst_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    image_files = sorted(
+        p for p in source_dir.iterdir() if p.is_file() and p.suffix.lower() in _GENERIC_IMAGE_EXTENSIONS
+    )
+
+    active_detector = detector
+    created_detector = False
+    saved = 0
+    written_paths: List[Path] = []
+    try:
+        for img_path in image_files:
+            if saved >= max_faces:
+                break
+            if stopped and stopped():
+                return 0, None
+
+            raw = img_path.read_bytes()
+            if img_path.suffix.lower() in (".jpg", ".jpeg") and _has_dfl_app15(raw):
+                out_file = target_dir / f"generic_{saved:05d}.jpg"
+                out_file.write_bytes(raw)
+                written_paths.append(out_file)
+                saved += 1
+                continue
+
+            img = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if img is None or img.size == 0:
+                continue
+            if active_detector is None:
+                from mobile_api.engines import load_face_analyzer
+
+                active_detector = load_face_analyzer()
+                created_detector = True
+
+            faces = _detect_faces(active_detector, img)
+            for face in faces:
+                if saved >= max_faces:
+                    break
+                bbox = getattr(face, "bbox", None)
+                if bbox is None or len(bbox) < 4:
+                    continue
+                if min(float(bbox[2] - bbox[0]), float(bbox[3] - bbox[1])) < 64.0:
+                    continue
+                kps = _extract_kps(face)
+                if kps is None:
+                    continue
+                try:
+                    aligned, matrix = dfm_engine.align_face(
+                        img, kps, output_size=output_size, face_type="whole_face"
+                    )
+                except ValueError:
+                    continue
+                lm68 = _aligned_landmarks_68(face, matrix, output_size)
+                jpg_bytes = _encode_dfl_jpeg(aligned, lm68, f"generic_{saved:05d}.jpg")
+                out_file = target_dir / f"generic_{saved:05d}.jpg"
+                out_file.write_bytes(jpg_bytes)
+                written_paths.append(out_file)
+                saved += 1
+    finally:
+        if created_detector:
+            del active_detector
+
+    if saved < MIN_FACESET_IMAGES:
+        for p in written_paths:
+            p.unlink(missing_ok=True)
+        return 0, None
+    return saved, source_dir
 
 
 def _pose_bucket(yaw: Optional[float], pitch: Optional[float]) -> str:
@@ -974,6 +1118,8 @@ def run_dfm_training(
     params: Dict[str, Any],
     *,
     target_video_path: Optional[Union[str, Path]] = None,
+    generic_dst_dir: Optional[Union[str, Path]] = None,
+    detector: Any = None,
     env: Optional[DflEnvironment] = None,
     work_dir: Optional[Union[str, Path]] = None,
     runner: Optional[Callable[..., int]] = None,
@@ -1017,6 +1163,9 @@ def run_dfm_training(
             existing_src = extracted
 
         existing_dst = [p for p in dst_dir.glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png")] if dst_dir.exists() else []
+        used_generic_dst = False
+        generic_dst_count = 0
+        generic_dst_warning: Optional[str] = None
         if not existing_dst:
             dst_dir.mkdir(parents=True, exist_ok=True)
             if architecture == "saehd":
@@ -1024,12 +1173,32 @@ def run_dfm_training(
                     raise ValueError("SAEHD training requires a target video.")
                 if report:
                     report(0.05, "Extracting target video faces")
-                _extract_target_video_faces(Path(target_video_path), dst_dir, stopped=stopped)
+                _extract_target_video_faces(Path(target_video_path), dst_dir, detector=detector, stopped=stopped)
                 if stopped and stopped():
                     return None
             else:
-                for img_path in existing_src:
-                    shutil.copy2(img_path, dst_dir / img_path.name)
+                if report:
+                    report(0.05, "Preparing universal AMP destination faceset")
+                generic_dst_count, _src_folder = populate_generic_dst(
+                    dst_dir,
+                    generic_dst_dir=generic_dst_dir,
+                    detector=detector,
+                    stopped=stopped,
+                )
+                if stopped and stopped():
+                    return None
+                if generic_dst_count >= MIN_FACESET_IMAGES:
+                    used_generic_dst = True
+                else:
+                    generic_dst_warning = (
+                        "No diverse faceset found in models/dfm_generic_dst; "
+                        "AMP trained on source faces only and may generalize poorly on other people."
+                    )
+                    for img_path in existing_src:
+                        shutil.copy2(img_path, dst_dir / img_path.name)
+        elif architecture == "amp":
+            used_generic_dst = any(p.name.startswith("generic_") for p in existing_dst)
+            generic_dst_count = sum(1 for p in existing_dst if p.name.startswith("generic_"))
 
         write_dfl_model_options(
             model_dir,
@@ -1133,14 +1302,19 @@ def run_dfm_training(
         if report:
             report(1.0, "DFM model ready")
 
-        return {
+        result_meta: Dict[str, Any] = {
             "model_name": model_name,
             "architecture": architecture,
             "resolution": resolution,
             "iterations": state["iteration"] or target_iterations,
             "src_loss": state["src_loss"],
             "dst_loss": state["dst_loss"],
+            "used_generic_dst": used_generic_dst,
+            "generic_dst_count": generic_dst_count,
         }
+        if generic_dst_warning:
+            result_meta["warnings"] = [generic_dst_warning]
+        return result_meta
     finally:
         if managed_tmp is not None:
             managed_tmp.cleanup()

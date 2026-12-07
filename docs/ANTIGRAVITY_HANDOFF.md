@@ -1,5 +1,31 @@
 # Antigravity handoff — 2026-10-19
 
+## GlintR100 Backfill Performance, Stability & Disk-Bloat Fix — 2026-12-04
+
+Executed on `main` (no worktrees) by `hydrogen_implementer` (`Model: "flash"`, `Workspace: "inherit"`), then reviewed, hardened, and verified by the coordinator. Uncommitted. No APK was built or installed, no PC server was started/restarted, and `the app/data/` and `the app/mobile_workspace/` were untouched.
+
+**Root causes fixed.**
+- Previously, `GlintBackfill` called `cropCache.ensure(cropPath)` one face at a time in `f.id` order for evicted crops, re-decoding full 2048px photos / reopening Android video decoders per face on the UI/raster thread, writing every regenerated crop back to `faces/` without calling `cropCache.evict()` (temporarily bloating disk past the 300 MB cap), running without a Foreground Service / WakeLock, and triggering full SQLite/SQLCipher table scans on `faces` BLOB pages for `watchSummary()`.
+
+**Files changed (`mobile/`).**
+- `mobile/lib/data/files/crop_cutter.dart`: added `cutCrops(...)` to decode `ui.instantiateImageCodec` once per source image and extract all requested face boxes (using `png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes)` and disposing `picture`/`out`/`image`/`codec` in `finally`); `cutCrop` delegates to `cutCrops`.
+- `mobile/lib/domain/scan/glint_backfill.dart`:
+  - Paginates pending faces via keyset cursor on `(f.media_id ASC, f.id ASC)` (handling nullable `media_id`) and groups contiguous faces per `media_id`.
+  - Reads existing disk crops directly; for evicted crops when `media`/`videoFrames` is provided, regenerates strictly in memory (zero writes to `faces/`): decodes each photo once (`maxSide: 1600`, `viewerImageWithDimensions` when available) and clears `PhotoManager` cache every 10 decoded originals + in `finally`; for videos, deduplicates timestamps, chunks `videoFrames.frames(...)` to at most 8 timestamps per native call (coordinator review fix), yields `yieldInterval` (8 ms) for UI responsiveness/Pause, and always calls `videoFrames.close()` in `finally`.
+  - Flushes regenerated batches early at `maxRegeneratedPerBatch` (default 16) without skipping rows, while preserving full 64-crop batching for already-cached crops.
+  - Wired non-fatal `ScanKeepAlive` (`start`, `update`, `finally stop`).
+  - Rewrote `watchSummary()` / `countSummary()` to two index-only scalar subqueries (`total` and `pending`).
+- `mobile/lib/data/db/app_database.dart`: added idempotent partial covering indexes `faces_glint_eligible` and `faces_glint_pending` in `onCreate` and `beforeOpen` (no schema version bump; stays v24).
+- `mobile/lib/library_providers.dart`: added `glintKeepAliveProvider` (`ForegroundServiceKeepAlive`, channel `antigravity_glint_backfill`) and wired `media`, `AndroidVideoFrames`, and `keepAlive` into `glintBackfillProvider` (omitting `cropCache`).
+- `mobile/test/domain/glint_backfill_test.dart`, `mobile/test/data/schema_v24_test.dart`, `mobile/test/data/app_database_test.dart`: added 7 new tests (in-memory photo regeneration + zero disk writes, batched video extraction + `close()`, 8-timestamp chunking for long videos, early flush `maxRegeneratedPerBatch`, nullable `media_id` keyset pagination, `keepAlive` lifecycle, and `EXPLAIN QUERY PLAN` index checks); updated simulated pre-v24 downgrade fixtures in `schema_v24_test.dart` and `app_database_test.dart` to `DROP INDEX IF EXISTS faces_glint_eligible / faces_glint_pending` before `ALTER TABLE faces DROP COLUMN`.
+
+**Verification actually run (2026-12-04, Windows, CPU/Dart VM).**
+- `flutter analyze --no-pub` on all 7 modified Dart files: **No issues found** (0 errors, 0 warnings, 0 infos).
+- `flutter test --no-pub` across 5 suites (`test/domain/glint_backfill_test.dart`, `test/data/schema_v24_test.dart`, `test/data/app_database_test.dart`, `test/features/scan_and_settings_test.dart`, `test/data/crop_cache_test.dart`): **83 passed, 0 failed**.
+
+**Not tested / remaining work.**
+- Real Android device runtime (MediaStore `viewerImageWithDimensions`, `AndroidVideoFrames` hardware decoder, `ForegroundServiceKeepAlive` notification/WakeLock under screen-off, and live GlintR100 backfill throughput/RAM on the 20k library) still requires rebuilding and installing the Android APK. Pre-existing unrelated failures recorded below were not rerun.
+
 ## Reface 2.0 Mobile-First Rebuild (Phases 1–4) — 2026-12-04
 
 Plan: `docs/plans/2026-12-04-reface-2-mobile-rebuild-plan.md`. Executed on `main` (no worktrees) by `hydrogen_implementer` (`Model: "flash"`, `Workspace: "inherit"`) sequentially across Phases 1–4, then audited by the coordinator. Uncommitted. Nothing was run against real user media, `the app/data/`, `the app/mobile_workspace/`, a phone, or a live PC server.
@@ -17,6 +43,7 @@ Plan: `docs/plans/2026-12-04-reface-2-mobile-rebuild-plan.md`. Executed on `main
 
 **Phase 3 — Automated Per-Person `.dfm` Training & Private Phone `.dfm` Blobs (PC + API + Contract).**
 - Created `the app/dfm_trainer.py` and `the app/mobile_api/dfm_jobs.py`. Read-only `probe_dfl_environment()` confirmed `DeepFaceLab_NVIDIA_RTX3000_series/_internal/python-3.6.8/python.exe` and `main.py` exist (`ready=True`). Added 6 GB VRAM-safe `AMP` and `SAEHD` presets (`128`/`192`/`224`), `build_dfm_faceset` (DFL `whole_face` 512×512 alignment + `DFLJPG` `APP15` metadata + ArcFace & optional GlintR100 intruder filtering + deduplication), zip-slip-safe extraction, non-interactive `AMP`/`SAEHD` options/CLI/progress parsing, pause/checkpoint handling, and `exportdfm`.
+- Added universal `AMP` generic destination faceset support (`GENERIC_DST_DIR = the app/models/dfm_generic_dst`, plus `DFL_ROOT/_internal/pretrain_CelebA` and `DFL_ROOT/workspace/data_dst/aligned` fallbacks) via `find_generic_dst_dir` / `populate_generic_dst` in `the app/dfm_trainer.py` (copies pre-aligned DFL JPEGs with `APP15` directly and auto-detects/aligns raw `.jpg/.jpeg/.png/.webp` portraits to 512×512 `whole_face` with DFL `APP15` metadata; falls back to copying `src` with an explicit `warnings` entry and `used_generic_dst=False` if fewer than 8 faces are available), surfaced `used_generic_dst` / `generic_dst_count` / `warnings` in `mobile_api/dfm_jobs.py`, and created `the app/models/dfm_generic_dst/README.txt`.
 - Added Studio job types `build_dfm_faceset` and `train_dfm`, download allowlist entries (`dfm_faceset.zip`, `model.dfm`) in `mobile_api/routes_jobs.py`, private `inputs.dfm` blob upload on unified `reface_image`/`reface_video` (mutually exclusive with `params.dfm_model`, wired into both v1 and v2 engines in `reface_runner.py`), capability flags `dfm_train` and `dfm_blob_upload`, and `openapi.yaml` schemas.
 
 **Phase 4 — Mobile Flutter App (`mobile/`).**
@@ -32,7 +59,7 @@ Plan: `docs/plans/2026-12-04-reface-2-mobile-rebuild-plan.md`. Executed on `main
   - `mobile_api\contract\validate_contract.py`: all contract checks passed (85 `$ref`s, 83 schemas, 72 fixtures, all negative checks).
   - `test_reface_photo_lora.py`: 8/8 passed.
   - `test_reface_video_v2.py`: 11/11 passed.
-  - `test_dfm_training.py`: 7/7 passed.
+  - `test_dfm_training.py`: 8/8 passed (re-run alongside `test_mobile_studio.py` 16/16 and `validate_contract.py` after adding `dfm_generic_dst` support).
   - Existing regressions: `test_mobile_studio.py` 16/16, `test_mobile_api_contract.py` 35/35, `test_mobile_stateless.py` 5/5, `test_reface_unified.py` 10/10, `test_reface_quality.py` 36/36, `test_reface_video_continuity.py` 24/24, `test_mobile_artifacts.py` 13/13, `test_lora_training_views.py` 5/5 — all passed.
 - Flutter (`D:\AndroidScan\gallary\mobile`):
   - `flutter gen-l10n`: exit 0.
@@ -40,7 +67,7 @@ Plan: `docs/plans/2026-12-04-reface-2-mobile-rebuild-plan.md`. Executed on `main
   - `flutter test --no-pub` across 5 new suites (`dfm_repository_test`, `curation_face_only_test`, `reface_v2_photo_lora_test`, `reface_v2_video_test`, `dfm_train_screen_test`) + 16 existing Reface/LoRA/Studio/Storage/Router/Contract suites (21 suites total): **206 passed, 6 pre-existing skipped, 0 failed**.
 
 **Audit findings & known gaps.**
-- **AMP universal `data_dst` generalization note:** In `the app/dfm_trainer.py`, when training `architecture="amp"` without a `target_video_path`, `dst_dir` currently falls back to copying `src_dir` (the same person). For strong cross-person universal `AMP` generalization on live GPU runs, a diverse pretrain/generic `dst` faceset (e.g., FFHQ/CelebA) should be wired in before running multi-hour AMP training; `SAEHD` extracts `dst` directly from `target_video_path` and is unaffected.
+- **AMP universal `data_dst` folder:** `the app/models/dfm_generic_dst/` is now wired into `run_dfm_training` (with `README.txt`), supporting both pre-aligned DFL JPEGs and raw portraits (auto-aligned with `APP15`). The folder is currently empty (only `README.txt` exists); until the user drops diverse face images (recommended 100–500) there (or in DFL's `pretrain_CelebA`), universal `AMP` training without a target video will fall back to copying `src` and return a warning (`used_generic_dst=False`). `SAEHD` extracts `dst` directly from `target_video_path` and is unaffected.
 - **Pre-existing failures (unchanged, not hidden):** `mobile/test/features/reface_identity_bundle_integration_test.dart` (unmodified) still fails to compile on Dart 3.14 due to ambiguous `isNull` import (`drift` vs `flutter_test`). `the app/test_undress.py` (7 failures), `mobile/test/domain/scan_engine_test.dart` (2 timing failures), and `people_actions.dart:701` warning were not rerun.
 
 **Not tested.**

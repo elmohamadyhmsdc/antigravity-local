@@ -109,6 +109,7 @@ class AppDatabase extends _$AppDatabase {
     onCreate: (m) async {
       await m.createAll();
       await _createBrowseIndexes();
+      await _createGlintIndexes();
     },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
@@ -408,6 +409,7 @@ class AppDatabase extends _$AppDatabase {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      await _createGlintIndexes();
     },
   );
 
@@ -421,6 +423,19 @@ class AppDatabase extends _$AppDatabase {
     await customStatement('''
       CREATE INDEX IF NOT EXISTS faces_person_cover ON faces (person_id, quality_score DESC)
       WHERE crop_path IS NOT NULL AND hidden = 0
+    ''');
+  }
+
+  Future<void> _createGlintIndexes() async {
+    await customStatement('''
+      CREATE INDEX IF NOT EXISTS faces_glint_eligible
+      ON faces (id)
+      WHERE kind = 'person' AND hidden = 0 AND crop_path IS NOT NULL
+    ''');
+    await customStatement('''
+      CREATE INDEX IF NOT EXISTS faces_glint_pending
+      ON faces (media_id, id)
+      WHERE kind = 'person' AND hidden = 0 AND crop_path IS NOT NULL AND glint_embedding IS NULL
     ''');
   }
 

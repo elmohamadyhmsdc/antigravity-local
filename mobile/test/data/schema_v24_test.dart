@@ -78,9 +78,11 @@ void main() {
         );
     await before.close();
 
-    // Downgrade schema to v23 by dropping the two v24 columns
+    // Downgrade schema to v23 by dropping the two v24 columns and their indexes
     final legacy = raw.sqlite3.open(file.path);
     legacy.execute('''
+      DROP INDEX IF EXISTS faces_glint_pending;
+      DROP INDEX IF EXISTS faces_glint_eligible;
       ALTER TABLE faces DROP COLUMN glint_embedding;
       ALTER TABLE faces DROP COLUMN glint_model_id;
       PRAGMA user_version = 23;

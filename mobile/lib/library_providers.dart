@@ -623,11 +623,21 @@ final pendingOutlinesProvider = StreamProvider.autoDispose<int>(
   (ref) => ref.watch(outlineBackfillProvider).watchPending(),
 );
 
+final glintKeepAliveProvider = Provider<ScanKeepAlive>(
+  (ref) => ForegroundServiceKeepAlive(
+    channelName: 'antigravity_glint_backfill',
+    channelDescription:
+        'Face accuracy upgrade progress while the screen is off.',
+  ),
+);
+
 final glintBackfillProvider = Provider<GlintBackfill>((ref) {
   final backfill = GlintBackfill(
     db: ref.watch(databaseProvider),
     files: ref.watch(fileStoreProvider),
-    cropCache: () => ref.read(cropCacheProvider),
+    media: ref.watch(mediaLibraryProvider),
+    videoFrames: Platform.isAndroid ? const AndroidVideoFrames() : null,
+    keepAlive: ref.watch(glintKeepAliveProvider),
     api: () => ref.read(mobileApiProvider),
   );
   ref.onDispose(backfill.dispose);

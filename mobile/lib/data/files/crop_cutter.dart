@@ -8,6 +8,76 @@ import '../media/media_library.dart';
 import '../platform/video_frames.dart';
 import 'crop_cache.dart';
 
+/// Decodes [source] once with the engine, draws each crop at its preview size
+/// and encodes JPEGs in order (null for any box that fails to render/encode).
+Future<List<Uint8List?>> cutCrops(
+  Uint8List source,
+  CropKind kind,
+  List<({double x, double y, double w, double h})> boxes, {
+  bool pad = true,
+}) async {
+  if (boxes.isEmpty) return const [];
+  ui.Codec? codec;
+  ui.Image? image;
+  try {
+    codec = await ui.instantiateImageCodec(source);
+    image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    codec = null;
+    final results = <Uint8List?>[];
+    for (final box in boxes) {
+      ui.Picture? picture;
+      ui.Image? out;
+      try {
+        final r = cropPixels(kind, box, image.width, image.height, pad: pad);
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawImageRect(
+          image,
+          Rect.fromLTWH(
+            r.left.toDouble(),
+            r.top.toDouble(),
+            r.width.toDouble(),
+            r.height.toDouble(),
+          ),
+          Rect.fromLTWH(0, 0, r.outWidth.toDouble(), r.outHeight.toDouble()),
+          Paint()..filterQuality = FilterQuality.medium,
+        );
+        picture = recorder.endRecording();
+        out = await picture.toImage(r.outWidth, r.outHeight);
+        picture.dispose();
+        picture = null;
+        final png = await out.toByteData(format: ui.ImageByteFormat.png);
+        out.dispose();
+        out = null;
+        if (png == null) {
+          results.add(null);
+          continue;
+        }
+        results.add(
+          await FlutterImageCompress.compressWithList(
+            png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+            minWidth: r.outWidth,
+            minHeight: r.outHeight,
+            quality: 85,
+            format: CompressFormat.jpeg,
+          ),
+        );
+      } catch (_) {
+        results.add(null);
+      } finally {
+        picture?.dispose();
+        out?.dispose();
+      }
+    }
+    return results;
+  } catch (_) {
+    return List<Uint8List?>.filled(boxes.length, null);
+  } finally {
+    codec?.dispose();
+    image?.dispose();
+  }
+}
+
 /// Decodes [source] with the engine, draws the crop at its preview size and encodes a JPEG.
 Future<Uint8List?> cutCrop(
   Uint8List source,
@@ -15,44 +85,8 @@ Future<Uint8List?> cutCrop(
   ({double x, double y, double w, double h}) box, {
   bool pad = true,
 }) async {
-  try {
-    final codec = await ui.instantiateImageCodec(source);
-    final image = (await codec.getNextFrame()).image;
-    codec.dispose();
-    ui.Image? out;
-    try {
-      final r = cropPixels(kind, box, image.width, image.height, pad: pad);
-      final recorder = ui.PictureRecorder();
-      Canvas(recorder).drawImageRect(
-        image,
-        Rect.fromLTWH(
-          r.left.toDouble(),
-          r.top.toDouble(),
-          r.width.toDouble(),
-          r.height.toDouble(),
-        ),
-        Rect.fromLTWH(0, 0, r.outWidth.toDouble(), r.outHeight.toDouble()),
-        Paint()..filterQuality = FilterQuality.medium,
-      );
-      final picture = recorder.endRecording();
-      out = await picture.toImage(r.outWidth, r.outHeight);
-      picture.dispose();
-      final png = await out.toByteData(format: ui.ImageByteFormat.png);
-      if (png == null) return null;
-      return await FlutterImageCompress.compressWithList(
-        png.buffer.asUint8List(),
-        minWidth: r.outWidth,
-        minHeight: r.outHeight,
-        quality: 85,
-        format: CompressFormat.jpeg,
-      );
-    } finally {
-      image.dispose();
-      out?.dispose();
-    }
-  } catch (_) {
-    return null;
-  }
+  final results = await cutCrops(source, kind, [box], pad: pad);
+  return results.isEmpty ? null : results.first;
 }
 
 /// Originals as the scan analysed them: photos through the same upright preview the Review viewer

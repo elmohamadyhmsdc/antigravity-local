@@ -616,6 +616,98 @@ class DfmStudioApiTests(unittest.TestCase):
         self.assertIsInstance(engines["dfm_train"], bool)
         self.assertIs(engines["dfm_blob_upload"], True)
 
+    def test_amp_generic_dst_prealigned_raw_and_fallback(self):
+        root = Path(self.tmp.name)
+        # Build a valid source faceset zip with 8 faces
+        src_zip = root / "src_faceset.zip"
+        with zipfile.ZipFile(src_zip, "w") as zf:
+            for i in range(8):
+                img = _make_textured_face_image(500 + i)
+                lm68 = dt._synthesize_68_landmarks(512)
+                zf.writestr(f"src_{i:04d}.jpg", dt._encode_dfl_jpeg(img, lm68, f"src_{i:04d}.jpg"))
+
+        env = dt.DflEnvironment(True, root / "py.exe", root / "main.py", "ready")
+
+        def _fake_runner(cmd, *, cwd, env_vars, stdin_text, on_line, stopped=None, stop_when_reached=None):
+            if cmd[2] == "train":
+                on_line("[12:00:00][#001000][0100ms][0.2000][0.2100]")
+                return 0
+            if cmd[2] == "exportdfm":
+                m_dir = Path(cmd[cmd.index("--model-dir") + 1])
+                (m_dir / "alice_AMP_model.dfm").write_bytes(b"DFM_OK")
+                return 0
+            return 1
+
+        # Case 1: Pre-aligned DFL JPEGs in dfm_generic_dst -> copied directly, zero detector calls
+        prealigned_dir = root / "generic_prealigned"
+        prealigned_dir.mkdir()
+        for i in range(10):
+            img = _make_textured_face_image(700 + i)
+            lm68 = dt._synthesize_68_landmarks(512)
+            (prealigned_dir / f"celeb_{i:03d}.jpg").write_bytes(dt._encode_dfl_jpeg(img, lm68, f"celeb_{i:03d}.jpg"))
+
+        detector_called = []
+        work1 = root / "work_prealigned"
+        res1 = dt.run_dfm_training(
+            src_zip,
+            root / "out1.dfm",
+            {"model_name": "alice", "architecture": "amp", "resolution": 192, "target_iterations": 1000},
+            generic_dst_dir=prealigned_dir,
+            detector=lambda img: detector_called.append(True) or [],
+            env=env,
+            work_dir=work1,
+            runner=_fake_runner,
+        )
+        self.assertTrue(res1["used_generic_dst"])
+        self.assertEqual(res1["generic_dst_count"], 10)
+        self.assertNotIn("warnings", res1)
+        self.assertEqual(detector_called, [])
+        dst_files1 = sorted((work1 / "data_dst" / "aligned").glob("*.jpg"))
+        self.assertEqual(len(dst_files1), 10)
+        self.assertTrue(all(p.name.startswith("generic_") for p in dst_files1))
+
+        # Case 2: Raw photos in dfm_generic_dst -> auto-detected & aligned with DFL APP15 metadata
+        raw_dir = root / "generic_raw"
+        raw_dir.mkdir()
+        for i in range(9):
+            cv2.imwrite(str(raw_dir / f"raw_{i:03d}.png"), _make_textured_face_image(800 + i))
+
+        work2 = root / "work_raw"
+        res2 = dt.run_dfm_training(
+            src_zip,
+            root / "out2.dfm",
+            {"model_name": "alice", "architecture": "amp", "resolution": 192, "target_iterations": 1000},
+            generic_dst_dir=raw_dir,
+            detector=lambda img: [_make_face_obj()],
+            env=env,
+            work_dir=work2,
+            runner=_fake_runner,
+        )
+        self.assertTrue(res2["used_generic_dst"])
+        self.assertEqual(res2["generic_dst_count"], 9)
+        self.assertNotIn("warnings", res2)
+        dst_files2 = sorted((work2 / "data_dst" / "aligned").glob("*.jpg"))
+        self.assertEqual(len(dst_files2), 9)
+        self.assertTrue(all(dt._has_dfl_app15(p.read_bytes()) for p in dst_files2))
+
+        # Case 3: Missing/empty dfm_generic_dst -> safe fallback to src + warning
+        empty_dir = root / "generic_empty"
+        empty_dir.mkdir()
+        work3 = root / "work_empty"
+        res3 = dt.run_dfm_training(
+            src_zip,
+            root / "out3.dfm",
+            {"model_name": "alice", "architecture": "amp", "resolution": 192, "target_iterations": 1000},
+            generic_dst_dir=empty_dir,
+            env=env,
+            work_dir=work3,
+            runner=_fake_runner,
+        )
+        self.assertFalse(res3["used_generic_dst"])
+        self.assertEqual(res3["generic_dst_count"], 0)
+        self.assertIn("warnings", res3)
+        self.assertIn("dfm_generic_dst", res3["warnings"][0])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

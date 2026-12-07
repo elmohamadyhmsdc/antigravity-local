@@ -11,10 +11,21 @@ import '../../data/api/dtos/embedding.dart';
 import '../../data/api/mobile_api.dart';
 import '../../data/db/app_database.dart';
 import '../../data/files/crop_cache.dart';
+import '../../data/files/crop_cutter.dart';
 import '../../data/files/file_store.dart';
+import '../../data/media/media_library.dart';
+import '../../data/platform/video_frames.dart';
+import 'scan_state.dart';
+
+typedef BatchCropCutter = Future<List<Uint8List?>> Function(
+  Uint8List source,
+  CropKind kind,
+  List<({double x, double y, double w, double h})> boxes,
+);
 
 const glintBatchSize = 64;
 const glintModelId = 'glintr100@1';
+const _videoFrameChunkSize = 8;
 
 class GlintBackfillSummary {
   const GlintBackfillSummary({
@@ -86,13 +97,30 @@ class GlintBackfill {
     required this.api,
     this.cropCache,
     this.batchSize = glintBatchSize,
-  });
+    this.media,
+    this.videoFrames,
+    BatchCropCutter? cutBatch,
+    this.keepAlive,
+    this.keepAliveTitle = 'Upgrading face accuracy',
+    this.maxRegeneratedPerBatch = 16,
+    this.maxSide = 1600,
+    this.yieldInterval = const Duration(milliseconds: 8),
+  }) : cutBatch =
+           cutBatch ?? (media != null || videoFrames != null ? cutCrops : null);
 
   final AppDatabase db;
   final FileStore files;
   final MobileApi? Function() api;
   final CropCache? Function()? cropCache;
   final int batchSize;
+  final MediaLibrary? media;
+  final LocalVideoFrames? videoFrames;
+  final BatchCropCutter? cutBatch;
+  final ScanKeepAlive? keepAlive;
+  final String keepAliveTitle;
+  final int maxRegeneratedPerBatch;
+  final int maxSide;
+  final Duration yieldInterval;
 
   final _controller = StreamController<GlintBackfillProgress>.broadcast();
   GlintBackfillProgress _progress = const GlintBackfillProgress();
@@ -120,6 +148,11 @@ class GlintBackfill {
   static const _eligibleWhere =
       "kind = 'person' AND hidden = 0 AND crop_path IS NOT NULL";
 
+  static const _summarySql =
+      'SELECT '
+      '(SELECT COUNT(*) FROM faces WHERE $_eligibleWhere) AS total, '
+      '(SELECT COUNT(*) FROM faces WHERE $_eligibleWhere AND glint_embedding IS NULL) AS pending';
+
   Stream<int> watchPending() => db
       .customSelect(
         'SELECT COUNT(*) AS n FROM faces WHERE $_eligibleWhere AND glint_embedding IS NULL',
@@ -129,38 +162,24 @@ class GlintBackfill {
       .map((row) => row.read<int>('n'));
 
   Stream<GlintBackfillSummary> watchSummary() => db
-      .customSelect(
-        'SELECT COUNT(*) AS total, '
-        'COALESCE(SUM(CASE WHEN glint_embedding IS NOT NULL THEN 1 ELSE 0 END), 0) AS upgraded '
-        'FROM faces WHERE $_eligibleWhere',
-        readsFrom: {db.faces},
-      )
+      .customSelect(_summarySql, readsFrom: {db.faces})
       .watchSingle()
-      .map((row) {
-        final total = row.read<int>('total');
-        final upgraded = row.read<int>('upgraded');
-        return GlintBackfillSummary(
-          total: total,
-          upgraded: upgraded,
-          pending: math.max(0, total - upgraded),
-        );
-      });
+      .map(_summaryFromRow);
 
   Future<GlintBackfillSummary> countSummary() async {
     final row = await db
-        .customSelect(
-          'SELECT COUNT(*) AS total, '
-          'COALESCE(SUM(CASE WHEN glint_embedding IS NOT NULL THEN 1 ELSE 0 END), 0) AS upgraded '
-          'FROM faces WHERE $_eligibleWhere',
-          readsFrom: {db.faces},
-        )
+        .customSelect(_summarySql, readsFrom: {db.faces})
         .getSingle();
+    return _summaryFromRow(row);
+  }
+
+  static GlintBackfillSummary _summaryFromRow(QueryRow row) {
     final total = row.read<int>('total');
-    final upgraded = row.read<int>('upgraded');
+    final pending = row.read<int>('pending');
     return GlintBackfillSummary(
       total: total,
-      upgraded: upgraded,
-      pending: math.max(0, total - upgraded),
+      upgraded: math.max(0, total - pending),
+      pending: pending,
     );
   }
 
@@ -265,78 +284,127 @@ class GlintBackfill {
       ),
     );
 
-    var afterId = 0;
+    var hasCursor = false;
+    int? afterMediaId;
+    var afterFaceId = 0;
+    var decodedAnyOriginals = false;
+    var decodedSinceCacheClear = 0;
+    final useInMemoryRegen = media != null || videoFrames != null;
+    final regenCap = math.max(1, maxRegeneratedPerBatch);
+
     try {
+      await _keepAliveStart(total: total, upgraded: upgraded);
+
       while (!_pauseRequested && (shouldContinue?.call() ?? true)) {
         final activeClient = api();
         if (activeClient == null) {
           lastError = 'Pair and connect your PC to upgrade.';
           break;
         }
-        final rows = await db
-            .customSelect(
-              '''
-              SELECT f.id, f.crop_path, f.kps, f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h,
-                     m.width AS media_w, m.height AS media_h
-              FROM faces f
-              LEFT JOIN media m ON m.id = f.media_id
-              WHERE f.kind = 'person' AND f.hidden = 0
-                AND f.glint_embedding IS NULL AND f.crop_path IS NOT NULL
-                AND f.id > ?1
-              ORDER BY f.id ASC
-              LIMIT ?2
-              ''',
-              variables: [Variable.withInt(afterId), Variable.withInt(batchSize)],
-              readsFrom: {db.faces, db.media},
-            )
-            .get();
+        final rows = await _fetchPendingPage(
+          hasCursor: hasCursor,
+          afterMediaId: afterMediaId,
+          afterFaceId: afterFaceId,
+        );
         if (rows.isEmpty) break;
-        afterId = rows.last.read<int>('id');
 
         final faceIds = <int>[];
         final crops = <Uint8List>[];
         final kpsList = <List<List<double>>?>[];
 
-        for (final row in rows) {
+        var i = 0;
+        var rowsConsumed = 0;
+        var regeneratedInBatch = 0;
+        _PendingFaceRow? lastProcessedRow;
+
+        while (i < rows.length) {
           if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
-          final fid = row.read<int>('id');
-          final cropPath = row.readNullable<String>('crop_path');
-          if (cropPath == null || cropPath.isEmpty) continue;
-          Uint8List? bytes;
-          try {
-            var file = files.resolve(cropPath);
-            if (!await file.exists()) {
-              final cache = cropCache?.call();
-              if (cache != null) {
-                final ensured = await cache.ensure(cropPath);
-                if (ensured != null) file = ensured;
+          if (regeneratedInBatch >= regenCap && rowsConsumed > 0) break;
+
+          final groupMediaId = rows[i].mediaId;
+          var groupEnd = i + 1;
+          while (groupEnd < rows.length &&
+              rows[groupEnd].mediaId == groupMediaId) {
+            groupEnd++;
+          }
+          final group = rows.sublist(i, groupEnd);
+
+          final missingRows = <_PendingFaceRow>[];
+          for (final row in group) {
+            if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
+            final cropPath = row.cropPath;
+            if (cropPath == null || cropPath.isEmpty) continue;
+
+            Uint8List? bytes;
+            var fileMissing = false;
+            try {
+              final file = files.resolve(cropPath);
+              if (await file.exists()) {
+                bytes = await file.readAsBytes();
+              } else {
+                fileMissing = true;
+              }
+            } on Object {
+              bytes = null;
+            }
+
+            if (bytes != null && bytes.isNotEmpty) {
+              _addCrop(faceIds, crops, kpsList, row, bytes);
+            } else if (fileMissing) {
+              if (useInMemoryRegen) {
+                missingRows.add(row);
+              } else {
+                final ensuredBytes = await _ensureViaCropCache(cropPath);
+                if (ensuredBytes != null && ensuredBytes.isNotEmpty) {
+                  _addCrop(faceIds, crops, kpsList, row, ensuredBytes);
+                }
               }
             }
-            if (await file.exists()) {
-              bytes = await file.readAsBytes();
-            }
-          } on Object {
-            bytes = null;
           }
-          if (bytes == null || bytes.isEmpty) continue;
 
-          faceIds.add(fid);
-          crops.add(bytes);
-          kpsList.add(
-            mapKpsToCrop(
-              kpsJson: row.readNullable<String>('kps'),
-              bboxX: row.read<double>('bbox_x'),
-              bboxY: row.read<double>('bbox_y'),
-              bboxW: row.read<double>('bbox_w'),
-              bboxH: row.read<double>('bbox_h'),
-              mediaWidth: row.readNullable<int>('media_w'),
-              mediaHeight: row.readNullable<int>('media_h'),
-            ),
-          );
+          if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
+
+          if (missingRows.isNotEmpty) {
+            regeneratedInBatch += missingRows.length;
+            final decoded = await _regenerateGroupInMemory(
+              missingRows: missingRows,
+              faceIds: faceIds,
+              crops: crops,
+              kpsList: kpsList,
+              shouldContinue: shouldContinue,
+            );
+            if (decoded) {
+              decodedAnyOriginals = true;
+              decodedSinceCacheClear++;
+              if (decodedSinceCacheClear >= 10) {
+                decodedSinceCacheClear = 0;
+                try {
+                  await media?.clearCache();
+                } on Object {
+                  /* non-fatal */
+                }
+              }
+              if (yieldInterval > Duration.zero) {
+                await Future<void>.delayed(yieldInterval);
+              }
+            }
+          }
+
+          if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
+
+          rowsConsumed += group.length;
+          lastProcessedRow = group.last;
+          i = groupEnd;
         }
 
-        processed += rows.length;
         if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
+        if (lastProcessedRow == null) break;
+
+        hasCursor = true;
+        afterMediaId = lastProcessedRow.mediaId;
+        afterFaceId = lastProcessedRow.id;
+        processed += rowsConsumed;
+
         if (crops.isEmpty) {
           _emit(
             GlintBackfillProgress(
@@ -373,10 +441,10 @@ class GlintBackfill {
 
         var batchUpgraded = 0;
         await db.transaction(() async {
-          for (var i = 0; i < faceIds.length; i++) {
-            final vec = res.embeddings[i];
+          for (var idx = 0; idx < faceIds.length; idx++) {
+            final vec = res.embeddings[idx];
             if (vec == null) continue;
-            await (db.update(db.faces)..where((f) => f.id.equals(faceIds[i])))
+            await (db.update(db.faces)..where((f) => f.id.equals(faceIds[idx])))
                 .write(
                   FacesCompanion(
                     glintEmbedding: Value(embeddingToBlob(vec)),
@@ -396,8 +464,17 @@ class GlintBackfill {
             total: total,
           ),
         );
+        await _keepAliveUpdate(total: total, upgraded: upgraded);
       }
     } finally {
+      if (decodedAnyOriginals) {
+        try {
+          await media?.clearCache();
+        } on Object {
+          /* non-fatal */
+        }
+      }
+      await _keepAliveStop();
       _running = false;
       _emit(
         GlintBackfillProgress(
@@ -412,4 +489,287 @@ class GlintBackfill {
     }
     return _progress;
   }
+
+  Future<void> _keepAliveStart({
+    required int total,
+    required int upgraded,
+  }) async {
+    try {
+      await keepAlive?.start(
+        title: keepAliveTitle,
+        text: '$upgraded / $total faces',
+      );
+    } on Object {
+      /* non-fatal */
+    }
+  }
+
+  Future<void> _keepAliveUpdate({
+    required int total,
+    required int upgraded,
+  }) async {
+    try {
+      await keepAlive?.update('$upgraded / $total faces');
+    } on Object {
+      /* non-fatal */
+    }
+  }
+
+  Future<void> _keepAliveStop() async {
+    try {
+      await keepAlive?.stop();
+    } on Object {
+      /* non-fatal */
+    }
+  }
+
+  Future<List<_PendingFaceRow>> _fetchPendingPage({
+    required bool hasCursor,
+    required int? afterMediaId,
+    required int afterFaceId,
+  }) async {
+    final String cursorClause;
+    final List<Variable<Object>> variables;
+    if (!hasCursor) {
+      cursorClause = '';
+      variables = [Variable.withInt(batchSize)];
+    } else if (afterMediaId == null) {
+      cursorClause =
+          'AND ((f.media_id IS NULL AND f.id > ?1) OR f.media_id IS NOT NULL)';
+      variables = [Variable.withInt(afterFaceId), Variable.withInt(batchSize)];
+    } else {
+      cursorClause = 'AND (f.media_id > ?1 OR (f.media_id = ?1 AND f.id > ?2))';
+      variables = [
+        Variable.withInt(afterMediaId),
+        Variable.withInt(afterFaceId),
+        Variable.withInt(batchSize),
+      ];
+    }
+    final limitParam = '?${variables.length}';
+    final rows = await db
+        .customSelect(
+          '''
+          SELECT f.id, f.media_id, f.crop_path, f.kps,
+                 f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h, f.timestamp_ms,
+                 m.asset_id AS media_asset_id, m.kind AS media_kind,
+                 m.width AS media_w, m.height AS media_h
+          FROM faces f
+          LEFT JOIN media m ON m.id = f.media_id
+          WHERE f.kind = 'person' AND f.hidden = 0
+            AND f.crop_path IS NOT NULL AND f.glint_embedding IS NULL
+            $cursorClause
+          ORDER BY f.media_id ASC, f.id ASC
+          LIMIT $limitParam
+          ''',
+          variables: variables,
+          readsFrom: {db.faces, db.media},
+        )
+        .get();
+    return rows.map(_PendingFaceRow.fromQueryRow).toList(growable: false);
+  }
+
+  void _addCrop(
+    List<int> faceIds,
+    List<Uint8List> crops,
+    List<List<List<double>>?> kpsList,
+    _PendingFaceRow row,
+    Uint8List bytes,
+  ) {
+    faceIds.add(row.id);
+    crops.add(bytes);
+    kpsList.add(
+      mapKpsToCrop(
+        kpsJson: row.kpsJson,
+        bboxX: row.bboxX,
+        bboxY: row.bboxY,
+        bboxW: row.bboxW,
+        bboxH: row.bboxH,
+        mediaWidth: row.mediaW,
+        mediaHeight: row.mediaH,
+      ),
+    );
+  }
+
+  Future<Uint8List?> _ensureViaCropCache(String cropPath) async {
+    final cache = cropCache?.call();
+    if (cache == null) return null;
+    try {
+      final ensured = await cache.ensure(cropPath);
+      if (ensured != null && await ensured.exists()) {
+        return await ensured.readAsBytes();
+      }
+    } on Object {
+      return null;
+    }
+    return null;
+  }
+
+  Future<bool> _regenerateGroupInMemory({
+    required List<_PendingFaceRow> missingRows,
+    required List<int> faceIds,
+    required List<Uint8List> crops,
+    required List<List<List<double>>?> kpsList,
+    bool Function()? shouldContinue,
+  }) async {
+    final sample = missingRows.first;
+    final assetId = sample.mediaAssetId;
+    if (assetId == null || assetId.isEmpty) return false;
+
+    final cutter = cutBatch ?? cutCrops;
+    if (sample.mediaKind == 'video') {
+      final vf = videoFrames;
+      if (vf == null) return false;
+      final byTimestamp = <int, List<_PendingFaceRow>>{};
+      for (final row in missingRows) {
+        (byTimestamp[row.timestampMs ?? 0] ??= []).add(row);
+      }
+      final uniqueTimestamps = byTimestamp.keys.toList()..sort();
+      var decodedAny = false;
+      try {
+        for (
+          var start = 0;
+          start < uniqueTimestamps.length;
+          start += _videoFrameChunkSize
+        ) {
+          if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
+          final chunkTs = uniqueTimestamps.sublist(
+            start,
+            math.min(start + _videoFrameChunkSize, uniqueTimestamps.length),
+          );
+          final frames = await vf.frames(assetId, chunkTs, maxSide: maxSide);
+          for (var t = 0; t < chunkTs.length; t++) {
+            if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
+            final frameBytes = t < frames.length ? frames[t] : null;
+            if (frameBytes == null || frameBytes.isEmpty) continue;
+            decodedAny = true;
+            final facesAtTs = byTimestamp[chunkTs[t]]!;
+            final boxes = [
+              for (final r in facesAtTs)
+                (x: r.bboxX, y: r.bboxY, w: r.bboxW, h: r.bboxH),
+            ];
+            List<Uint8List?> cutResults;
+            try {
+              cutResults = await cutter(frameBytes, CropKind.face, boxes);
+            } on Object {
+              cutResults = const [];
+            }
+            for (
+              var j = 0;
+              j < facesAtTs.length && j < cutResults.length;
+              j++
+            ) {
+              final crop = cutResults[j];
+              if (crop == null || crop.isEmpty) continue;
+              _addCrop(faceIds, crops, kpsList, facesAtTs[j], crop);
+            }
+          }
+          if (yieldInterval > Duration.zero &&
+              start + _videoFrameChunkSize < uniqueTimestamps.length) {
+            await Future<void>.delayed(yieldInterval);
+          }
+        }
+      } on Object {
+        // Non-fatal: unreadable video skips its missing faces.
+      } finally {
+        try {
+          await vf.close();
+        } on Object {
+          /* non-fatal */
+        }
+      }
+      return decodedAny;
+    }
+
+    final m = media;
+    if (m == null) return false;
+    Uint8List? sourceBytes;
+    try {
+      final w = sample.mediaW;
+      final h = sample.mediaH;
+      if (m is PhotoManagerLibrary &&
+          w != null &&
+          w > 0 &&
+          h != null &&
+          h > 0) {
+        sourceBytes = await m.viewerImageWithDimensions(
+          assetId,
+          width: w,
+          height: h,
+          maxSide: maxSide,
+        );
+      } else {
+        sourceBytes = await m.viewerImage(assetId, maxSide: maxSide);
+      }
+    } on Object {
+      sourceBytes = null;
+    }
+    if (sourceBytes == null || sourceBytes.isEmpty) return false;
+
+    final boxes = [
+      for (final r in missingRows)
+        (x: r.bboxX, y: r.bboxY, w: r.bboxW, h: r.bboxH),
+    ];
+    List<Uint8List?> cutResults;
+    try {
+      cutResults = await cutter(sourceBytes, CropKind.face, boxes);
+    } on Object {
+      cutResults = const [];
+    } finally {
+      sourceBytes = null;
+    }
+    for (var j = 0; j < missingRows.length && j < cutResults.length; j++) {
+      final crop = cutResults[j];
+      if (crop == null || crop.isEmpty) continue;
+      _addCrop(faceIds, crops, kpsList, missingRows[j], crop);
+    }
+    return true;
+  }
+}
+
+class _PendingFaceRow {
+  const _PendingFaceRow({
+    required this.id,
+    required this.mediaId,
+    required this.cropPath,
+    required this.kpsJson,
+    required this.bboxX,
+    required this.bboxY,
+    required this.bboxW,
+    required this.bboxH,
+    required this.timestampMs,
+    required this.mediaAssetId,
+    required this.mediaKind,
+    required this.mediaW,
+    required this.mediaH,
+  });
+
+  factory _PendingFaceRow.fromQueryRow(QueryRow row) => _PendingFaceRow(
+    id: row.read<int>('id'),
+    mediaId: row.readNullable<int>('media_id'),
+    cropPath: row.readNullable<String>('crop_path'),
+    kpsJson: row.readNullable<String>('kps'),
+    bboxX: row.read<double>('bbox_x'),
+    bboxY: row.read<double>('bbox_y'),
+    bboxW: row.read<double>('bbox_w'),
+    bboxH: row.read<double>('bbox_h'),
+    timestampMs: row.readNullable<int>('timestamp_ms'),
+    mediaAssetId: row.readNullable<String>('media_asset_id'),
+    mediaKind: row.readNullable<String>('media_kind'),
+    mediaW: row.readNullable<int>('media_w'),
+    mediaH: row.readNullable<int>('media_h'),
+  );
+
+  final int id;
+  final int? mediaId;
+  final String? cropPath;
+  final String? kpsJson;
+  final double bboxX;
+  final double bboxY;
+  final double bboxW;
+  final double bboxH;
+  final int? timestampMs;
+  final String? mediaAssetId;
+  final String? mediaKind;
+  final int? mediaW;
+  final int? mediaH;
 }

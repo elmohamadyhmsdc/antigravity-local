@@ -464,6 +464,7 @@ void main() {
         await before.close();
         final legacy = raw.sqlite3.open(file.path);
         legacy.execute(
+          'DROP INDEX IF EXISTS faces_glint_eligible; DROP INDEX IF EXISTS faces_glint_pending; '
           'ALTER TABLE persons DROP COLUMN kind; ALTER TABLE faces DROP COLUMN kind; '
           'ALTER TABLE bodies DROP COLUMN kind; ALTER TABLE review_groups DROP COLUMN kind; '
           'PRAGMA user_version = 13;',
@@ -776,7 +777,7 @@ void main() {
         await before.close();
         final legacy = raw.sqlite3.open(file.path);
         legacy.execute(
-          'DROP INDEX faces_person_cover; ALTER TABLE faces DROP COLUMN hidden; ALTER TABLE persons DROP COLUMN hidden; ALTER TABLE persons DROP COLUMN favorite; ALTER TABLE persons DROP COLUMN pinned; ALTER TABLE persons DROP COLUMN grouping_locked; PRAGMA user_version = 8;',
+          'DROP INDEX faces_person_cover; DROP INDEX IF EXISTS faces_glint_eligible; DROP INDEX IF EXISTS faces_glint_pending; ALTER TABLE faces DROP COLUMN hidden; ALTER TABLE persons DROP COLUMN hidden; ALTER TABLE persons DROP COLUMN favorite; ALTER TABLE persons DROP COLUMN pinned; ALTER TABLE persons DROP COLUMN grouping_locked; PRAGMA user_version = 8;',
         );
         legacy.close();
         final after = AppDatabase(NativeDatabase(file));
