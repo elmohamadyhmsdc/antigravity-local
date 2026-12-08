@@ -44,29 +44,27 @@ Future<void> _open(WidgetTester tester, TestEnv env, String location) async {
 
 void main() {
   group('S04 Library', () {
-    appTest(
-      'an empty library shows empty state and settings navigation',
-      (tester, env) async {
-        await _open(tester, env, '/library');
-        expect(find.text('No photos or videos available'), findsOneWidget);
-        expect(find.byKey(const Key('tab-root-settings')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('tab-root-settings')));
-        await _settle(tester);
-        expect(find.text('Settings'), findsWidgets);
-      },
-      session: testSession,
-    );
+    appTest('an empty library shows empty state and settings navigation', (
+      tester,
+      env,
+    ) async {
+      await _open(tester, env, '/library');
+      expect(find.text('No photos or videos available'), findsOneWidget);
+      expect(find.byKey(const Key('tab-root-settings')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tab-root-settings')));
+      await _settle(tester);
+      expect(find.text('Settings'), findsWidgets);
+    }, session: testSession);
 
-    appTest(
-      'gallery provides tabs and filter toggle in TabRootScaffold',
-      (tester, env) async {
-        await _open(tester, env, '/library');
-        expect(find.byKey(const Key('library-tabs')), findsOneWidget);
-        expect(find.byKey(const Key('library-filters-toggle')), findsOneWidget);
-        expect(find.byKey(const Key('tab-root-settings')), findsOneWidget);
-      },
-      session: testSession,
-    );
+    appTest('gallery provides tabs and filter toggle in TabRootScaffold', (
+      tester,
+      env,
+    ) async {
+      await _open(tester, env, '/library');
+      expect(find.byKey(const Key('library-tabs')), findsOneWidget);
+      expect(find.byKey(const Key('library-filters-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('tab-root-settings')), findsOneWidget);
+    }, session: testSession);
 
     appTest(
       'photos appear as tiles with their face count; filters narrow the grid',
@@ -122,85 +120,82 @@ void main() {
       session: testSession,
     );
 
-    appTest(
-      'filter by person shows their photos and can be cleared',
-      (tester, env) async {
-        final sara = await seedPerson(env.db, name: 'Sara');
-        final withSara = await seedMedia(env.db, asset: 'a', takenAt: 2000);
-        final without = await seedMedia(env.db, asset: 'b', takenAt: 1000);
-        await seedFace(env.db, mediaId: withSara, personId: sara, seed: 1);
-        await _open(tester, env, '/library');
+    appTest('filter by person shows their photos and can be cleared', (
+      tester,
+      env,
+    ) async {
+      final sara = await seedPerson(env.db, name: 'Sara');
+      final withSara = await seedMedia(env.db, asset: 'a', takenAt: 2000);
+      final without = await seedMedia(env.db, asset: 'b', takenAt: 1000);
+      await seedFace(env.db, mediaId: withSara, personId: sara, seed: 1);
+      await _open(tester, env, '/library');
 
-        await tester.tap(find.byKey(const Key('library-filters-toggle')));
-        await _settle(tester);
-        await tester.ensureVisible(find.byKey(const Key('filter-pick-person')));
-        await tester.tap(find.byKey(const Key('filter-pick-person')));
-        await _settle(tester);
-        await tester.tap(find.byKey(Key('person-picker-$sara')));
-        await _settle(tester);
-        expect(find.byKey(const Key('filter-person')), findsOneWidget);
-        await tester.tap(find.text('Show media'));
-        await _settle(tester);
-        expect(find.byKey(Key('media-$withSara')), findsOneWidget);
-        expect(find.byKey(Key('media-$without')), findsNothing);
+      await tester.tap(find.byKey(const Key('library-filters-toggle')));
+      await _settle(tester);
+      await tester.ensureVisible(find.byKey(const Key('filter-pick-person')));
+      await tester.tap(find.byKey(const Key('filter-pick-person')));
+      await _settle(tester);
+      await tester.tap(find.byKey(Key('person-picker-$sara')));
+      await _settle(tester);
+      expect(find.byKey(const Key('filter-person')), findsOneWidget);
+      await tester.tap(find.text('Show media'));
+      await _settle(tester);
+      expect(find.byKey(Key('media-$withSara')), findsOneWidget);
+      expect(find.byKey(Key('media-$without')), findsNothing);
 
-        await tester.tap(find.byKey(const Key('library-clear-filters')));
-        await _settle(tester);
-        expect(find.byKey(const ValueKey('asset-b')), findsOneWidget);
-      },
-      session: testSession,
-    );
+      await tester.tap(find.byKey(const Key('library-clear-filters')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('asset-b')), findsOneWidget);
+    }, session: testSession);
 
-    appTest(
-      'the grid follows the database while a scan adds photos',
-      (tester, env) async {
-        await seedMedia(env.db, asset: 'a');
-        await _open(tester, env, '/library');
-        await tester.tap(find.byKey(const Key('library-filters-toggle')));
-        await _settle(tester);
-        await tester.tap(find.byKey(const Key('filter-unscanned')));
-        await tester.tap(find.text('Show media'));
-        await _settle(tester);
-        final later = await seedMedia(
-          env.db,
-          asset: 'b',
-          status: 'pending',
-          takenAt: 5000,
-        );
-        await _settle(tester);
-        expect(find.byKey(Key('media-$later')), findsOneWidget);
-      },
-      session: testSession,
-    );
+    appTest('the grid follows the database while a scan adds photos', (
+      tester,
+      env,
+    ) async {
+      await seedMedia(env.db, asset: 'a');
+      await _open(tester, env, '/library');
+      await tester.tap(find.byKey(const Key('library-filters-toggle')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('filter-unscanned')));
+      await tester.tap(find.text('Show media'));
+      await _settle(tester);
+      final later = await seedMedia(
+        env.db,
+        asset: 'b',
+        status: 'pending',
+        takenAt: 5000,
+      );
+      await _settle(tester);
+      expect(find.byKey(Key('media-$later')), findsOneWidget);
+    }, session: testSession);
   });
 
   group('S06 Media viewer', () {
-    appTest(
-      'who is in this photo: people as chips, the rest as "unsorted"',
-      (tester, env) async {
-        final sara = await seedPerson(env.db, name: 'Sara');
-        final photo = await seedMedia(env.db, asset: 'a');
-        await seedFace(env.db, mediaId: photo, personId: sara, seed: 1);
-        await seedFace(env.db, mediaId: photo, seed: 2, x: 0.5);
-        await _open(tester, env, '/media/$photo');
-        await tester.tap(find.text('Details'));
-        await _settle(tester);
-        expect(find.text('Who is here'), findsOneWidget);
-        expect(find.byKey(Key('who-$sara')), findsOneWidget);
-        expect(find.text('Unknown'), findsOneWidget);
-        // the original is not available in this test: the viewer says so instead of crashing
-        expect(find.text('Photo not found'), findsOneWidget);
+    appTest('who is in this photo: people as chips, the rest as "unsorted"', (
+      tester,
+      env,
+    ) async {
+      final sara = await seedPerson(env.db, name: 'Sara');
+      final photo = await seedMedia(env.db, asset: 'a');
+      await seedFace(env.db, mediaId: photo, personId: sara, seed: 1);
+      await seedFace(env.db, mediaId: photo, seed: 2, x: 0.5);
+      await _open(tester, env, '/media/$photo');
+      await tester.tap(find.text('Details'));
+      await _settle(tester);
+      expect(find.text('People in this file'), findsOneWidget);
+      expect(find.byKey(Key('who-$sara')), findsOneWidget);
+      expect(find.text('Unknown'), findsOneWidget);
+      // the original is not available in this test: the viewer says so instead of crashing
+      expect(find.text('Photo not found'), findsOneWidget);
 
-        await tester.tap(find.byKey(Key('who-$sara')));
-        await _settle(tester);
-        expect(
-          find.byKey(const Key('person-title')),
-          findsOneWidget,
-          reason: 'a chip opens the person',
-        );
-      },
-      session: testSession,
-    );
+      await tester.tap(find.byKey(Key('who-$sara')));
+      await _settle(tester);
+      expect(
+        find.byKey(const Key('person-title')),
+        findsOneWidget,
+        reason: 'a chip opens the person',
+      );
+    }, session: testSession);
 
     appTest('a photo that was not scanned yet says so', (tester, env) async {
       final photo = await seedMedia(env.db, asset: 'a', status: 'pending');
@@ -218,14 +213,13 @@ void main() {
       expect(find.text('No faces were found in this photo.'), findsOneWidget);
     }, session: testSession);
 
-    appTest(
-      'a photo that is no longer in the library does not crash',
-      (tester, env) async {
-        await _open(tester, env, '/media/404');
-        expect(find.text('Photo not found'), findsOneWidget);
-      },
-      session: testSession,
-    );
+    appTest('a photo that is no longer in the library does not crash', (
+      tester,
+      env,
+    ) async {
+      await _open(tester, env, '/media/404');
+      expect(find.text('Photo not found'), findsOneWidget);
+    }, session: testSession);
 
     appTest(
       'media viewer provides face box toggle, Google Lens search, and swipe navigation',

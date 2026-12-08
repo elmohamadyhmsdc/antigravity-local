@@ -101,7 +101,7 @@ class _ReviewHubScreenState extends ConsumerState<ReviewHubScreen> {
       ),
     ];
     return Scaffold(
-      appBar: AppBar(title: Text(l.reviewQueues)),
+      appBar: AppBar(title: Text(l.reviewQueues), scrolledUnderElevation: 0),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),

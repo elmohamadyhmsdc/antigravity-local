@@ -11,11 +11,11 @@ void main() {
   ) async {
     await env.pump(tester);
 
-    // Gallery is the landing tab; four destinations remain available.
-    for (final label in ['Gallery', 'People', 'Explore', 'Studio']) {
+    // Photos is the landing tab; four destinations remain available.
+    for (final label in ['Photos', 'People', 'Search', 'Studio']) {
       expect(find.widgetWithText(NavigationDestination, label), findsOneWidget);
     }
-    expect(find.text('Gallery'), findsWidgets);
+    expect(find.text('Photos'), findsWidgets);
 
     await tester.tap(find.widgetWithText(NavigationDestination, 'People'));
     await tester.pumpAndSettle();
@@ -25,17 +25,17 @@ void main() {
       reason: 'the real People screen, empty',
     );
 
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Explore'));
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Search'));
     await tester.pumpAndSettle();
-    expect(find.text('Poses'), findsOneWidget);
+    expect(find.byKey(const Key('search-empty')), findsOneWidget);
   }, session: testSession);
 
-  appTest('before pairing Gallery and navigation remain available', (
+  appTest('before pairing Photos and navigation remain available', (
     tester,
     env,
   ) async {
     await env.pump(tester);
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('Gallery'), findsWidgets);
+    expect(find.text('Photos'), findsWidgets);
   });
 }

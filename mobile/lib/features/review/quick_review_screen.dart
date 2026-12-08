@@ -11,10 +11,11 @@ import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
+import '../../ui/feedback/tonal_skeleton.dart';
 import 'highlighted_photo.dart';
 import 'magic_organize_flow.dart';
 import 'review_media_viewer.dart';
-import 'review_action_scope.dart';
+import 'review_action_scope.dart' show ReviewSavingIndicator;
 import 'review_group_actions.dart';
 import 'review_screen.dart';
 import 'review_words.dart';
@@ -49,7 +50,7 @@ class _ReviewEntryScreenState extends ConsumerState<ReviewEntryScreen> {
       },
     };
     return switch (_all) {
-      null => Scaffold(appBar: AppBar(), body: const LoadingBox()),
+      null => Scaffold(appBar: AppBar(), body: const TonalSkeleton.list()),
       true => ReviewScreen(kind: widget.kind),
       false => QuickReviewScreen(kind: widget.kind),
     };
@@ -370,12 +371,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
               onPressed: sorting || _busy
                   ? null
                   : () => runMagicOrganize(context, ref),
-              icon: sorting
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.auto_fix_high),
+              icon: const Icon(Icons.auto_fix_high),
             ),
             TextButton(
               key: const Key('quick-see-all'),
@@ -384,15 +380,34 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
                   : () => openAllReview(context, widget.kind),
               child: Text(l.quickSeeAll),
             ),
-            IconButton(
+            PopupMenuButton<String>(
               key: const Key('review-open-queues'),
               tooltip: l.reviewQueues,
-              onPressed: _busy
-                  ? null
-                  : () => context.push(
-                      '${Routes.review}?view=hub&kind=${widget.kind}',
-                    ),
+              enabled: !_busy,
               icon: const Icon(Icons.playlist_play),
+              onSelected: (queue) {
+                final location = Uri(
+                  path: Routes.review,
+                  queryParameters: {
+                    'kind': widget.kind,
+                    if (queue == 'hub') 'view': 'hub' else 'queue': queue,
+                  },
+                );
+                context.push(location.toString());
+              },
+              itemBuilder: (_) => [
+                for (final (queue, label) in [
+                  ('doubtful', l.reviewQueueDoubtful),
+                  ('suggestions', l.reviewQueueMatches),
+                  ('duplicates', l.reviewQueueDuplicates),
+                  ('bodyLinks', l.reviewQueueBodies),
+                  ('groups', l.reviewQueueGroups),
+                  ('unsorted', l.unsortedCardTitle),
+                  ('excluded', l.reviewQueueExcluded),
+                  ('hub', l.reviewQueues),
+                ])
+                  PopupMenuItem(value: queue, child: Text(label)),
+              ],
             ),
             PopupMenuButton<String>(
               key: const Key('quick-menu'),
@@ -417,146 +432,149 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
             const CascadeLearnedBanner(),
             Expanded(
               child: questions.when(
-          loading: () =>
-              ReviewLoadingIndicator(label: l.reviewLoadingSuggestions),
-          error: (_, _) => RetryState(
-            onRetry: () =>
-                ref.invalidate(reviewQuestionsByKindProvider(widget.kind)),
-          ),
-          data: (all) {
-            if (!identical(_lastQuestions, all)) {
-              _lastQuestions = all;
-              _openQuestions = _done.isEmpty
-                  ? all
-                  : [
-                      for (final q in all)
-                        if (_done[q.key] != (q.score, q.evidence)) q,
-                    ];
-            }
-            final open = _openQuestions;
-            if (open.isEmpty && !_busy) {
-              final left =
-                  ref
-                      .watch(reviewCountsByKindProvider(widget.kind))
-                      .value
-                      ?.rawTotal ??
-                  0;
-              final unsorted =
-                  ref
-                      .watch(reviewUnsortedCountByKindProvider(widget.kind))
-                      .value ??
-                  0;
-              return EmptyState(
-                key: const Key('quick-all-done'),
-                icon: Icons.task_alt,
-                title: l.quickAllDone,
-                body: left > 0
-                    ? l.reviewDeferred(left)
-                    : unsorted > 0
-                    ? l.quickNoConfidentMatches(unsorted)
-                    : l.quickAllDoneBody,
-                actionLabel: unsorted > 0
-                    ? l.unsortedCardTitle
-                    : left > 0
-                    ? l.quickSeeAll
-                    : null,
-                onAction: unsorted > 0
-                    ? () => context.push(
-                        '${Routes.review}?queue=unsorted&kind=${widget.kind}',
-                      )
-                    : left > 0
-                    ? () => openAllReview(context, widget.kind)
-                    : null,
-              );
-            }
-            final sessionAnswered = _answered - _sessionStart;
-            if (sessionAnswered >= reviewSessionSize && !_busy) {
-              return EmptyState(
-                key: const Key('quick-session-done'),
-                icon: Icons.task_alt,
-                title: l.reviewSessionDone,
-                body: l.reviewSessionRemaining(open.length),
-                actionLabel: l.reviewNextSession,
-                onAction: () => setState(() => _sessionStart = _answered),
-              );
-            }
-            final q = _savingQuestion ?? open.first;
-            final marked = _marked[q.key] ?? const <int>{};
-            final candidates = [
-              for (final f in q.doubtful?.faces ?? const <ReviewDoubtfulFace>[])
-                if (f.suggested != null &&
-                    (marked.isEmpty || marked.contains(f.faceId)))
-                  f,
-            ];
-            final target = candidates.isEmpty
-                ? null
-                : candidates.first.suggested;
-            final moves = [
-              for (final f in candidates)
-                if (f.suggested?.id == target?.id) f.faceId,
-            ];
-            final total =
-                sessionAnswered +
-                open.length.clamp(0, reviewSessionSize - sessionAnswered);
-            return _QuestionView(
-              key: ValueKey(q.key),
-              question: q,
-              kind: widget.kind,
-              position: sessionAnswered + 1,
-              total: total,
-              advanced: advanced,
-              busy: _busy,
-              drag: _drag,
-              marked: marked,
-              moveLabel: target == null
-                  ? null
-                  : l.quickMoveTo(personName(l, target), moves.length),
-              onMove: target == null
-                  ? null
-                  : () {
-                      final selection = _marked[q.key] ?? const <int>{};
-                      return _moveSuggested(q, target, [
-                        for (final face in q.doubtful!.faces)
-                          if (face.suggested?.id == target.id &&
-                              (selection.isEmpty ||
-                                  selection.contains(face.faceId)))
-                            face.faceId,
-                      ]);
-                    },
-              onSelectFaces: (faceIds, include) {
-                if (_busy) return;
-                setState(() {
-                  final set = _marked.putIfAbsent(q.key, () => <int>{});
-                  if (include) {
-                    set.removeAll(faceIds);
-                  } else {
-                    set.addAll(faceIds);
+                loading: () => const TonalSkeleton.list(count: 3),
+                error: (_, _) => RetryState(
+                  onRetry: () => ref.invalidate(
+                    reviewQuestionsByKindProvider(widget.kind),
+                  ),
+                ),
+                data: (all) {
+                  if (!identical(_lastQuestions, all)) {
+                    _lastQuestions = all;
+                    _openQuestions = _done.isEmpty
+                        ? all
+                        : [
+                            for (final q in all)
+                              if (_done[q.key] != (q.score, q.evidence)) q,
+                          ];
                   }
-                });
-              },
-              onDrag:
-                  q.isMatchBatch ||
-                      q.kind == ReviewQuestionKind.group ||
-                      q.kind == ReviewQuestionKind.doubtful
-                  ? null
-                  : (dx) => setState(() => _drag += dx),
-              onDragEnd: (velocity) {
-                if (_drag > 120 || velocity > 800) {
-                  _yes(q);
-                } else if (_drag < -120 || velocity < -800) {
-                  _no(q);
-                } else {
-                  setState(() => _drag = 0);
-                }
-              },
-              onYes: () => _yes(q),
-              onNo: () => _no(q),
-              onNotSure: () => _notSure(q),
-              onIgnore: _ignorable(q) ? () => _ignore(q) : null,
-              onGroup: (name, person) => _group(q, name, person),
-            );
-          },
-        ),
+                  final open = _openQuestions;
+                  if (open.isEmpty && !_busy) {
+                    final left =
+                        ref
+                            .watch(reviewCountsByKindProvider(widget.kind))
+                            .value
+                            ?.rawTotal ??
+                        0;
+                    final unsorted =
+                        ref
+                            .watch(
+                              reviewUnsortedCountByKindProvider(widget.kind),
+                            )
+                            .value ??
+                        0;
+                    return EmptyState(
+                      key: const Key('quick-all-done'),
+                      icon: Icons.task_alt,
+                      title: l.quickAllDone,
+                      body: left > 0
+                          ? l.reviewDeferred(left)
+                          : unsorted > 0
+                          ? l.quickNoConfidentMatches(unsorted)
+                          : l.quickAllDoneBody,
+                      actionLabel: unsorted > 0
+                          ? l.unsortedCardTitle
+                          : left > 0
+                          ? l.quickSeeAll
+                          : null,
+                      onAction: unsorted > 0
+                          ? () => context.push(
+                              '${Routes.review}?queue=unsorted&kind=${widget.kind}',
+                            )
+                          : left > 0
+                          ? () => openAllReview(context, widget.kind)
+                          : null,
+                    );
+                  }
+                  final sessionAnswered = _answered - _sessionStart;
+                  if (sessionAnswered >= reviewSessionSize && !_busy) {
+                    return EmptyState(
+                      key: const Key('quick-session-done'),
+                      icon: Icons.task_alt,
+                      title: l.reviewSessionDone,
+                      body: l.reviewSessionRemaining(open.length),
+                      actionLabel: l.reviewNextSession,
+                      onAction: () => setState(() => _sessionStart = _answered),
+                    );
+                  }
+                  final q = _savingQuestion ?? open.first;
+                  final marked = _marked[q.key] ?? const <int>{};
+                  final candidates = [
+                    for (final f
+                        in q.doubtful?.faces ?? const <ReviewDoubtfulFace>[])
+                      if (f.suggested != null &&
+                          (marked.isEmpty || marked.contains(f.faceId)))
+                        f,
+                  ];
+                  final target = candidates.isEmpty
+                      ? null
+                      : candidates.first.suggested;
+                  final moves = [
+                    for (final f in candidates)
+                      if (f.suggested?.id == target?.id) f.faceId,
+                  ];
+                  final total =
+                      sessionAnswered +
+                      open.length.clamp(0, reviewSessionSize - sessionAnswered);
+                  return _QuestionView(
+                    key: ValueKey(q.key),
+                    question: q,
+                    kind: widget.kind,
+                    position: sessionAnswered + 1,
+                    total: total,
+                    advanced: advanced,
+                    busy: _busy,
+                    drag: _drag,
+                    marked: marked,
+                    moveLabel: target == null
+                        ? null
+                        : l.quickMoveTo(personName(l, target), moves.length),
+                    onMove: target == null
+                        ? null
+                        : () {
+                            final selection = _marked[q.key] ?? const <int>{};
+                            return _moveSuggested(q, target, [
+                              for (final face in q.doubtful!.faces)
+                                if (face.suggested?.id == target.id &&
+                                    (selection.isEmpty ||
+                                        selection.contains(face.faceId)))
+                                  face.faceId,
+                            ]);
+                          },
+                    onSelectFaces: (faceIds, include) {
+                      if (_busy) return;
+                      setState(() {
+                        final set = _marked.putIfAbsent(q.key, () => <int>{});
+                        if (include) {
+                          set.removeAll(faceIds);
+                        } else {
+                          set.addAll(faceIds);
+                        }
+                      });
+                    },
+                    onDrag:
+                        q.isMatchBatch ||
+                            q.kind == ReviewQuestionKind.group ||
+                            q.kind == ReviewQuestionKind.doubtful
+                        ? null
+                        : (dx) => setState(() => _drag += dx),
+                    onDragEnd: (velocity) {
+                      if (_drag > 120 || velocity > 800) {
+                        _yes(q);
+                      } else if (_drag < -120 || velocity < -800) {
+                        _no(q);
+                      } else {
+                        setState(() => _drag = 0);
+                      }
+                    },
+                    onYes: () => _yes(q),
+                    onNo: () => _no(q),
+                    onNotSure: () => _notSure(q),
+                    onIgnore: _ignorable(q) ? () => _ignore(q) : null,
+                    onGroup: (name, person) => _group(q, name, person),
+                  );
+                },
+              ),
             ),
           ],
         ),

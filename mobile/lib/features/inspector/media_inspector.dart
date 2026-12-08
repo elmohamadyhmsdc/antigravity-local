@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/router.dart';
+import '../../core/theme.dart';
 import '../../data/db/app_database.dart';
 import '../../data/repositories/media_queries.dart';
 import '../../data/repositories/people_repository.dart';
@@ -123,14 +124,14 @@ class _MediaInspectorState extends ConsumerState<MediaInspector> {
   Widget build(BuildContext context) {
     return DraggableScrollableSheet(
       key: const Key('media-inspector'),
-      initialChildSize: 0.12,
+      initialChildSize: 0.14,
       minChildSize: 0.08,
       maxChildSize: 0.92,
       snap: true,
-      snapSizes: const [0.12, 0.6, 0.92],
+      snapSizes: const [0.14, 0.55],
       builder: (context, controller) => Container(
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           boxShadow: [
             BoxShadow(
@@ -144,6 +145,8 @@ class _MediaInspectorState extends ConsumerState<MediaInspector> {
           media: widget.media,
           faces: widget.faces,
           bodies: widget.bodies,
+          areas: widget.areas,
+          equipment: widget.equipment,
           people: widget.people,
           scrollController: controller,
           selectedDetectionId: widget.selectedDetectionId,
@@ -241,12 +244,12 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
       return Colors.teal;
     }
     if (d.personId == null) {
-      return Colors.amber; // unassigned
+      return AppSurfaceTokens.statusBusy;
     }
     if (d.linkMethod == 'manual' || d.linkMethod == null && d.isFace) {
-      return theme.colorScheme.primary; // manual / verified
+      return AppSurfaceTokens.statusReady;
     }
-    return Colors.teal; // auto
+    return theme.colorScheme.primary;
   }
 
   Future<void> _openCorrectionSheet(
@@ -431,6 +434,7 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
     final allDetections = [
       ...widget.faces,
       ...widget.bodies,
@@ -478,7 +482,7 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Inspector',
+                      l10n.inspectorDetections,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -540,21 +544,35 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
                                     : 1.5,
                               ),
                             ),
-                            child: ClipOval(
-                              child: SizedBox(
-                                width: 28,
-                                height: 28,
-                                child: CropImage(
-                                  path: d.cropPath,
-                                  placeholderIcon: d.isFace
-                                      ? Icons.face_outlined
-                                      : d.isArea
-                                      ? Icons.crop_square_outlined
-                                      : d.isEquipment
-                                      ? Icons.sports_tennis_outlined
-                                      : Icons.accessibility_new,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                ClipOval(
+                                  child: SizedBox(
+                                    width: 28,
+                                    height: 28,
+                                    child: CropImage(
+                                      path: d.cropPath,
+                                      placeholderIcon: d.isFace
+                                          ? Icons.face_outlined
+                                          : d.isArea
+                                          ? Icons.crop_square_outlined
+                                          : d.isEquipment
+                                          ? Icons.sports_tennis_outlined
+                                          : Icons.accessibility_new,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                PositionedDirectional(
+                                  bottom: -1,
+                                  end: -1,
+                                  child: Icon(
+                                    Icons.circle,
+                                    size: 9,
+                                    color: _chipBorderColor(theme, d),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -589,7 +607,7 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Text(
-            'Who is here',
+            l10n.inspectorPeopleHere,
             style: theme.textTheme.titleSmall?.copyWith(
               color: theme.colorScheme.primary,
               fontWeight: FontWeight.bold,
@@ -1017,7 +1035,7 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Text(
-            'Links',
+            l10n.inspectorLinksMarks,
             style: theme.textTheme.titleSmall?.copyWith(
               color: theme.colorScheme.primary,
               fontWeight: FontWeight.bold,
@@ -1057,7 +1075,10 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
                   FilledButton.tonal(
                     key: Key('link-correct-${link.elementId}'),
                     onPressed: () {
-                      final d = widget.bodies
+                      final detections = link.type == 'body_person'
+                          ? widget.bodies
+                          : widget.equipment;
+                      final d = detections
                           .where((b) => b.refId == link.elementId)
                           .firstOrNull;
                       if (d != null) {
@@ -1070,19 +1091,6 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
               ),
             ),
 
-        const Divider(),
-
-        // SECTION 3: Activities & Marks (الأنشطة والوشوم)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Text(
-            'Activities & Marks',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.primary,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
         ListTile(
           key: const Key('inspect-mark-tattoo'),
           leading: const Icon(Icons.draw_outlined),
@@ -1114,7 +1122,7 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Text(
-            'Create with AI',
+            l10n.inspectorCreateAi,
             style: theme.textTheme.titleSmall?.copyWith(
               color: theme.colorScheme.primary,
               fontWeight: FontWeight.bold,
@@ -1204,7 +1212,7 @@ class _MediaInspectorContentState extends ConsumerState<MediaInspectorContent> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Text(
-            'File info',
+            l10n.inspectorFileDetails,
             style: theme.textTheme.titleSmall?.copyWith(
               color: theme.colorScheme.primary,
               fontWeight: FontWeight.bold,

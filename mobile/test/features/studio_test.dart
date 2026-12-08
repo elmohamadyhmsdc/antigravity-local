@@ -102,8 +102,8 @@ void main() {
     expect(find.text('Sara'), findsOneWidget);
     expect(find.byType(Checkbox), findsWidgets);
     await next(tester);
-    await tester.ensureVisible(find.text('Advanced options'));
-    await tester.tap(find.text('Advanced options'));
+    await tester.ensureVisible(find.text('Pro Settings'));
+    await tester.tap(find.text('Pro Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Sharpening'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -214,19 +214,17 @@ void main() {
     expect(find.text('V2'), findsNothing);
     expect(find.text('V3 · HD'), findsNothing);
     expect(find.text('Engine'), findsNothing);
-    await tester.ensureVisible(find.text('Advanced options'));
-    await tester.tap(find.text('Advanced options'));
+    await tester.ensureVisible(find.text('Pro Settings'));
+    await tester.tap(find.text('Pro Settings'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('reface-identity-boost')), findsOneWidget);
-    final profile = find.byKey(const Key('reface-quality-profile'));
-    await tester.ensureVisible(profile);
-    await tester.tap(profile);
-    await tester.pumpAndSettle();
+    final fast = find.byKey(const Key('reface-quality-fast'));
+    await tester.ensureVisible(fast);
     expect(
       find.textContaining('Quickest · skin a little soft'),
       findsOneWidget,
     );
-    await tester.tap(find.text('Fast').last);
+    await tester.tap(fast);
     await tester.pumpAndSettle();
     final parser = tester.widget<SwitchListTile>(
       find.widgetWithText(SwitchListTile, 'Use face region mask'),
@@ -316,7 +314,10 @@ void main() {
 
       expect(find.byKey(const Key('reface-preflight')), findsOneWidget);
       expect(
-        find.textContaining('Takes a few seconds on your PC'),
+        find.descendant(
+          of: find.byKey(const Key('reface-quality-balanced')),
+          matching: find.textContaining('Takes a few seconds on your PC'),
+        ),
         findsOneWidget,
         reason: 'the chosen quality says how long it takes for this photo',
       );

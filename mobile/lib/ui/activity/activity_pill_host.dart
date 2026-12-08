@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../chrome/control_center_sheet.dart';
 import 'activity_pill.dart';
 
 /// Observer that tracks whether any [PopupRoute] (dialog, bottom sheet, popup menu) is active.
@@ -158,11 +159,10 @@ class _ActivityPillHostState extends State<ActivityPillHost> {
         ActivityPill(
           enabled: !hasPopup,
           onTap: () {
-            if (widget.router != null) {
-              widget.router!.push('/activity');
-            } else {
-              GoRouter.of(context).push('/activity');
-            }
+            final router = widget.router ?? GoRouter.maybeOf(context);
+            final overlay =
+                router?.routerDelegate.navigatorKey.currentState?.overlay;
+            if (overlay != null) ControlCenterSheet.show(overlay.context);
           },
         ),
       ],

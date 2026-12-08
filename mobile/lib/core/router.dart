@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -110,6 +112,8 @@ abstract final class Routes {
   static const settings = '/settings';
   static const settingsComputer = '/settings/computer';
   static const settingsLibrary = '/settings/library';
+  static const settingsFolders = '/settings/folders';
+  static const settingsMaintenance = '/settings/maintenance';
   static const settingsPrivacy = '/settings/privacy';
   static const settingsStorage = '/settings/storage';
   static const settingsBackup = '/settings/backup';
@@ -316,9 +320,8 @@ GoRouter createRouter({
       ),
       GoRoute(
         path: Routes.personPurity,
-        builder: (context, state) => PuritySplitScreen(
-          personId: int.parse(state.pathParameters['id']!),
-        ),
+        builder: (context, state) =>
+            PuritySplitScreen(personId: int.parse(state.pathParameters['id']!)),
       ),
       GoRoute(
         path: '${Routes.person}/:id',
@@ -390,6 +393,9 @@ GoRouter createRouter({
           similar: int.tryParse(state.uri.queryParameters['similar'] ?? ''),
           colours: int.tryParse(state.uri.queryParameters['colours'] ?? ''),
           tab: int.tryParse(state.uri.queryParameters['tab'] ?? ''),
+          pose: state.uri.queryParameters['pose'],
+          color: state.uri.queryParameters['color'],
+          group: state.uri.queryParameters['group'],
         ),
       ),
       GoRoute(
@@ -432,12 +438,16 @@ GoRouter createRouter({
             identitySetId: target.identitySetId,
             targetMediaId: target.mediaId,
             targetDetectionId: target.detectionId,
+            initialDfmId: state.uri.queryParameters['dfm'],
           );
         },
       ),
       GoRoute(
         path: Routes.restyle,
         builder: (context, state) => RestyleScreen(
+          initialPhotoBytes: state.extra is Uint8List
+              ? state.extra as Uint8List
+              : null,
           targetMediaId: int.tryParse(state.uri.queryParameters['media'] ?? ''),
           targetDetectionId: int.tryParse(
             state.uri.queryParameters['target'] ?? '',
@@ -561,7 +571,21 @@ GoRouter createRouter({
       ),
       GoRoute(
         path: Routes.settingsLibrary,
-        builder: (context, state) => const LibrarySettingsScreen(),
+        builder: (context, state) => LibrarySettingsScreen(
+          page: state.uri.queryParameters['section'] == 'scan'
+              ? LibrarySettingsPage.scan
+              : LibrarySettingsPage.all,
+        ),
+      ),
+      GoRoute(
+        path: Routes.settingsFolders,
+        builder: (context, state) =>
+            const LibrarySettingsScreen(page: LibrarySettingsPage.folders),
+      ),
+      GoRoute(
+        path: Routes.settingsMaintenance,
+        builder: (context, state) =>
+            const LibrarySettingsScreen(page: LibrarySettingsPage.maintenance),
       ),
       GoRoute(
         path: Routes.settingsPrivacy,

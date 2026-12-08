@@ -9,6 +9,7 @@ import '../../providers.dart';
 import '../review/review_media_viewer.dart';
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
+import '../../ui/feedback/tonal_skeleton.dart';
 import '../shared/person_picker.dart';
 import 'action_sheet.dart';
 import 'people_actions.dart';
@@ -140,7 +141,7 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
               }
               return eligible.length;
             });
-            if (messenger.mounted)
+            if (messenger.mounted) {
               messenger.showSnackBar(
                 SnackBar(
                   content: Text(
@@ -148,6 +149,7 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
                   ),
                 ),
               );
+            }
             return moved > 0;
           };
         },
@@ -175,7 +177,7 @@ class _FaceGridState extends ConsumerState<FaceGrid> {
         : facesProvider(widget.personId);
     final faces = ref.watch(source);
     return faces.when(
-      loading: () => const LoadingBox(),
+      loading: () => const TonalSkeleton.avatarGrid(),
       error: (_, _) => RetryState(onRetry: () => ref.invalidate(source)),
       data: (all) {
         final items = all.where((f) => f.hidden == _hidden).toList();

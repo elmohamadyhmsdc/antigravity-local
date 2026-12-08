@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +12,7 @@ import '../../data/repositories/app_settings.dart';
 import '../../library_providers.dart';
 import '../../l10n/app_localizations.dart';
 import '../shared/empty_state.dart';
+import '../../ui/feedback/tonal_skeleton.dart';
 import '../../ui/selection/selection_collection.dart';
 import '../../ui/selection/collection_actions.dart';
 import '../media/video_media_view.dart';
@@ -51,7 +51,7 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
   var _refreshPending = false;
   var _loadGeneration = 0;
   final _pages = <int, Future<List<MediaListItem>>>{};
-  final _loaded = <int, MediaListItem>{};
+  final _rowsByPage = <int, List<MediaListItem>>{};
   StreamSubscription<void>? _changes;
   Timer? _debounce;
 
@@ -75,7 +75,7 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
       _refreshPending = false;
       _count = null;
       _pages.clear();
-      _loaded.clear();
+      _rowsByPage.clear();
       _reload();
     }
   }
@@ -97,7 +97,6 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
     if (_failed && mounted) {
       setState(() {
         _failed = false;
-        _count = null;
       });
     }
     late final List<MediaListItem> first;
@@ -115,13 +114,12 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
         _pages
           ..clear()
           ..[0] = SynchronousFuture(first);
-        _loaded
-          ..clear()
-          ..addEntries(first.map((row) => MapEntry(row.id, row)));
+        _rowsByPage[0] = first;
+        if (_hasTotal) _rowsByPage.removeWhere((page, _) => page > 0);
       });
     } catch (_) {
       if (mounted && generation == _loadGeneration) {
-        setState(() => _failed = true);
+        if (_count == null) setState(() => _failed = true);
       }
       return;
     }
@@ -134,6 +132,7 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
         setState(() {
           _count = count;
           _hasTotal = true;
+          _rowsByPage.removeWhere((page, _) => page * _pageSize >= count);
         });
       }
     } catch (_) {
@@ -147,11 +146,7 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
         .page(widget.filter, offset: page * _pageSize, limit: _pageSize)
         .then((rows) {
           if (mounted && generation == _loadGeneration) {
-            setState(() {
-              for (final row in rows) {
-                _loaded[row.id] = row;
-              }
-            });
+            setState(() => _rowsByPage[page] = rows);
           }
           return rows;
         });
@@ -161,8 +156,12 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
   Widget build(BuildContext context) {
     final count = _count;
     if (_failed) return RetryState(onRetry: _reload);
-    if (count == null) return const LoadingBox();
+    if (count == null) return TonalSkeleton.grid(columns: widget.columns);
     if (count == 0) return widget.empty;
+    final loaded = {
+      for (final rows in _rowsByPage.values)
+        for (final row in rows) row.id: row,
+    };
     return SelectionCollection<MediaListItem>(
       key: ValueKey(widget.filter),
       name: 'media',
@@ -173,9 +172,9 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
           _reload();
         }
       },
-      items: _loaded.values.toList(),
+      items: loaded.values.toList(),
       idOf: (m) => m.id,
-      partial: !_hasTotal || _loaded.length < count,
+      partial: !_hasTotal || loaded.length < count,
       actions: (_) => mediaCollectionActions<MediaListItem>(
         ref,
         (items) => selectedMedia(ref, items.map((m) => m.id)),
@@ -194,7 +193,8 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
         itemBuilder: (context, index) => FutureBuilder<List<MediaListItem>>(
           future: _page(index ~/ _pageSize),
           builder: (context, snapshot) {
-            if (snapshot.hasError) {
+            if (snapshot.hasError &&
+                !_rowsByPage.containsKey(index ~/ _pageSize)) {
               return IconButton(
                 tooltip: AppLocalizations.of(context).retry,
                 onPressed: () =>
@@ -202,11 +202,11 @@ class _MediaGridState extends ConsumerState<MediaGrid> {
                 icon: const Icon(Icons.refresh),
               );
             }
-            final items = snapshot.data;
+            final items = _rowsByPage[index ~/ _pageSize];
             final at = index % _pageSize;
             if (items == null || at >= items.length) {
               return ColoredBox(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
               );
             }
             final item = items[at];
@@ -317,13 +317,13 @@ class MediaTile extends ConsumerWidget {
                 final bytes = snapshot.data;
                 if (bytes == null) {
                   return ColoredBox(
-                    color: scheme.surfaceContainerHighest,
-                    child: Icon(
-                      snapshot.connectionState == ConnectionState.done
-                          ? Icons.broken_image_outlined
-                          : Icons.photo_outlined,
-                      color: scheme.outline,
-                    ),
+                    color: scheme.surfaceContainerLow,
+                    child: snapshot.connectionState == ConnectionState.done
+                        ? Icon(
+                            Icons.broken_image_outlined,
+                            color: scheme.outline,
+                          )
+                        : null,
                   );
                 }
                 return imageWidget(bytes);

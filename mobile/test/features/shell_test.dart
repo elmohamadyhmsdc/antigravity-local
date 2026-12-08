@@ -44,7 +44,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       // 4 navigation destinations
-      for (final label in ['Gallery', 'People', 'Explore', 'Studio']) {
+      for (final label in ['Photos', 'People', 'Search', 'Studio']) {
         expect(
           find.widgetWithText(NavigationDestination, label),
           findsOneWidget,

@@ -201,10 +201,7 @@ void main() {
         await seedFace(env.db, personId: sara, embedding: base);
 
         // Candidate face in Almost certain so Reject N + Confirm & Add N both render.
-        await seedFace(
-          env.db,
-          embedding: _withCosine(base, ortho, 0.75),
-        );
+        await seedFace(env.db, embedding: _withCosine(base, ortho, 0.75));
 
         final cluster = await seedPerson(env.db, name: null);
         for (var i = 0; i < 4; i++) {
@@ -250,6 +247,8 @@ void main() {
         );
         await _settle(tester);
 
+        await tester.tap(find.byKey(const Key('person-menu')));
+        await _settle(tester);
         final moveBtn = find.byKey(const Key('person-move-to-folder'));
         expect(moveBtn, findsOneWidget);
         await tester.tap(moveBtn);

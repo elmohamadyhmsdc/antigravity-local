@@ -290,19 +290,21 @@ ReviewRepository reviewRepositoryFor(WidgetRef ref, String kind) =>
     ref.read(reviewRepositoryByKindProvider(kind));
 
 /// Pending review decisions / unsorted faces / questions of one kind.
-final reviewCountsByKindProvider = StreamProvider.autoDispose
-    .family<ReviewCounts, String>((ref, kind) {
-      final settings = ref.watch(settingsProvider).value;
-      return ref
-          .watch(reviewRepositoryByKindProvider(kind))
-          .watchCounts(
-            focusMode: settings?.peopleFocusMode ?? false,
-            focusMinFaces: settings?.focusMinFaces ?? 5,
-          );
-    });
+final reviewCountsByKindProvider = StreamProvider.family<ReviewCounts, String>((
+  ref,
+  kind,
+) {
+  final settings = ref.watch(settingsProvider).value;
+  return ref
+      .watch(reviewRepositoryByKindProvider(kind))
+      .watchCounts(
+        focusMode: settings?.peopleFocusMode ?? false,
+        focusMinFaces: settings?.focusMinFaces ?? 5,
+      );
+});
 
-final reviewQuestionsByKindProvider = StreamProvider.autoDispose
-    .family<List<ReviewQuestion>, String>((ref, kind) {
+final reviewQuestionsByKindProvider =
+    StreamProvider.family<List<ReviewQuestion>, String>((ref, kind) {
       final settings = ref.watch(settingsProvider).value;
       return ref
           .watch(reviewRepositoryByKindProvider(kind))
@@ -312,18 +314,17 @@ final reviewQuestionsByKindProvider = StreamProvider.autoDispose
           );
     });
 
-final reviewUnsortedCountByKindProvider = StreamProvider.autoDispose
-    .family<int, String>(
-      (ref, kind) => ref
-          .watch(peopleRepositoryByKindProvider(kind))
-          .watchUnsortedCount(includeDismissed: false),
-    );
+final reviewUnsortedCountByKindProvider = StreamProvider.family<int, String>(
+  (ref, kind) => ref
+      .watch(peopleRepositoryByKindProvider(kind))
+      .watchUnsortedCount(includeDismissed: false),
+);
 
-final charactersProvider = StreamProvider.autoDispose<List<PersonSummary>>(
+final charactersProvider = StreamProvider<List<PersonSummary>>(
   (ref) => ref.watch(characterPeopleRepositoryProvider).watchPeople(),
 );
 
-final characterUnsortedCountProvider = StreamProvider.autoDispose<int>(
+final characterUnsortedCountProvider = StreamProvider<int>(
   (ref) => ref.watch(characterPeopleRepositoryProvider).watchUnsortedCount(),
 );
 
@@ -334,15 +335,19 @@ final reviewRepositoryProvider = Provider<ReviewRepository>(
   ),
 );
 
-final peopleProvider = StreamProvider.autoDispose<List<PersonSummary>>(
+final peopleProvider = StreamProvider<List<PersonSummary>>(
   (ref) => ref.watch(peopleRepositoryProvider).watchPeople(),
 );
 
-final unsortedCountProvider = StreamProvider.autoDispose<int>(
+final allIdentitiesProvider = StreamProvider<List<PersonSummary>>(
+  (ref) => ref.watch(peopleRepositoryProvider).watchIdentities(),
+);
+
+final unsortedCountProvider = StreamProvider<int>(
   (ref) => ref.watch(peopleRepositoryProvider).watchUnsortedCount(),
 );
 
-final reviewCountsProvider = StreamProvider.autoDispose<ReviewCounts>((ref) {
+final reviewCountsProvider = StreamProvider<ReviewCounts>((ref) {
   final settings = ref.watch(settingsProvider).value;
   return ref
       .watch(reviewRepositoryProvider)
@@ -353,18 +358,17 @@ final reviewCountsProvider = StreamProvider.autoDispose<ReviewCounts>((ref) {
 });
 
 /// The quick review's queue (snoozed questions left out), highest impact first.
-final reviewQuestionsProvider =
-    StreamProvider.autoDispose<List<ReviewQuestion>>((ref) {
-      final settings = ref.watch(settingsProvider).value;
-      return ref
-          .watch(reviewRepositoryProvider)
-          .watchQuestions(
-            focusMode: settings?.peopleFocusMode ?? false,
-            focusMinFaces: settings?.focusMinFaces ?? 5,
-          );
-    });
+final reviewQuestionsProvider = StreamProvider<List<ReviewQuestion>>((ref) {
+  final settings = ref.watch(settingsProvider).value;
+  return ref
+      .watch(reviewRepositoryProvider)
+      .watchQuestions(
+        focusMode: settings?.peopleFocusMode ?? false,
+        focusMinFaces: settings?.focusMinFaces ?? 5,
+      );
+});
 
-final scanCountsProvider = StreamProvider.autoDispose<ScanCounts>(
+final scanCountsProvider = StreamProvider<ScanCounts>(
   (ref) => ref.watch(libraryRepositoryProvider).watchScanCounts(),
 );
 
@@ -670,17 +674,17 @@ final glintBackfillProvider = Provider<GlintBackfill>((ref) {
   return backfill;
 });
 
-final glintBackfillSummaryProvider =
-    StreamProvider.autoDispose<GlintBackfillSummary>(
-      (ref) => ref.watch(glintBackfillProvider).watchSummary(),
-    );
+final glintBackfillSummaryProvider = StreamProvider<GlintBackfillSummary>(
+  (ref) => ref.watch(glintBackfillProvider).watchSummary(),
+);
 
-final glintBackfillProgressProvider =
-    StreamProvider.autoDispose<GlintBackfillProgress>((ref) async* {
-      final backfill = ref.watch(glintBackfillProvider);
-      yield backfill.progress;
-      yield* backfill.stream;
-    });
+final glintBackfillProgressProvider = StreamProvider<GlintBackfillProgress>((
+  ref,
+) async* {
+  final backfill = ref.watch(glintBackfillProvider);
+  yield backfill.progress;
+  yield* backfill.stream;
+});
 
 final backupServiceProvider = Provider<BackupService>(
   (ref) => BackupService(
@@ -707,10 +711,9 @@ final identityGroupsRepositoryProvider = Provider<IdentityGroupsRepository>(
     autoOrganizer: ref.watch(dynamicAutoOrganizerProvider),
   ),
 );
-final identityGroupsProvider =
-    StreamProvider.autoDispose<List<IdentityGroupSummary>>(
-      (ref) => ref.watch(identityGroupsRepositoryProvider).watch(),
-    );
+final identityGroupsProvider = StreamProvider<List<IdentityGroupSummary>>(
+  (ref) => ref.watch(identityGroupsRepositoryProvider).watch(),
+);
 
 final mediaOrganizerBridgeProvider = Provider<MediaOrganizerBridge>(
   (ref) => const AndroidMediaOrganizer(),

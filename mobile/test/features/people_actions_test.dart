@@ -134,30 +134,29 @@ void main() {
     session: testSession,
   );
 
-  appTest(
-    'face long press opens actions and creates a named person',
-    (tester, env) async {
-      final id = await seedFace(env.db, seed: 1);
-      await env.pump(
-        tester,
-        extra: [initialLocationProvider.overrideWithValue('/people/unsorted')],
-      );
-      await tester.longPress(find.byKey(Key('face-$id')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('people-action-assign')), findsOneWidget);
-      await action(tester, 'create');
-      await tester.enterText(find.byKey(const Key('action-name')), 'Lina');
-      await tester.tap(find.byKey(const Key('action-name-save')));
-      await tester.pumpAndSettle();
-      final person = (await env.db.select(env.db.persons).get()).single;
-      expect(person.name, 'Lina');
-      expect(
-        (await env.db.select(env.db.faces).get()).single.personId,
-        person.id,
-      );
-    },
-    session: testSession,
-  );
+  appTest('face long press opens actions and creates a named person', (
+    tester,
+    env,
+  ) async {
+    final id = await seedFace(env.db, seed: 1);
+    await env.pump(
+      tester,
+      extra: [initialLocationProvider.overrideWithValue('/people/unsorted')],
+    );
+    await tester.longPress(find.byKey(Key('face-$id')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('people-action-assign')), findsOneWidget);
+    await action(tester, 'create');
+    await tester.enterText(find.byKey(const Key('action-name')), 'Lina');
+    await tester.tap(find.byKey(const Key('action-name-save')));
+    await tester.pumpAndSettle();
+    final person = (await env.db.select(env.db.persons).get()).single;
+    expect(person.name, 'Lina');
+    expect(
+      (await env.db.select(env.db.faces).get()).single.personId,
+      person.id,
+    );
+  }, session: testSession);
 
   appTest(
     'face hiding has a separate Hidden view and undo preserves assignment',
@@ -168,7 +167,8 @@ void main() {
         tester,
         extra: [initialLocationProvider.overrideWithValue('/people/$person')],
       );
-      await tester.tap(find.text('Identity'));
+      await tester.ensureVisible(find.byKey(const Key('tab-faces')));
+      await tester.tap(find.byKey(const Key('tab-faces')));
       await tester.pumpAndSettle();
       await tester.longPress(find.byKey(Key('face-$id')));
       await tester.pumpAndSettle();

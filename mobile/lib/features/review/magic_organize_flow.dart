@@ -7,6 +7,7 @@ import '../../domain/grouping/magic_organize.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
+import '../../ui/activity/activity_state_provider.dart';
 import 'review_screen.dart' show manualSortRunningProvider;
 
 /// Runs the one-tap Magic Organize flow with live stage progress and an actionable
@@ -20,43 +21,29 @@ Future<MagicOrganizeResult?> runMagicOrganize(
   final status = ref.read(manualSortRunningProvider.notifier);
   if (!status.begin()) return null;
 
-  final progress = ValueNotifier<MagicOrganizeProgress>(
+  final service = ref.read(magicOrganizeServiceProvider);
+  final progress = ref.read(magicOrganizeProgressProvider.notifier);
+  final cascade = ref.read(groupingCascadeNoticeProvider.notifier);
+  final db = ref.read(databaseProvider);
+  progress.update(
     const MagicOrganizeProgress(
       stage: MagicOrganizeStage.cleaningBackground,
       step: 1,
     ),
   );
-  final navigator = Navigator.of(context, rootNavigator: true);
-  var dialogOpen = true;
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    useRootNavigator: true,
-    builder: (dialogContext) => PopScope(
-      canPop: false,
-      child: _MagicOrganizeProgressDialog(progress: progress),
-    ),
-  ).whenComplete(() => dialogOpen = false);
 
   MagicOrganizeResult? result;
   String? errorMessage;
   try {
-    result = await ref
-        .read(magicOrganizeServiceProvider)
-        .run(onProgress: (p) => progress.value = p);
-    if (!result.skipped) {
-      ref.read(groupingCascadeNoticeProvider.notifier).dismiss();
-    }
+    result = await service.run(onProgress: progress.update);
+    if (!result.skipped) cascade.dismiss();
   } on ApiException catch (e) {
     errorMessage = e.isGpuBusy ? l10n.gpuBusyMessage : e.message;
   } catch (e) {
     debugPrint('Magic Organize failed (${e.runtimeType}).');
     errorMessage = l10n.magicOrganizeFailed;
   } finally {
-    if (dialogOpen && navigator.mounted) {
-      navigator.pop();
-    }
-    progress.dispose();
+    progress.update(null);
     status.finish();
   }
 
@@ -71,7 +58,6 @@ Future<MagicOrganizeResult?> runMagicOrganize(
     return result;
   }
 
-  final db = ref.read(databaseProvider);
   final hiddenIds = result.hiddenFaceIds;
   final String message;
   if (result.skipped) {
@@ -110,54 +96,6 @@ Future<MagicOrganizeResult?> runMagicOrganize(
   return result;
 }
 
-class _MagicOrganizeProgressDialog extends StatelessWidget {
-  const _MagicOrganizeProgressDialog({required this.progress});
-
-  final ValueNotifier<MagicOrganizeProgress> progress;
-
-  String _stageText(AppLocalizations l10n, MagicOrganizeStage stage) =>
-      switch (stage) {
-        MagicOrganizeStage.cleaningBackground => l10n.magicOrganizeStepClean,
-        MagicOrganizeStage.focusingMain => l10n.magicOrganizeStepFocus,
-        MagicOrganizeStage.organizingLibrary => l10n.magicOrganizeStepOrganize,
-        MagicOrganizeStage.finishing => l10n.magicOrganizeStepFinish,
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    return ValueListenableBuilder<MagicOrganizeProgress>(
-      valueListenable: progress,
-      builder: (context, p, _) {
-        final indeterminate = p.stage == MagicOrganizeStage.organizingLibrary;
-        return AlertDialog(
-          key: const Key('magic-organize-progress'),
-          icon: Icon(Icons.auto_fix_high, color: theme.colorScheme.primary),
-          title: Text(l10n.magicOrganizeRunningTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(_stageText(l10n, p.stage), style: theme.textTheme.bodyMedium),
-              const SizedBox(height: 12),
-              LinearProgressIndicator(value: indeterminate ? null : p.fraction),
-              const SizedBox(height: 8),
-              Text(
-                l10n.magicOrganizeStepCounter(p.step, p.totalSteps),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.end,
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
 /// Compact dismissible strip showing what the background active-learning cascade
 /// automatically resolved after recent Accept / Merge / Link decisions.
 class CascadeLearnedBanner extends ConsumerWidget {
@@ -185,16 +123,12 @@ class CascadeLearnedBanner extends ConsumerWidget {
 
     return Material(
       key: const Key('cascade-learned-banner'),
-      color: scheme.secondaryContainer,
+      color: scheme.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
-            Icon(
-              Icons.auto_awesome,
-              size: 18,
-              color: scheme.onSecondaryContainer,
-            ),
+            Icon(Icons.auto_awesome, size: 18, color: scheme.primary),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -204,14 +138,14 @@ class CascadeLearnedBanner extends ConsumerWidget {
                   Text(
                     l10n.cascadeLearnedTitle,
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.onSecondaryContainer,
+                      color: scheme.primary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   Text(
                     parts.join(' · '),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSecondaryContainer,
+                      color: scheme.primary,
                     ),
                   ),
                 ],
@@ -221,11 +155,7 @@ class CascadeLearnedBanner extends ConsumerWidget {
               key: const Key('cascade-learned-dismiss'),
               visualDensity: VisualDensity.compact,
               tooltip: l10n.close,
-              icon: Icon(
-                Icons.close,
-                size: 18,
-                color: scheme.onSecondaryContainer,
-              ),
+              icon: Icon(Icons.close, size: 18, color: scheme.primary),
               onPressed: () =>
                   ref.read(groupingCascadeNoticeProvider.notifier).dismiss(),
             ),

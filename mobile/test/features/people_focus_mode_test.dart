@@ -65,7 +65,9 @@ void main() {
         expect(find.byKey(Key('person-$minor2')), findsOneWidget);
         expect(find.byKey(const Key('people-minor-pill')), findsNothing);
 
-        // Turn Focus Mode ON via compact chip.
+        // Focus mode lives in the filter sheet.
+        await tester.tap(find.byKey(const Key('people-filters')));
+        await _settle(tester);
         await tester.tap(find.byKey(const Key('people-focus-toggle')));
         await _settle(tester);
 
@@ -76,17 +78,19 @@ void main() {
         expect(find.byKey(Key('person-$minor1')), findsNothing);
         expect(find.byKey(Key('person-$minor2')), findsNothing);
         expect(find.byKey(const Key('people-minor-pill')), findsOneWidget);
-        expect(find.text('Background & minor (2 hidden)'), findsOneWidget);
+        expect(find.text('Other & background (2)'), findsOneWidget);
 
         // Setting is persisted.
         expect((await AppSettings(env.db).load()).peopleFocusMode, isTrue);
 
         // Tapping the minor pill toggles minor people inline.
-        await tester.tap(find.byKey(const Key('people-minor-pill')));
+        final background = find.byKey(const Key('people-minor-pill'));
+        await tester.ensureVisible(background);
+        await tester.tap(background);
         await _settle(tester);
         expect(find.byKey(Key('person-$minor1')), findsOneWidget);
         expect(find.byKey(Key('person-$minor2')), findsOneWidget);
-        expect(find.text('Background & minor (2 shown)'), findsOneWidget);
+        expect(find.text('Other & background (2)'), findsOneWidget);
       },
       session: testSession,
     );
@@ -191,14 +195,11 @@ void main() {
           focusMode: true,
           focusMinFaces: 5,
         );
-        expect(
-          focused.map((q) => q.key).toSet(),
-          {
-            'm:10:1', // Sara match kept
-            'g:30', // 5-face group kept
-            'd:2:4', // mainUnnamed + minorB duplicate kept
-          },
-        );
+        expect(focused.map((q) => q.key).toSet(), {
+          'm:10:1', // Sara match kept
+          'g:30', // 5-face group kept
+          'd:2:4', // mainUnnamed + minorB duplicate kept
+        });
       },
     );
 
@@ -256,8 +257,9 @@ void main() {
               home: Consumer(
                 builder: (context, ref, _) {
                   counts = ref.watch(reviewCountsProvider).value;
-                  countsByKind =
-                      ref.watch(reviewCountsByKindProvider('person')).value;
+                  countsByKind = ref
+                      .watch(reviewCountsByKindProvider('person'))
+                      .value;
                   return const SizedBox.shrink();
                 },
               ),

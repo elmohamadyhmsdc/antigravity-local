@@ -40,7 +40,7 @@ void main() {
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
     });
 
-    testWidgets('renders job state with type and percentage', (tester) async {
+    testWidgets('renders a readable job label and percentage', (tester) async {
       await tester.pumpWidget(
         _buildPillWithState(
           const ActivityJob(id: 'job-1', type: 'reface_image', progress: 0.75),
@@ -48,7 +48,7 @@ void main() {
       );
 
       expect(find.byKey(const Key('activity-pill')), findsOneWidget);
-      expect(find.text('reface_image 75%'), findsOneWidget);
+      expect(find.text('Reface · Photo 75%'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
     });
 

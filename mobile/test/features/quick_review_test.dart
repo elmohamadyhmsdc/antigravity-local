@@ -467,10 +467,7 @@ void main() {
     ) async {
       await _seedMatches(env.db);
       await _open(tester, env, '/people');
-      expect(
-        find.text('Help improve your groups · 3 questions'),
-        findsOneWidget,
-      );
+      expect(find.text('Review (3)'), findsOneWidget);
       await tester.tap(find.byKey(const Key('people-review-banner')));
       await _settle(tester);
       expect(find.text('Choose type to review'), findsOneWidget);
@@ -560,7 +557,8 @@ void main() {
       final face = await seedFace(env.db, personId: sara, seed: 1);
       await seedFace(env.db, personId: sara, seed: 2);
       await _open(tester, env, '/people/$sara');
-      await tester.tap(find.text('Identity'));
+      await tester.ensureVisible(find.byKey(const Key('tab-faces')));
+      await tester.tap(find.byKey(const Key('tab-faces')));
       await _settle(tester);
       await tester.tap(find.byKey(Key('face-menu-$face')));
       await _settle(tester);
@@ -587,7 +585,8 @@ void main() {
       final face = await seedFace(env.db, personId: sara, seed: 1);
       await seedFace(env.db, personId: sara, seed: 2);
       await _open(tester, env, '/people/$sara');
-      await tester.tap(find.text('Identity'));
+      await tester.ensureVisible(find.byKey(const Key('tab-faces')));
+      await tester.tap(find.byKey(const Key('tab-faces')));
       await _settle(tester);
       await tester.tap(find.byKey(Key('face-menu-$face')));
       await _settle(tester);
@@ -624,7 +623,14 @@ void main() {
       expect(find.byKey(Key('who-edit-$stranger')), findsOneWidget);
       expect(find.text('Unknown'), findsOneWidget);
 
-      await tester.tap(find.byKey(Key('who-edit-$face')));
+      final correct = find.byKey(Key('who-edit-$face'));
+      await tester.drag(
+        find.byKey(const Key('inspector-peek-bar')),
+        const Offset(0, -220),
+      );
+      await _settle(tester);
+      await tester.ensureVisible(correct);
+      await tester.tap(correct);
       await _settle(tester);
       await tester.tap(find.byKey(Key('person-picker-$anna')));
       await _settle(tester);

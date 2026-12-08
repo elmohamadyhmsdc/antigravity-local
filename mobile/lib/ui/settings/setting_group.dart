@@ -27,7 +27,7 @@ class SettingGroup extends StatelessWidget {
               child: Text(
                 title!,
                 style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.primary,
+                  color: theme.colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -38,10 +38,6 @@ class SettingGroup extends StatelessWidget {
             color: theme.colorScheme.surfaceContainerLow,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.25),
-                width: 0.8,
-              ),
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(

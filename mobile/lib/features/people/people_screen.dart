@@ -9,10 +9,11 @@ import '../../data/repositories/people_repository.dart';
 import '../../data/repositories/review_questions.dart' show isMainCastPerson;
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
+import '../../ui/feedback/tonal_skeleton.dart';
 import '../../ui/scaffolds/tab_root_scaffold.dart';
+import '../../ui/scaffolds/sheet_scaffold.dart';
 import '../../ui/sheets/name_sheet.dart';
 import '../review/magic_organize_flow.dart';
-import '../review/review_banner.dart';
 import '../review/review_screen.dart' show manualSortRunningProvider;
 import '../scan/scan_progress_card.dart';
 import '../shared/crop_image.dart';
@@ -23,10 +24,6 @@ import 'identity_groups_screen.dart';
 import 'organize_media_screen.dart';
 
 enum PeopleSort { mostFaces, name, newest }
-
-final _allIdentitiesProvider = StreamProvider.autoDispose<List<PersonSummary>>(
-  (ref) => ref.watch(peopleRepositoryProvider).watchIdentities(),
-);
 
 /// S07 - everyone found in the library: a grid of cover + name + face count, an "Unsorted" card for
 /// faces that belong to nobody yet, search and sort.
@@ -51,7 +48,6 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
   late String _kind = widget.kind;
   late int? _groupId = widget.initialGroupId;
   bool _selecting = false;
-  bool _filtersExpanded = false;
   bool _showMinorPeople = false;
   final _selected = <int>{};
 
@@ -311,13 +307,155 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
     );
   }
 
+  Future<void> _openFilters({
+    required List<IdentityGroupSummary> groups,
+    required int? groupId,
+    required String scopedKind,
+    required bool focusMode,
+  }) => SheetScaffold.show<void>(
+    context: context,
+    builder: (sheetContext) {
+      final l10n = AppLocalizations.of(sheetContext);
+      void apply(VoidCallback change) {
+        setState(change);
+        Navigator.pop(sheetContext);
+      }
+
+      return SheetScaffold(
+        key: const Key('people-filter-sheet'),
+        title: l10n.peopleFilters,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final filter in ['all', 'favorites', 'pinned', 'hidden'])
+                  ChoiceChip(
+                    key: Key('people-filter-$filter'),
+                    selected: _filter == filter,
+                    label: Text(l10n.peopleAction(filter)),
+                    showCheckmark: false,
+                    onSelected: (_) => apply(() {
+                      _filter = filter;
+                      _selected.clear();
+                    }),
+                  ),
+              ],
+            ),
+            SwitchListTile(
+              key: const Key('people-focus-toggle'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.peopleFocusMain),
+              value: focusMode,
+              onChanged: (value) {
+                apply(() => _showMinorPeople = false);
+                ref.read(appSettingsProvider).setPeopleFocusMode(value);
+              },
+            ),
+            ListTile(
+              key: const Key('open-all-types'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.groups_outlined),
+              title: Text(l10n.peopleAllIdentities),
+              trailing: _kind == 'all' ? const Icon(Icons.check) : null,
+              onTap: () => apply(() {
+                _kind = 'all';
+                _selected.clear();
+              }),
+            ),
+            if (groups.isNotEmpty)
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      key: ValueKey('people-group-filter-$groupId'),
+                      initialValue: groupId ?? 0,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: l10n.identityGroupsTitle,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 0,
+                          child: Text(l10n.identityGroupAll),
+                        ),
+                        DropdownMenuItem(
+                          value: -1,
+                          child: Text(l10n.identityGroupUngrouped),
+                        ),
+                        for (final group in groups)
+                          DropdownMenuItem(
+                            value: group.id,
+                            child: Text(
+                              group.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (id) => apply(() {
+                        _groupId = id == 0 ? null : id;
+                        _selected.clear();
+                      }),
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('people-manage-groups'),
+                    tooltip: l10n.identityGroupsTitle,
+                    onPressed: () {
+                      Navigator.pop(sheetContext);
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              IdentityGroupsScreen(kind: scopedKind),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.create_new_folder_outlined),
+                  ),
+                ],
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: DropdownButtonFormField<PeopleSort>(
+                key: const Key('people-sort'),
+                isExpanded: true,
+                initialValue: _sort,
+                decoration: InputDecoration(labelText: l10n.sortBy),
+                items: [
+                  DropdownMenuItem(
+                    value: PeopleSort.mostFaces,
+                    child: Text(l10n.sortMostFaces),
+                  ),
+                  DropdownMenuItem(
+                    value: PeopleSort.name,
+                    child: Text(l10n.sortName),
+                  ),
+                  DropdownMenuItem(
+                    value: PeopleSort.newest,
+                    child: Text(l10n.sortNewest),
+                  ),
+                ],
+                onChanged: (sort) {
+                  if (sort != null) apply(() => _sort = sort);
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final characters = _kind == 'character';
     final allKinds = _kind == 'all';
     final listProvider = allKinds
-        ? _allIdentitiesProvider
+        ? allIdentitiesProvider
         : characters
         ? charactersProvider
         : peopleProvider;
@@ -384,13 +522,13 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
     final applyFocus = focusMode && _filter != 'hidden' && _kind != 'group';
     final minorPeople = applyFocus
         ? matchedPeople
-            .where((p) => !isMainCastPerson(p, minFaces: focusMinFaces))
-            .toList()
+              .where((p) => !isMainCastPerson(p, minFaces: focusMinFaces))
+              .toList()
         : const <PersonSummary>[];
     final visible = (applyFocus && !_showMinorPeople)
         ? matchedPeople
-            .where((p) => isMainCastPerson(p, minFaces: focusMinFaces))
-            .toList()
+              .where((p) => isMainCastPerson(p, minFaces: focusMinFaces))
+              .toList()
         : matchedPeople;
     final existingIds = allPeople.map((p) => p.id).toSet();
     _selected.removeWhere((id) => !existingIds.contains(id));
@@ -400,6 +538,46 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
         .toList();
     final mixedKinds = selectedPeople.map((p) => p.kind).toSet().length > 1;
     final sorting = ref.watch(manualSortRunningProvider);
+
+    final organizeButton = TextButton.icon(
+      key: const Key('people-magic-organize'),
+      onPressed: sorting ? null : () => runMagicOrganize(context, ref),
+      icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
+      label: Text(
+        sorting ? l10n.sorting : l10n.magicOrganizeTitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    final reviewStrip = questions > 0
+        ? Material(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextButton.icon(
+                      key: const Key('people-review-banner'),
+                      onPressed: () => _openReview(quick: true),
+                      icon: const Icon(Icons.fact_check_outlined, size: 17),
+                      label: Text(
+                        l10n.peopleReviewCount(questions),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  Flexible(child: organizeButton),
+                ],
+              ),
+            ),
+          )
+        : Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: organizeButton,
+          );
 
     return PopScope(
       canPop: !_selecting,
@@ -417,20 +595,6 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
         primaryAction: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!_selecting)
-              IconButton(
-                key: const Key('people-magic-organize'),
-                tooltip: sorting ? l10n.sorting : l10n.magicOrganizeTitle,
-                icon: sorting
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.auto_fix_high),
-                onPressed: sorting
-                    ? null
-                    : () => runMagicOrganize(context, ref),
-              ),
             IconButton(
               key: const Key('people-select'),
               tooltip: _selecting
@@ -647,23 +811,11 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                   runSpacing: 6,
                   children: [
                     ChoiceChip(
-                      key: const Key('open-all-types'),
-                      visualDensity: VisualDensity.compact,
-                      labelPadding: EdgeInsets.zero,
-                      label: Text(l10n.peopleAction('all')),
-                      selected: allKinds,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() {
-                        _kind = 'all';
-                        _selected.clear();
-                      }),
-                    ),
-                    ChoiceChip(
                       key: const Key('open-people'),
                       visualDensity: VisualDensity.compact,
                       labelPadding: EdgeInsets.zero,
                       label: Text(l10n.navPeople),
-                      selected: _kind == 'person',
+                      selected: _kind == 'person' || allKinds,
                       showCheckmark: false,
                       onSelected: (_) => setState(() {
                         _kind = 'person';
@@ -686,7 +838,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                       key: const Key('open-groups'),
                       visualDensity: VisualDensity.compact,
                       labelPadding: EdgeInsets.zero,
-                      label: Text(l10n.identityGroupsTitle),
+                      label: Text(l10n.peopleGroupsSegment),
                       selected: _kind == 'group',
                       showCheckmark: false,
                       onSelected: (_) => setState(() {
@@ -694,24 +846,12 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                         _selected.clear();
                       }),
                     ),
-                    FilterChip(
-                      key: const Key('people-focus-toggle'),
-                      visualDensity: VisualDensity.compact,
-                      labelPadding: EdgeInsets.zero,
-                      label: Text(l10n.peopleFocusMain),
-                      selected: focusMode,
-                      showCheckmark: false,
-                      onSelected: (next) {
-                        setState(() => _showMinorPeople = false);
-                        ref.read(appSettingsProvider).setPeopleFocusMode(next);
-                      },
-                    ),
                   ],
                 ),
               ),
             Expanded(
               child: people.when(
-                loading: () => const LoadingBox(),
+                loading: () => const TonalSkeleton.avatarGrid(),
                 error: (e, _) => EmptyState(
                   icon: Icons.people_outline,
                   title: '$e',
@@ -720,21 +860,45 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                 ),
                 data: (all) {
                   if (all.isEmpty && unsorted == 0) {
-                    return EmptyState(
-                      icon: characters
-                          ? Icons.auto_awesome_outlined
-                          : Icons.groups_outlined,
-                      title: characters
-                          ? l10n.charactersEmpty
-                          : l10n.noPeopleTitle,
-                      body: characters
-                          ? l10n.charactersEmptyHint
-                          : l10n.noPeopleBody,
-                      actionLabel: l10n.scanLibrary,
-                      onAction: () => context.push(Routes.sources),
+                    return ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      children: [
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: IconButton(
+                            key: const Key('people-filters'),
+                            tooltip: l10n.peopleFilters,
+                            icon: const Icon(Icons.tune_rounded),
+                            onPressed: () => _openFilters(
+                              groups: groups,
+                              groupId: groupId,
+                              scopedKind: scopedKind,
+                              focusMode: focusMode,
+                            ),
+                          ),
+                        ),
+                        EmptyState(
+                          icon: characters
+                              ? Icons.auto_awesome_outlined
+                              : Icons.groups_outlined,
+                          title: characters
+                              ? l10n.charactersEmpty
+                              : l10n.noPeopleTitle,
+                          body: characters
+                              ? l10n.charactersEmptyHint
+                              : l10n.noPeopleBody,
+                          actionLabel: l10n.scanLibrary,
+                          onAction: () => context.push(Routes.sources),
+                        ),
+                      ],
                     );
                   }
-                  final shown = [...visible];
+                  final shown = [
+                    for (final p in visible)
+                      if (!applyFocus ||
+                          isMainCastPerson(p, minFaces: focusMinFaces))
+                        p,
+                  ];
                   shown.sort((a, b) {
                     final named = (b.isNamed ? 1 : 0).compareTo(
                       a.isNamed ? 1 : 0,
@@ -761,13 +925,12 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                       SliverToBoxAdapter(
                         child: Column(
                           children: [
-                            if (questions > 0 && !_selecting)
-                              ReviewBanner(
-                                key: const Key('people-review-banner'),
-                                icon: Icons.swipe_outlined,
-                                title: l10n.peopleReviewBanner(questions),
-                                compact: true,
-                                onTap: () => _openReview(quick: true),
+                            if (!_selecting)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                child: reviewStrip,
                               ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
@@ -793,43 +956,19 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                                       IconButton(
                                         key: const Key('people-filters'),
                                         tooltip: l10n.peopleFilters,
-                                        isSelected: _filtersExpanded,
                                         icon: Badge(
                                           isLabelVisible:
                                               _filter != 'all' ||
-                                              groupId != null,
+                                              groupId != null ||
+                                              focusMode,
                                           child: const Icon(Icons.tune_rounded),
                                         ),
-                                        onPressed: () => setState(
-                                          () => _filtersExpanded =
-                                              !_filtersExpanded,
+                                        onPressed: () => _openFilters(
+                                          groups: groups,
+                                          groupId: groupId,
+                                          scopedKind: scopedKind,
+                                          focusMode: focusMode,
                                         ),
-                                      ),
-                                      PopupMenuButton<PeopleSort>(
-                                        key: const Key('people-sort'),
-                                        tooltip: l10n.sortBy,
-                                        icon: const Icon(Icons.sort),
-                                        initialValue: _sort,
-                                        onSelected: (v) =>
-                                            setState(() => _sort = v),
-                                        itemBuilder: (context) => [
-                                          CheckedPopupMenuItem(
-                                            value: PeopleSort.mostFaces,
-                                            checked:
-                                                _sort == PeopleSort.mostFaces,
-                                            child: Text(l10n.sortMostFaces),
-                                          ),
-                                          CheckedPopupMenuItem(
-                                            value: PeopleSort.name,
-                                            checked: _sort == PeopleSort.name,
-                                            child: Text(l10n.sortName),
-                                          ),
-                                          CheckedPopupMenuItem(
-                                            value: PeopleSort.newest,
-                                            checked: _sort == PeopleSort.newest,
-                                            child: Text(l10n.sortNewest),
-                                          ),
-                                        ],
                                       ),
                                     ],
                                   ),
@@ -845,8 +984,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                                 onChanged: (v) => setState(() => _query = v),
                               ),
                             ),
-                            if (!_filtersExpanded &&
-                                (_filter != 'all' || groupId != null))
+                            if (_filter != 'all' || groupId != null)
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
@@ -868,167 +1006,6 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                                       _filter = 'all';
                                       _groupId = null;
                                     }),
-                                  ),
-                                ),
-                              ),
-                            if (_filtersExpanded) ...[
-                              if (groups.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    14,
-                                    4,
-                                    14,
-                                    8,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: DropdownButtonFormField<int>(
-                                          key: ValueKey(
-                                            'people-group-filter-$groupId',
-                                          ),
-                                          initialValue: groupId ?? 0,
-                                          isExpanded: true,
-                                          decoration: InputDecoration(
-                                            labelText: l10n.identityGroupsTitle,
-                                          ),
-                                          items: [
-                                            DropdownMenuItem(
-                                              value: 0,
-                                              child: Text(
-                                                l10n.identityGroupAll,
-                                              ),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: -1,
-                                              child: Text(
-                                                l10n.identityGroupUngrouped,
-                                              ),
-                                            ),
-                                            for (final group in groups)
-                                              DropdownMenuItem(
-                                                value: group.id,
-                                                child: Text(
-                                                  group.name,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                          ],
-                                          onChanged: (id) => setState(() {
-                                            _groupId = id == 0 ? null : id;
-                                            _selected.clear();
-                                          }),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        key: const Key('people-manage-groups'),
-                                        tooltip: l10n.identityGroupsTitle,
-                                        onPressed: () =>
-                                            Navigator.of(context).push(
-                                              MaterialPageRoute<void>(
-                                                builder: (_) =>
-                                                    IdentityGroupsScreen(
-                                                      kind: scopedKind,
-                                                    ),
-                                              ),
-                                            ),
-                                        icon: const Icon(
-                                          Icons.create_new_folder_outlined,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      for (final filter in [
-                                        'all',
-                                        'favorites',
-                                        'pinned',
-                                        'hidden',
-                                      ])
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            right: 8,
-                                          ),
-                                          child: ChoiceChip(
-                                            key: Key('people-filter-$filter'),
-                                            avatar: switch (filter) {
-                                              'favorites' => const Icon(
-                                                Icons.star_rounded,
-                                                size: 16,
-                                              ),
-                                              'pinned' => const Icon(
-                                                Icons.push_pin_rounded,
-                                                size: 16,
-                                              ),
-                                              'hidden' => const Icon(
-                                                Icons.visibility_off_rounded,
-                                                size: 16,
-                                              ),
-                                              _ => null,
-                                            },
-                                            label: Text(
-                                              l10n.peopleAction(filter),
-                                            ),
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            showCheckmark: false,
-                                            selected: _filter == filter,
-                                            onSelected: (_) => setState(() {
-                                              _filter = filter;
-                                              _selected.clear();
-                                            }),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                            if (minorPeople.isNotEmpty && !_selecting)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  14,
-                                  4,
-                                  14,
-                                  6,
-                                ),
-                                child: Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: ActionChip(
-                                    key: const Key('people-minor-pill'),
-                                    avatar: Icon(
-                                      _showMinorPeople
-                                          ? Icons.expand_less_rounded
-                                          : Icons.people_outline_rounded,
-                                      size: 16,
-                                    ),
-                                    label: Text(
-                                      _showMinorPeople
-                                          ? l10n.peopleMinorShown(
-                                              minorPeople.length,
-                                            )
-                                          : l10n.peopleMinorHidden(
-                                              minorPeople.length,
-                                            ),
-                                    ),
-                                    onPressed: () => setState(
-                                      () =>
-                                          _showMinorPeople = !_showMinorPeople,
-                                    ),
                                   ),
                                 ),
                               ),
@@ -1162,8 +1139,6 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                                       onToggle: () => _toggle(p.id),
                                       onStartSelection: () =>
                                           _startSelection(p.id),
-                                      onMenu: () => _menu([p]),
-                                      avatarRadius: avatarRadius,
                                     );
                                   },
                                   childCount:
@@ -1190,6 +1165,59 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                             );
                           },
                         ),
+                      if (minorPeople.isNotEmpty && !_selecting)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                            child: Material(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(16),
+                              child: ListTile(
+                                key: const Key('people-minor-pill'),
+                                title: Text(
+                                  l10n.peopleBackgroundCount(
+                                    minorPeople.length,
+                                  ),
+                                ),
+                                trailing: Icon(
+                                  _showMinorPeople
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                ),
+                                onTap: () => setState(
+                                  () => _showMinorPeople = !_showMinorPeople,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_showMinorPeople && minorPeople.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                          sliver: SliverGrid.builder(
+                            gridDelegate:
+                                const SliverGridDelegateWithMaxCrossAxisExtent(
+                                  maxCrossAxisExtent: 145,
+                                  mainAxisSpacing: 10,
+                                  crossAxisSpacing: 8,
+                                  childAspectRatio: 0.78,
+                                ),
+                            itemCount: minorPeople.length,
+                            itemBuilder: (context, index) {
+                              final p = minorPeople[index];
+                              return _PersonCard(
+                                key: ValueKey(p.id),
+                                person: p,
+                                selecting: _selecting,
+                                selected: _selected.contains(p.id),
+                                onToggle: () => _toggle(p.id),
+                                onStartSelection: () => _startSelection(p.id),
+                              );
+                            },
+                          ),
+                        ),
                     ],
                   );
                 },
@@ -1210,29 +1238,24 @@ class _PersonCard extends StatelessWidget {
     required this.selected,
     required this.onToggle,
     required this.onStartSelection,
-    required this.onMenu,
-    this.avatarRadius = 34,
   });
 
   final PersonSummary person;
   final bool selecting, selected;
-  final VoidCallback onToggle, onStartSelection, onMenu;
-  final double avatarRadius;
+  final VoidCallback onToggle, onStartSelection;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final text = theme.textTheme;
-
-    final isSelected = selecting && selected;
-
+    final radius = BorderRadius.circular(18);
     return Material(
-      color: Colors.transparent,
+      color: scheme.surfaceContainerLow,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: Key('person-${person.id}'),
-        borderRadius: BorderRadius.circular(16),
         onTap: selecting
             ? onToggle
             : () =>
@@ -1245,205 +1268,117 @@ class _PersonCard extends StatelessWidget {
             onStartSelection();
           }
         },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? scheme.primaryContainer.withValues(alpha: 0.35)
-                : scheme.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isSelected
-                  ? scheme.primary
-                  : scheme.outlineVariant.withValues(alpha: 0.35),
-              width: isSelected ? 2.0 : 1.0,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CropImage(
+              path: person.avatarCropPath,
+              expandable: false,
+              fit: BoxFit.cover,
+              placeholderIcon: Icons.person_outline,
             ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: scheme.primary.withValues(alpha: 0.2),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                height: avatarRadius * 2 + 4,
-                width: avatarRadius * 2 + 4,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 5,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: PersonAvatar(
-                        cropPath: person.avatarCropPath,
-                        radius: avatarRadius,
-                        expandable: false,
-                      ),
-                    ),
-                    if (selecting)
-                      Positioned(
-                        top: -2,
-                        right: -2,
-                        child: AnimatedScale(
-                          scale: 1.0,
-                          duration: const Duration(milliseconds: 150),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isSelected
-                                  ? scheme.primary
-                                  : scheme.surface,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.15),
-                                  blurRadius: 4,
-                                ),
-                              ],
-                            ),
-                            padding: const EdgeInsets.all(1.5),
-                            child: Icon(
-                              isSelected
-                                  ? Icons.check_circle_rounded
-                                  : Icons.radio_button_unchecked_rounded,
-                              size: 20,
-                              color: isSelected
-                                  ? scheme.onPrimary
-                                  : scheme.outline,
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (person.pinned ||
-                        person.favorite ||
-                        person.hidden ||
-                        person.groupingLocked)
-                      Positioned(
-                        bottom: -3,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainerHighest.withValues(
-                              alpha: 0.95,
-                            ),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: scheme.surface,
-                              width: 1.2,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.12),
-                                blurRadius: 3,
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (person.favorite) ...[
-                                Icon(
-                                  Icons.star_rounded,
-                                  size: 12,
-                                  color: Colors.amber.shade700,
-                                ),
-                                if (person.pinned ||
-                                    person.hidden ||
-                                    person.groupingLocked)
-                                  const SizedBox(width: 2),
-                              ],
-                              if (person.pinned) ...[
-                                Icon(
-                                  Icons.push_pin_rounded,
-                                  size: 11,
-                                  color: scheme.primary,
-                                ),
-                                if (person.hidden || person.groupingLocked)
-                                  const SizedBox(width: 2),
-                              ],
-                              if (person.hidden) ...[
-                                Icon(
-                                  Icons.visibility_off_rounded,
-                                  size: 11,
-                                  color: scheme.outline,
-                                ),
-                                if (person.groupingLocked)
-                                  const SizedBox(width: 2),
-                              ],
-                              if (person.groupingLocked)
-                                Icon(
-                                  Icons.lock_rounded,
-                                  size: 11,
-                                  color: scheme.secondary,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Color(0xEA0A0B10)],
+                  stops: [0.25, 1.0],
                 ),
               ),
-              const SizedBox(height: 6),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text(
-                  personName(l10n, person),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-              if (person.groupName != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Text(
-                    person.groupName!,
+            ),
+            PositionedDirectional(
+              start: 8,
+              end: 8,
+              bottom: 8,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    personName(l10n, person),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(color: scheme.primary),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              const SizedBox(height: 1),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text(
-                  l10n.facesCount(person.faceCount),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: text.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 11,
+                  if (person.groupName != null)
+                    Text(
+                      person.groupName!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.white70,
+                      ),
+                    ),
+                  Text(
+                    l10n.facesCount(person.faceCount),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: Colors.white70,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (selecting ||
+                person.favorite ||
+                person.pinned ||
+                person.hidden ||
+                person.groupingLocked)
+              PositionedDirectional(
+                top: 6,
+                end: 6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: selected ? scheme.primary : const Color(0xB011141C),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (selecting)
+                          Icon(
+                            selected
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                            size: 16,
+                            color: selected ? scheme.onPrimary : Colors.white,
+                          ),
+                        if (!selecting && person.favorite)
+                          const Icon(
+                            Icons.star_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        if (!selecting && person.pinned)
+                          const Icon(
+                            Icons.push_pin_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        if (!selecting && person.hidden)
+                          const Icon(
+                            Icons.visibility_off_outlined,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        if (!selecting && person.groupingLocked)
+                          const Icon(
+                            Icons.lock_outline,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

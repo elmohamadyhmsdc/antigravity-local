@@ -698,12 +698,13 @@ Future<void> runFaceAction(
           ],
         );
         if (how == null || !context.mounted) return;
-        return runFaceAction(context, ref, faces, switch (how) {
+        await runFaceAction(context, ref, faces, switch (how) {
           'someoneElse' =>
             'reject', // face_rejections: never suggested for them again
           'notAFace' => 'hide', // out of people, matching and grouping
           _ => 'assign',
         });
+        return;
       case 'reject':
         await repo.rejectFaces(ids);
       case 'unassign':

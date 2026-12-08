@@ -68,8 +68,9 @@ class RefacePoseReport {
   static Pose? _bound(Object? value) {
     if (value == null) return null;
     final values = value as List;
-    if (values.length != 3)
+    if (values.length != 3) {
       throw const FormatException('Invalid head pose range.');
+    }
     return _pose({'yaw': values[0], 'pitch': values[1], 'roll': values[2]});
   }
 }

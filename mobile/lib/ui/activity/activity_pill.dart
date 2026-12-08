@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../l10n/app_localizations.dart';
+import '../chrome/control_center_sheet.dart';
+import 'activity_presentation.dart';
 import 'activity_state_provider.dart';
 
 /// The global activity pill shown above navigation on root screens or hosted
-/// at the bottom of interior screens. Tapping opens `/activity`.
+/// at the bottom of interior screens. Tapping opens Control Center.
 class ActivityPill extends ConsumerWidget {
   const ActivityPill({super.key, this.onTap, this.enabled = true});
 
@@ -22,51 +24,26 @@ class ActivityPill extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    Widget iconWidget;
-    String label;
-    Widget? progressWidget;
-    Color? iconColor;
-
-    switch (state) {
-      case ActivityScanning(
-        done: final done,
-        total: final total,
-        progress: final progress,
-      ):
-        iconWidget = const Icon(Icons.sync, size: 18);
-        label = total > 0 ? 'Scanning $done / $total' : 'Preparing scan...';
-        progressWidget = SizedBox(
-          width: 48,
-          child: LinearProgressIndicator(
-            value: total > 0 ? progress : null,
-            minHeight: 4,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        );
-      case ActivityJob(type: final type, progress: final progress):
-        iconWidget = const Icon(Icons.auto_awesome, size: 18);
-        label = '$type ${(progress * 100).toInt()}%';
-        progressWidget = SizedBox(
-          width: 48,
-          child: LinearProgressIndicator(
-            value: progress,
-            minHeight: 4,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        );
-      case ActivityMultiple(
-        primaryDescription: final primary,
-        extraCount: final extra,
-      ):
-        iconWidget = const Icon(Icons.layers, size: 18);
-        label = '$primary (+$extra)';
-      case ActivityFailed(message: final message):
-        iconWidget = const Icon(Icons.error_outline, size: 18);
-        iconColor = colorScheme.error;
-        label = message;
-      case ActivityIdle():
-        return const SizedBox.shrink();
-    }
+    final l10n =
+        Localizations.of<AppLocalizations>(context, AppLocalizations) ??
+        lookupAppLocalizations(const Locale('en'));
+    final label = activityLabel(l10n, state);
+    final icon = switch (state) {
+      ActivityScanning() => Icons.sync,
+      ActivityJob() => Icons.auto_awesome,
+      ActivityUpgrade() => Icons.upgrade,
+      ActivityOrganizing() => Icons.auto_fix_high,
+      ActivityMultiple() => Icons.layers_outlined,
+      ActivityFailed() => Icons.error_outline,
+      ActivityIdle() => Icons.history,
+    };
+    final progress = switch (state) {
+      ActivityScanning(:final progress) ||
+      ActivityJob(:final progress) ||
+      ActivityUpgrade(:final progress) => progress,
+      ActivityOrganizing(:final progress) => progress.fraction,
+      _ => null,
+    };
 
     return SafeArea(
       top: false,
@@ -75,7 +52,7 @@ class ActivityPill extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         child: Material(
           key: const Key('activity-pill'),
-          color: colorScheme.surfaceContainerHigh,
+          color: colorScheme.surfaceContainer,
           elevation: 3,
           shadowColor: Colors.black.withValues(alpha: 0.3),
           shape: RoundedRectangleBorder(
@@ -94,7 +71,7 @@ class ActivityPill extends ConsumerWidget {
                     if (onTap != null) {
                       onTap!();
                     } else {
-                      context.push('/activity');
+                      ControlCenterSheet.show(context);
                     }
                   }
                 : null,
@@ -105,9 +82,11 @@ class ActivityPill extends ConsumerWidget {
                 children: [
                   IconTheme(
                     data: IconThemeData(
-                      color: iconColor ?? colorScheme.primary,
+                      color: state is ActivityFailed
+                          ? colorScheme.error
+                          : colorScheme.primary,
                     ),
-                    child: iconWidget,
+                    child: Icon(icon, size: 18),
                   ),
                   const SizedBox(width: 10),
                   Flexible(
@@ -123,9 +102,16 @@ class ActivityPill extends ConsumerWidget {
                       maxLines: 1,
                     ),
                   ),
-                  if (progressWidget != null) ...[
+                  if (progress != null) ...[
                     const SizedBox(width: 10),
-                    progressWidget,
+                    SizedBox(
+                      width: 40,
+                      child: LinearProgressIndicator(
+                        value: progress.clamp(0, 1),
+                        minHeight: 3,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
                   ],
                   const SizedBox(width: 4),
                   Icon(

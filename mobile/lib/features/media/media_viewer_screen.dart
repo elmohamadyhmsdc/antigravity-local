@@ -101,8 +101,9 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   StreamProvider<MediaRow?> _rowAt(int index) {
     final collection = widget.collection;
     if (collection == null) return mediaRowProvider(_mediaIds[index]);
-    if (index == collection.initialIndex)
+    if (index == collection.initialIndex) {
       return mediaRowProvider(widget.mediaId);
+    }
     return galleryMediaRowProvider(_assets[index]);
   }
 
@@ -334,7 +335,7 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
                 ? repo.mark(media.id, original: original)
                 : repo.unmark(media.id),
           );
-      if (context.mounted)
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -342,11 +343,13 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
             ),
           ),
         );
+      }
     } catch (e) {
-      if (context.mounted)
+      if (context.mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(l.peopleActionError('$e'))));
+      }
     }
   }
 
@@ -998,7 +1001,15 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
                 onRedetect: () => redetectFlow(context, ref, mediaId: media.id),
                 onChangeFileKind: () => _fileKindMenu(context, media),
                 onLens: () => _searchGoogleLens(context, media),
-                onDetailedScan: media.aiOrigin == null
+                onDrawAnimeFace:
+                    media.aiOrigin == null &&
+                        media.kind == 'photo' &&
+                        !_targetedBusy
+                    ? () => _prepareTargetedDetect(media, 'anime_face', true)
+                    : null,
+                onDetailedScan:
+                    media.aiOrigin == null &&
+                        videoCoverage != VideoScanMode.detailed
                     ? () => _requestDetailedScan(context, media)
                     : null,
                 onAiLabel: media.aiOrigin == 'studio'

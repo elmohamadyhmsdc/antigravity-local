@@ -48,8 +48,11 @@ void main() {
       );
       // Attach a valid 512-d GlintR100 vector
       final glint = Float32List(512)..[0] = 1.0;
-      await (env.db.update(env.db.faces)..where((f) => f.id.equals(faceId)))
-          .write(FacesCompanion(glintEmbedding: Value(glint.buffer.asUint8List())));
+      await (env.db.update(
+        env.db.faces,
+      )..where((f) => f.id.equals(faceId))).write(
+        FacesCompanion(glintEmbedding: Value(glint.buffer.asUint8List())),
+      );
 
       await env.pump(
         tester,
@@ -72,10 +75,19 @@ void main() {
 
       expect(find.byKey(const Key('dfm-face-count')), findsOneWidget);
       expect(find.text('1 sharp face available'), findsOneWidget);
-      expect(find.textContaining('GlintR100 dual-model purity active'), findsOneWidget);
+      expect(
+        find.textContaining('Enhanced face matching active'),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('dfm-pick-target-video')), findsNothing);
 
-      // Switch to SAEHD shows target video picker
+      final pro = find.byKey(const PageStorageKey('dfm-pro-settings'));
+      await tester.ensureVisible(pro);
+      await tester.tap(pro);
+      await tester.pumpAndSettle();
+
+      // Target-specific training asks for the target video.
+      await tester.ensureVisible(find.text('Target-Specific (SAEHD)'));
       await tester.tap(find.text('Target-Specific (SAEHD)'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('dfm-pick-target-video')), findsOneWidget);
@@ -106,7 +118,9 @@ void main() {
       final jobsAfterFaceset = await env.db.select(env.db.jobs).get();
       expect(jobsAfterFaceset, hasLength(1));
       expect(jobsAfterFaceset.single.type, 'build_dfm_faceset');
-      final fsReq = jsonDecode(jobsAfterFaceset.single.requestJson) as Map<String, dynamic>;
+      final fsReq =
+          jsonDecode(jobsAfterFaceset.single.requestJson)
+              as Map<String, dynamic>;
       final fsParams = fsReq['params'] as Map<String, dynamic>;
       expect(fsParams['anchor_embedding'], isA<String>());
       expect(fsParams['anchor_embedding_v2'], isA<String>());

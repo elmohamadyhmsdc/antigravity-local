@@ -31,6 +31,21 @@ import 'body_naming.dart';
 import '../shared/empty_state.dart';
 import '../shared/person_picker.dart';
 
+String outfitColorLabel(AppLocalizations l, OutfitColor c) => switch (c) {
+  OutfitColor.white => l.outfitColorWhite,
+  OutfitColor.lightGrey => l.outfitColorLightGrey,
+  OutfitColor.darkGrey => l.outfitColorDarkGrey,
+  OutfitColor.black => l.outfitColorBlack,
+  OutfitColor.red => l.outfitColorRed,
+  OutfitColor.orange => l.outfitColorOrange,
+  OutfitColor.yellow => l.outfitColorYellow,
+  OutfitColor.green => l.outfitColorGreen,
+  OutfitColor.cyan => l.outfitColorCyan,
+  OutfitColor.blue => l.outfitColorBlue,
+  OutfitColor.purple => l.outfitColorPurple,
+  OutfitColor.pink => l.outfitColorPink,
+};
+
 /// Roadmap Phase 4 / section 6.1: the library's bodies, filtered by Tier-A pose chips and outfit colours,
 /// with "find similar pose" and "name this pose / outfit" from an example. [personId] scopes everything
 /// to one person (the Poses / Outfits chips of the person page).
@@ -42,10 +57,16 @@ class BodiesScreen extends ConsumerStatefulWidget {
     this.initialSimilarColours,
     this.isRoot = false,
     this.initialTab = 0,
+    this.initialPose,
+    this.initialColor,
+    this.initialGroup,
   });
 
   final bool isRoot;
   final int initialTab;
+  final String? initialPose;
+  final String? initialColor;
+  final String? initialGroup;
   final int? personId;
 
   /// Deep links from the photo viewer: start on "similar pose" / "similar colours" of this body.
@@ -83,6 +104,13 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
   @override
   void initState() {
     super.initState();
+    _tag = PoseTag.all.contains(widget.initialPose) ? widget.initialPose : null;
+    _color = OutfitColor.values
+        .where((color) => color.name == widget.initialColor)
+        .firstOrNull;
+    _groupTag = GroupTag.all.contains(widget.initialGroup)
+        ? widget.initialGroup
+        : null;
     _similarTo = widget.initialSimilar;
     _colourTwinOf = widget.initialSimilarColours;
     _prepare();
@@ -284,21 +312,6 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     GroupTag.lineup => l.groupTagLineup,
     GroupTag.allFacing => l.groupTagAllFacing,
     _ => tag,
-  };
-
-  String _colorLabel(AppLocalizations l, OutfitColor c) => switch (c) {
-    OutfitColor.white => l.outfitColorWhite,
-    OutfitColor.lightGrey => l.outfitColorLightGrey,
-    OutfitColor.darkGrey => l.outfitColorDarkGrey,
-    OutfitColor.black => l.outfitColorBlack,
-    OutfitColor.red => l.outfitColorRed,
-    OutfitColor.orange => l.outfitColorOrange,
-    OutfitColor.yellow => l.outfitColorYellow,
-    OutfitColor.green => l.outfitColorGreen,
-    OutfitColor.cyan => l.outfitColorCyan,
-    OutfitColor.blue => l.outfitColorBlue,
-    OutfitColor.purple => l.outfitColorPurple,
-    OutfitColor.pink => l.outfitColorPink,
   };
 
   @override
@@ -588,7 +601,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
                         for (final color in OutfitColor.values)
                           FilterChip(
                             key: Key('color-chip-${color.name}'),
-                            label: Text(_colorLabel(l, color)),
+                            label: Text(outfitColorLabel(l, color)),
                             selected: _color == color,
                             onSelected: (on) =>
                                 _filter(color: on ? color : null),
@@ -1027,7 +1040,7 @@ class _CategoryListState extends ConsumerState<_CategoryList>
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => _CategoryBodies(
+                      builder: (_) => BodyCategoryScreen(
                         pose: widget.pose,
                         id: item.id,
                         name: item.name,
@@ -1118,8 +1131,9 @@ class _CategoryListState extends ConsumerState<_CategoryList>
   }
 }
 
-class _CategoryBodies extends ConsumerStatefulWidget {
-  const _CategoryBodies({
+class BodyCategoryScreen extends ConsumerStatefulWidget {
+  const BodyCategoryScreen({
+    super.key,
     required this.pose,
     required this.id,
     required this.name,
@@ -1130,10 +1144,10 @@ class _CategoryBodies extends ConsumerStatefulWidget {
   final String name;
 
   @override
-  ConsumerState<_CategoryBodies> createState() => _CategoryBodiesState();
+  ConsumerState<BodyCategoryScreen> createState() => _BodyCategoryScreenState();
 }
 
-class _CategoryBodiesState extends ConsumerState<_CategoryBodies> {
+class _BodyCategoryScreenState extends ConsumerState<BodyCategoryScreen> {
   List<int> _ids = const [];
   Map<int, BodyTile> _rows = const {};
 

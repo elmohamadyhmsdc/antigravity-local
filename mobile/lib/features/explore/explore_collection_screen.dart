@@ -20,6 +20,9 @@ class ExploreCollectionScreen extends StatelessWidget {
     this.similar,
     this.colours,
     this.tab,
+    this.pose,
+    this.color,
+    this.group,
   });
 
   final String kind;
@@ -28,6 +31,9 @@ class ExploreCollectionScreen extends StatelessWidget {
   final int? similar;
   final int? colours;
   final int? tab;
+  final String? pose;
+  final String? color;
+  final String? group;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +44,9 @@ class ExploreCollectionScreen extends StatelessWidget {
       similar: similar,
       colours: colours,
       initialTab: tab,
+      pose: pose,
+      color: color,
+      group: group,
     );
   }
 }
@@ -51,6 +60,9 @@ class ExploreCollectionView extends ConsumerStatefulWidget {
     this.similar,
     this.colours,
     this.initialTab,
+    this.pose,
+    this.color,
+    this.group,
   });
 
   final String kind;
@@ -59,6 +71,9 @@ class ExploreCollectionView extends ConsumerStatefulWidget {
   final int? similar;
   final int? colours;
   final int? initialTab;
+  final String? pose;
+  final String? color;
+  final String? group;
 
   @override
   ConsumerState<ExploreCollectionView> createState() =>
@@ -118,11 +133,18 @@ class _ExploreCollectionViewState extends ConsumerState<ExploreCollectionView> {
       );
     }
 
-    final tabIndex = widget.initialTab ?? _kindToTab(widget.kind);
+    final tabIndex =
+        widget.initialTab ??
+        (widget.pose != null || widget.color != null || widget.group != null
+            ? 0
+            : _kindToTab(widget.kind));
 
     return BodiesScreen(
       personId: widget.personId,
       initialTab: tabIndex,
+      initialPose: widget.pose,
+      initialColor: widget.color,
+      initialGroup: widget.group,
       initialSimilar: widget.similar,
       initialSimilarColours: widget.colours,
     );

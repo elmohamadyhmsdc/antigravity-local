@@ -1,0 +1,318 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../l10n/app_localizations.dart';
+import '../../../library_providers.dart';
+
+import '../../../domain/scan/glint_backfill.dart';
+import '../../../domain/sensitive/embedding_backfill.dart';
+import '../../../providers.dart';
+import '../../../ui/actions/action_section.dart';
+import '../../review/magic_organize_flow.dart';
+import '../../review/review_screen.dart' show manualSortRunningProvider;
+
+class AiUpgradesSection extends ConsumerWidget {
+  const AiUpgradesSection({super.key, this.collapsible = true});
+  final bool collapsible;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scanning = ref.watch(scanProgressProvider).value?.isActive == true;
+    final cards = [
+      _GlintUpgradeCard(scanning: scanning),
+      _BodyFingerprintUpgradeCard(scanning: scanning),
+    ];
+    if (!collapsible) return Column(children: cards);
+    return ActionSection(
+      key: const Key('settings-ai-upgrades'),
+      title: AppLocalizations.of(context).settingsAiAccuracy,
+      icon: Icons.verified_user_outlined,
+      children: cards,
+    );
+  }
+}
+
+class _GlintUpgradeCard extends ConsumerWidget {
+  const _GlintUpgradeCard({required this.scanning});
+
+  final bool scanning;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final summary = ref.watch(glintBackfillSummaryProvider).value;
+    final progress =
+        ref.watch(glintBackfillProgressProvider).value ??
+        const GlintBackfillProgress();
+    final serverStatus = ref.watch(serverStatusProvider).value;
+    final caps = switch (serverStatus) {
+      ServerReady(:final capabilities) => capabilities,
+      ServerBusy(:final capabilities) => capabilities,
+      _ => null,
+    };
+    final hasGlint = caps?.engines.faceGlintV2 ?? false;
+    final serverReady = serverStatus is ServerReady;
+    final total = summary?.total ?? progress.total;
+    final upgraded = summary?.upgraded ?? progress.upgraded;
+    final pending = summary?.pending ?? (total - upgraded).clamp(0, total);
+    final canStart =
+        !progress.running &&
+        !scanning &&
+        serverReady &&
+        hasGlint &&
+        pending > 0;
+
+    final statusLine = total == 0
+        ? l10n.glintUpgradeNoFaces
+        : pending == 0
+        ? l10n.glintUpgradeAllDone(total)
+        : l10n.glintUpgradeProgress(upgraded, total);
+
+    final String? availabilityHint = serverStatus is! ServerReady
+        ? l10n.glintUpgradeNeedsPc
+        : !hasGlint
+        ? l10n.settingsFaceAccuracyUnavailable
+        : null;
+
+    return Card(
+      key: const Key('settings-glint-upgrade'),
+      margin: const EdgeInsets.only(top: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.verified_user_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.settingsFaceAccuracy,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                if (hasGlint)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(l10n.controlPcReady),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(statusLine, style: Theme.of(context).textTheme.bodyMedium),
+            if (availabilityHint != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                availabilityHint,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (progress.lastError != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                progress.lastError!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+            if (progress.running && total > 0) ...[
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: upgraded / total),
+            ],
+            if (pending > 0 || progress.running) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (progress.running)
+                    OutlinedButton(
+                      key: const Key('settings-glint-pause'),
+                      onPressed: () => ref.read(glintBackfillProvider).pause(),
+                      child: Text(l10n.pause),
+                    )
+                  else
+                    FilledButton.tonal(
+                      key: const Key('settings-glint-start'),
+                      onPressed: canStart
+                          ? () => ref.read(glintBackfillProvider).run()
+                          : null,
+                      child: Text(
+                        progress.paused || progress.processed > 0
+                            ? l10n.resume
+                            : l10n.glintUpgradeStart,
+                      ),
+                    ),
+                ],
+              ),
+            ] else if (total > 0 && pending == 0) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  FilledButton.tonalIcon(
+                    key: const Key('settings-glint-magic-organize'),
+                    icon: const Icon(Icons.auto_fix_high, size: 18),
+                    label: Text(l10n.magicOrganizeAfterGlintCta),
+                    onPressed:
+                        ref.watch(manualSortRunningProvider) ||
+                            scanning ||
+                            !serverReady
+                        ? null
+                        : () => runMagicOrganize(context, ref),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BodyFingerprintUpgradeCard extends ConsumerWidget {
+  const _BodyFingerprintUpgradeCard({required this.scanning});
+
+  final bool scanning;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final summary = ref.watch(bodyBackfillSummaryProvider).value;
+    final progress =
+        ref.watch(bodyBackfillProgressProvider).value ??
+        const BodyBackfillProgress();
+    final serverStatus = ref.watch(serverStatusProvider).value;
+    final caps = switch (serverStatus) {
+      ServerReady(:final capabilities) => capabilities,
+      ServerBusy(:final capabilities) => capabilities,
+      _ => null,
+    };
+    final hasBodyModels =
+        (caps?.engines.sensitiveDetection ?? false) &&
+        (caps?.engines.bodyEmbeddings ?? false);
+    final serverReady = serverStatus is ServerReady;
+    final total = summary?.total ?? progress.total;
+    final upgraded = summary?.upgraded ?? progress.upgraded;
+    final pending = summary?.pending ?? (total - upgraded).clamp(0, total);
+    final canStart =
+        !progress.running &&
+        !scanning &&
+        serverReady &&
+        hasBodyModels &&
+        pending > 0;
+
+    final statusLine = total == 0
+        ? l10n.bodyUpgradeNoPhotos
+        : pending == 0
+        ? l10n.bodyUpgradeAllDone(total)
+        : l10n.bodyUpgradeProgress(upgraded, total);
+
+    final String? availabilityHint = serverStatus is! ServerReady
+        ? l10n.bodyUpgradeNeedsPc
+        : !hasBodyModels
+        ? l10n.settingsBodyAccuracyUnavailable
+        : null;
+
+    return Card(
+      key: const Key('settings-body-upgrade'),
+      margin: const EdgeInsets.only(top: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.accessibility_new_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.settingsBodyAccuracy,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                if (hasBodyModels)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(l10n.controlPcReady),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(statusLine, style: Theme.of(context).textTheme.bodyMedium),
+            if (availabilityHint != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                availabilityHint,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (progress.lastError != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                progress.lastError!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+            if (progress.running && total > 0) ...[
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: upgraded / total),
+            ],
+            if (pending > 0 || progress.running) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (progress.running)
+                    OutlinedButton(
+                      key: const Key('settings-body-pause'),
+                      onPressed: () =>
+                          ref.read(embeddingBackfillProvider).pause(),
+                      child: Text(l10n.pause),
+                    )
+                  else
+                    FilledButton.tonal(
+                      key: const Key('settings-body-start'),
+                      onPressed: canStart
+                          ? () => ref
+                                .read(embeddingBackfillProvider)
+                                .runFullUpgrade()
+                          : null,
+                      child: Text(
+                        progress.paused || progress.processed > 0
+                            ? l10n.resume
+                            : l10n.bodyUpgradeStart,
+                      ),
+                    ),
+                ],
+              ),
+            ] else if (total > 0 && pending == 0) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  FilledButton.tonalIcon(
+                    key: const Key('settings-body-magic-organize'),
+                    icon: const Icon(Icons.auto_fix_high, size: 18),
+                    label: Text(l10n.magicOrganizeAfterGlintCta),
+                    onPressed:
+                        ref.watch(manualSortRunningProvider) ||
+                            scanning ||
+                            !serverReady
+                        ? null
+                        : () => runMagicOrganize(context, ref),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

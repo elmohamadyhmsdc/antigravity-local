@@ -8,7 +8,7 @@ import '../../data/repositories/app_settings.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
-import '../../studio_providers.dart';
+import '../../ui/activity/activity_state_provider.dart';
 import '../../ui/settings/setting_group.dart';
 import '../../ui/settings/setting_tile.dart';
 import '../../ui/settings/settings_scaffold.dart';
@@ -23,12 +23,7 @@ class SettingsScreen extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     final settings =
         ref.watch(settingsProvider).value ?? const SettingsSnapshot();
-    final jobs = ref.watch(jobsProvider).value ?? const [];
-    final activeJobs = jobs.where(
-      (j) => !const ['completed', 'failed', 'lost'].contains(j.status),
-    );
-    final scan = ref.watch(scanProgressProvider).value;
-    final activeCount = activeJobs.length + (scan?.isActive == true ? 1 : 0);
+    final activeCount = ref.watch(activeTasksProvider).length;
 
     final lastBackup = settings.lastBackupAt;
     final lastBackupLabel = lastBackup == null
@@ -38,15 +33,23 @@ class SettingsScreen extends ConsumerWidget {
     return SettingsScaffold(
       title: l10n.settings,
       children: [
-        // --- Group 1: General ---
         SettingGroup(
-          title: 'General',
+          title: l10n.settingsPcEngine,
           children: [
+            SettingTile.nav(
+              key: const Key('settings-pc'),
+              leading: const Icon(Icons.computer_outlined),
+              title: session?.name ?? l10n.notPaired,
+              subtitle: session == null
+                  ? null
+                  : '${session.host}:${session.port}',
+              onTap: () => context.push(Routes.settingsComputer),
+            ),
             SettingTile.nav(
               key: const Key('settings-activity'),
               leading: const Icon(Icons.show_chart),
-              title: 'Activity',
-              subtitle: 'Scans and background tasks',
+              title: l10n.settingsActivity,
+              subtitle: l10n.settingsActivityHint,
               trailing: activeCount > 0
                   ? Badge.count(
                       count: activeCount,
@@ -58,39 +61,34 @@ class SettingsScreen extends ConsumerWidget {
           ],
         ),
 
-        // --- Group 2: Computer ---
         SettingGroup(
-          title: l10n.settingsDeviceSection,
-          children: [
-            SettingTile.nav(
-              key: const Key('settings-pc'),
-              leading: const Icon(Icons.computer_outlined),
-              title: session?.name ?? l10n.notPaired,
-              subtitle: session == null
-                  ? null
-                  : '${session.host}:${session.port}',
-              onTap: () => context.push(Routes.settingsComputer),
-            ),
-          ],
-        ),
-
-        // --- Group 3: Library ---
-        SettingGroup(
-          title: l10n.settingsLibrarySection,
+          title: l10n.settingsScanAlbums,
           children: [
             SettingTile.nav(
               key: const Key('settings-library'),
               leading: const Icon(Icons.photo_library_outlined),
               title: l10n.settingsLibrarySection,
               subtitle: l10n.sourcesTitle,
-              onTap: () => context.push(Routes.settingsLibrary),
+              onTap: () =>
+                  context.push('${Routes.settingsLibrary}?section=scan'),
             ),
           ],
         ),
 
-        // --- Group 4: Privacy & Security ---
         SettingGroup(
-          title: l10n.settingsPrivacySection,
+          title: l10n.settingsSmartFolders,
+          children: [
+            SettingTile.nav(
+              key: const Key('settings-smart-folders'),
+              leading: const Icon(Icons.folder_copy_outlined),
+              title: l10n.peopleOrganize,
+              subtitle: l10n.autoSyncOrganizedFolders,
+              onTap: () => context.push(Routes.settingsFolders),
+            ),
+          ],
+        ),
+        SettingGroup(
+          title: l10n.settingsPrivacyBackup,
           children: [
             SettingTile.nav(
               key: const Key('settings-privacy'),
@@ -111,13 +109,6 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: lastBackupLabel,
               onTap: () => context.push(Routes.settingsBackup),
             ),
-          ],
-        ),
-
-        // --- Group 5: System ---
-        SettingGroup(
-          title: 'System',
-          children: [
             SettingTile.nav(
               key: const Key('settings-background'),
               leading: const Icon(Icons.battery_charging_full),
@@ -128,10 +119,16 @@ class SettingsScreen extends ConsumerWidget {
           ],
         ),
 
-        // --- Group 6: About ---
         SettingGroup(
-          title: 'About',
+          title: l10n.settingsMaintenance,
           children: [
+            SettingTile.nav(
+              key: const Key('settings-maintenance'),
+              leading: const Icon(Icons.build_outlined),
+              title: l10n.settingsMaintenance,
+              subtitle: l10n.settingsMaintenanceHint,
+              onTap: () => context.push(Routes.settingsMaintenance),
+            ),
             SettingTile.nav(
               leading: const Icon(Icons.info_outline),
               title: l10n.appTitle,
@@ -139,7 +136,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
             SettingTile.action(
               leading: const Icon(Icons.description_outlined),
-              title: 'Licenses',
+              title: l10n.settingsLicenses,
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: l10n.appTitle,

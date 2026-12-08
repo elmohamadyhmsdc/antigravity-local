@@ -11,6 +11,7 @@ import '../../ui/sheets/confirm_sheet.dart';
 import '../onboarding/pairing_controller.dart';
 import '../shared/screen_layout.dart';
 import 'resource_panel.dart';
+import 'sections/ai_upgrades_section.dart';
 
 class ConnectionScreen extends ConsumerStatefulWidget {
   const ConnectionScreen({super.key});
@@ -153,6 +154,7 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen>
         children: [
           ScreenIntro(title: l.connectionHeadline, body: l.connectionIntro),
           const ResourcePanel(),
+          const AiUpgradesSection(),
           if (saved != null)
             Text(
               '${saved.name} · ${saved.host}:${saved.port}',

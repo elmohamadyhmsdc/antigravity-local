@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import '../../ui/selection/selection_collection.dart';
+import '../../ui/feedback/tonal_skeleton.dart';
 import '../../ui/selection/collection_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,17 +34,55 @@ import 'training_export_dialog.dart';
 import 'identity_groups_screen.dart';
 import '../video_actions/video_actions_screen.dart';
 
-final personProvider = StreamProvider.autoDispose.family<PersonSummary?, int>(
-  (ref, id) => ref.watch(peopleRepositoryProvider).watchPerson(id),
-);
+void _retainFor(Ref ref, [Duration duration = const Duration(seconds: 30)]) {
+  final cache = ref.keepAlive();
+  Timer? expiry;
+  ref.onCancel(() {
+    expiry = Timer(duration, cache.close);
+  });
+  ref.onResume(() => expiry?.cancel());
+  ref.onDispose(() => expiry?.cancel());
+}
+
+final personProvider = StreamProvider.autoDispose.family<PersonSummary?, int>((
+  ref,
+  id,
+) {
+  _retainFor(ref);
+  return ref.watch(peopleRepositoryProvider).watchPerson(id);
+});
+
+final _profileMediaCountsProvider = StreamProvider.autoDispose
+    .family<(int, int), int>((ref, id) {
+      _retainFor(ref);
+      final queries = ref.watch(mediaQueriesProvider);
+      final changes = Stream<void>.multi((events) {
+        final subscription = queries.changes().listen(
+          events.add,
+          onError: events.addError,
+          onDone: events.close,
+        );
+        events.onCancel = subscription.cancel;
+        events.add(null);
+      });
+      return changes.asyncMap((_) async {
+        final counts = await Future.wait([
+          queries.count(MediaFilter(personId: id, kind: 'photo')),
+          queries.count(MediaFilter(personId: id, kind: 'video')),
+        ]);
+        return (counts[0], counts[1]);
+      });
+    });
 
 final personBodiesProvider = StreamProvider.autoDispose
-    .family<List<BodyItem>, int>(
-      (ref, id) => ref.watch(peopleRepositoryProvider).watchBodies(id),
-    );
+    .family<List<BodyItem>, int>((ref, id) {
+      _retainFor(ref);
+      return ref.watch(peopleRepositoryProvider).watchBodies(id);
+    });
 
 final personMatchesProvider = StreamProvider.autoDispose
     .family<List<ReviewMatchFace>, int>((ref, id) {
+      _retainFor(ref);
       final kind = ref.watch(personProvider(id).select((p) => p.value?.kind));
       if (kind == null) return const Stream.empty();
       return ref
@@ -52,6 +93,7 @@ final personMatchesProvider = StreamProvider.autoDispose
 /// Possible duplicate people / outfit links of one kind ('person' | 'character').
 final personBodyLinksProvider = StreamProvider.autoDispose
     .family<List<ReviewBodyLinkItem>, int>((ref, id) {
+      _retainFor(ref);
       final kind = ref.watch(personProvider(id).select((p) => p.value?.kind));
       if (kind == null) return const Stream.empty();
       return ref
@@ -101,7 +143,8 @@ class PersonDetailScreen extends ConsumerWidget {
         ? AsyncData<PersonSummary?>(seed)
         : person;
     return summary.when(
-      loading: () => Scaffold(appBar: AppBar(), body: const LoadingBox()),
+      loading: () =>
+          Scaffold(appBar: AppBar(), body: const TonalSkeleton.heroHeader()),
       error: (e, _) => Scaffold(
         appBar: AppBar(),
         body: RetryState(
@@ -118,175 +161,330 @@ class PersonDetailScreen extends ConsumerWidget {
             ),
           );
         }
+        final theme = Theme.of(context);
+        final name = personName(l10n, p);
+        final mediaCounts = ref
+            .watch(_profileMediaCountsProvider(personId))
+            .value;
+        final subtitle = switch (mediaCounts) {
+          (final photos, final videos) => l10n.profileMediaCount(
+            photos,
+            videos,
+          ),
+          null => l10n.facesCount(p.faceCount),
+        };
         return DefaultTabController(
-          length: p.kind == 'character' ? 2 : 3,
-          initialIndex: initialTab <= 1 ? 0 : 1,
+          length: 2,
+          initialIndex: initialTab == 3 ? 1 : 0,
           child: Scaffold(
-            appBar: AppBar(
-              leading: BackButton(
-                onPressed: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go(Routes.people);
-                  }
-                },
-              ),
-              title: InkWell(
-                key: const Key('person-title'),
-                onTap: () => _rename(context, ref, p),
-                onLongPress: () => _menu(context, ref, p),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    PersonAvatar(cropPath: p.avatarCropPath, radius: 16),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        personName(l10n, p),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                IconButton.filledTonal(
-                  key: const Key('person-use-studio'),
-                  tooltip: l10n.useInStudio,
-                  onPressed: () =>
-                      context.push('${Routes.reface}?person=$personId'),
-                  icon: const Icon(Icons.face_retouching_natural),
-                ),
-                IconButton(
-                  key: const Key('person-menu'),
-                  tooltip: l10n.peopleAction('more'),
-                  onPressed: () => _menu(context, ref, p),
-                  icon: const Icon(Icons.more_horiz),
-                ),
-              ],
-              bottom: TabBar(
-                tabs: [
-                  const Tab(key: Key('tab-photos'), text: 'Media'),
-                  const Tab(text: 'Identity'),
-                  if (p.kind == 'person') const Tab(text: 'Models'),
-                ],
-              ),
-            ),
-            body: Column(
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      TextButton.icon(
-                        key: const Key('person-identity-group'),
-                        icon: const Icon(Icons.folder_outlined),
-                        label: Text(p.groupName ?? l10n.identityGroupAssign),
-                        onPressed: () =>
-                            assignIdentityGroup(context, ref, [p.id]),
-                      ),
-                      TextButton.icon(
-                        key: const Key('person-rescan'),
-                        icon: const Icon(Icons.refresh),
-                        label: Text(l10n.identityRescanTitle),
-                        onPressed: () => rescanIdentity(context, ref, p),
-                      ),
-                      TextButton.icon(
-                        key: const Key('person-smart-collect'),
-                        icon: const Icon(Icons.auto_awesome_outlined),
-                        label: Text(l10n.smartCollectTitle),
-                        onPressed: () =>
-                            context.push('${Routes.people}/${p.id}/collect'),
-                      ),
-                      TextButton.icon(
-                        key: const Key('person-purity-split'),
-                        icon: const Icon(Icons.cleaning_services_outlined),
-                        label: Text(l10n.puritySplitTitle),
-                        onPressed: () =>
-                            context.push('${Routes.people}/${p.id}/purity'),
-                      ),
-                      if (p.kind == 'person')
-                        TextButton.icon(
-                          key: const Key('person-move-to-folder'),
-                          icon: const Icon(Icons.drive_file_move_outlined),
-                          label: Text(l10n.smartCollectMoveToFolder),
-                          onPressed: () =>
-                              openMoveToFolderForPerson(context, ref, p),
-                        ),
-                    ],
+            body: NestedScrollView(
+              headerSliverBuilder: (context, innerScrolled) => [
+                SliverAppBar(
+                  leading: BackButton(
+                    onPressed: () {
+                      if (context.canPop()) {
+                        context.pop();
+                      } else {
+                        context.go(Routes.people);
+                      }
+                    },
                   ),
                 ),
-                _AlbumReviewBanner(person: p),
-                Expanded(
-                  child: TabBarView(
-                    children: [
-                      _PersonMedia(personId: personId, person: p),
-                      DefaultTabController(
-                        length: 4,
-                        initialIndex: initialTab == 2
-                            ? 1
-                            : (initialTab == 3 ? 2 : 0),
-                        child: Column(
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
                           children: [
-                            TabBar(
-                              isScrollable: true,
-                              tabAlignment: TabAlignment.start,
-                              tabs: [
-                                Tab(
-                                  key: const Key('tab-faces'),
-                                  text: l10n.tabFaces(p.faceCount),
-                                ),
-                                Tab(
-                                  key: const Key('tab-bodies'),
-                                  text: l10n.tabBodies,
-                                ),
-                                Tab(
-                                  key: const Key('tab-suggestions'),
-                                  text: l10n.tabSuggestions,
-                                ),
-                                const Tab(text: 'Saved identities'),
-                              ],
+                            PersonAvatar(
+                              cropPath: p.avatarCropPath,
+                              radius: 42,
                             ),
-                            ListTile(
-                              leading: const Icon(Icons.draw_outlined),
-                              title: Text(l10n.marksTitle),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => context.push(
-                                '${Routes.marks}?personId=$personId',
-                              ),
-                            ),
+                            const SizedBox(width: 14),
                             Expanded(
-                              child: TabBarView(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  FaceGrid(personId: personId, kind: p.kind),
-                                  _BodiesTab(personId: personId, kind: p.kind),
-                                  _SuggestionsTab(person: p),
-                                  _SavedIdentities(
-                                    personId: personId,
-                                    allowStudio: p.kind == 'person',
+                                  InkWell(
+                                    key: const Key('person-title'),
+                                    onTap: () => _rename(context, ref, p),
+                                    onLongPress: () => _menu(context, ref, p),
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            name,
+                                            style:
+                                                theme.textTheme.headlineMedium,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        const Icon(
+                                          Icons.edit_outlined,
+                                          size: 16,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    subtitle,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                  ActionChip(
+                                    key: const Key('person-identity-group'),
+                                    avatar: const Icon(
+                                      Icons.folder_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      p.groupName ?? l10n.identityGroupAssign,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    onPressed: () => assignIdentityGroup(
+                                      context,
+                                      ref,
+                                      [p.id],
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      if (p.kind == 'person')
-                        _PersonModels(
-                          personId: personId,
-                          avatarPath: p.avatarCropPath,
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: _ProfileAction(
+                                key: const Key('person-smart-collect'),
+                                icon: Icons.person_search_outlined,
+                                label: l10n.profileCollectMore,
+                                onTap: () => context.push(
+                                  '${Routes.people}/${p.id}/collect',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _ProfileAction(
+                                key: const Key('person-use-studio'),
+                                icon: Icons.auto_awesome_outlined,
+                                label: l10n.profileCreateAi,
+                                onTap: () => _create(context, p, l10n),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _ProfileAction(
+                                key: const Key('person-menu'),
+                                icon: Icons.more_horiz,
+                                label: l10n.profileMore,
+                                onTap: () => _menu(context, ref, p),
+                              ),
+                            ),
+                          ],
                         ),
+                        _AlbumReviewBanner(person: p),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverAppBar(
+                  pinned: true,
+                  toolbarHeight: 0,
+                  automaticallyImplyLeading: false,
+                  bottom: TabBar(
+                    tabs: [
+                      Tab(
+                        key: const Key('tab-photos'),
+                        text: l10n.profileMedia,
+                      ),
+                      Tab(text: l10n.profileIdentityModels),
                     ],
                   ),
                 ),
               ],
+              body: TabBarView(
+                children: [
+                  _ProfileMedia(person: p, initialTab: initialTab),
+                  ListView(
+                    key: const Key('profile-identity'),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    children: [
+                      _ProfileSection(
+                        key: const Key('tab-suggestions'),
+                        title: l10n.tabSuggestions,
+                        children: [_SuggestionsTab(person: p)],
+                      ),
+                      _ProfileSection(
+                        title: l10n.profileIdentityTools,
+                        children: [
+                          ListTile(
+                            key: const Key('person-identity-purity'),
+                            leading: const Icon(
+                              Icons.cleaning_services_outlined,
+                            ),
+                            title: Text(l10n.puritySplitTitle),
+                            onTap: () => context.push(
+                              '${Routes.people}/$personId/purity',
+                            ),
+                          ),
+                          ListTile(
+                            leading: const Icon(Icons.draw_outlined),
+                            title: Text(l10n.marksTitle),
+                            onTap: () => context.push(
+                              '${Routes.marks}?personId=$personId',
+                            ),
+                          ),
+                          ListTile(
+                            leading: const Icon(
+                              Icons.motion_photos_on_outlined,
+                            ),
+                            title: Text(l10n.profileActivities),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    VideoActionsScreen(personId: personId),
+                              ),
+                            ),
+                          ),
+                          ExpansionTile(
+                            key: const PageStorageKey(
+                              'profile-saved-identities',
+                            ),
+                            title: Text(l10n.profileSavedIdentities),
+                            children: [
+                              _SavedIdentities(
+                                personId: personId,
+                                allowStudio: p.kind == 'person',
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      if (p.kind == 'person') ...[
+                        _ProfileSection(
+                          title: l10n.profileAiModels,
+                          children: [
+                            _PersonModels(
+                              personId: personId,
+                              avatarPath: p.avatarCropPath,
+                            ),
+                            for (final model
+                                in ref.watch(dfmModelsProvider).value ??
+                                    const [])
+                              if (model.personId == personId)
+                                ListTile(
+                                  leading: const Icon(Icons.movie_outlined),
+                                  title: Text(model.name),
+                                  subtitle: Text(l10n.profileVideoModel),
+                                  onTap: () => context.push(
+                                    '${Routes.reface}?person=$personId',
+                                  ),
+                                ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                              child: FilledButton.tonalIcon(
+                                onPressed: () => _create(context, p, l10n),
+                                icon: const Icon(Icons.auto_awesome_outlined),
+                                label: Text(l10n.profileCreateAi),
+                              ),
+                            ),
+                          ],
+                        ),
+                        _ProfileSection(
+                          title: l10n.profileSmartFolder,
+                          children: [
+                            ListTile(
+                              key: const Key('person-smart-folder-move'),
+                              leading: const Icon(
+                                Icons.drive_file_move_outlined,
+                              ),
+                              title: Text(l10n.smartCollectMoveToFolder),
+                              subtitle: Text(
+                                [
+                                  (ref.watch(organizeRootProvider).value ??
+                                          'Your Gallery')
+                                      .replaceFirst(RegExp(r'/+$'), ''),
+                                  ?p.groupName,
+                                  name,
+                                ].join('/'),
+                              ),
+                              onTap: () =>
+                                  openMoveToFolderForPerson(context, ref, p),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
       },
     );
+  }
+
+  Future<void> _create(
+    BuildContext context,
+    PersonSummary person,
+    AppLocalizations l10n,
+  ) async {
+    final id = person.id;
+    final selected = await showPeopleActionSheet(
+      context,
+      title: l10n.profileCreateAi,
+      subtitle: personName(l10n, person),
+      cropPath: person.avatarCropPath,
+      actions: [
+        PeopleMenuAction(
+          'swap',
+          Icons.face_retouching_natural,
+          label: l10n.profileSwap,
+        ),
+        if (person.kind == 'person') ...[
+          PeopleMenuAction(
+            'face',
+            Icons.face_outlined,
+            label: l10n.profileTrainFace,
+          ),
+          PeopleMenuAction(
+            'full',
+            Icons.accessibility_new,
+            label: l10n.profileTrainBody,
+          ),
+          PeopleMenuAction(
+            'video',
+            Icons.movie_outlined,
+            label: l10n.profileVideoModel,
+          ),
+          PeopleMenuAction(
+            'generate',
+            Icons.auto_awesome,
+            label: l10n.loraGenerate,
+          ),
+        ],
+      ],
+    );
+    if (!context.mounted || selected == null) return;
+    final base =
+        '${Routes.studioDatasetsNew}?person=$id&name=${Uri.encodeQueryComponent(personName(l10n, person))}';
+    final location = switch (selected) {
+      'swap' => '${Routes.reface}?person=$id',
+      'face' => '$base&mode=face_only',
+      'full' => base,
+      'video' => '${Routes.studioRefaceTrainDfm}?personId=$id',
+      _ => Routes.studioGenerate,
+    };
+    context.push(location);
   }
 
   Future<void> _menu(
@@ -298,6 +496,7 @@ class PersonDetailScreen extends ConsumerWidget {
     final actions = personMenuActions([p]);
     final action = await showPeopleActionSheet(
       context,
+      primaryActionIds: const ['rescan', 'moveFolder', 'purity'],
       title: personName(l, p),
       cropPath: p.avatarCropPath,
       subtitle: l.facesCount(p.faceCount),
@@ -314,6 +513,7 @@ class PersonDetailScreen extends ConsumerWidget {
             'merge',
             'suggestions',
             'deletePerson',
+            'rescan',
           }.contains(a.id))
             a,
         const PeopleMenuAction(
@@ -322,6 +522,19 @@ class PersonDetailScreen extends ConsumerWidget {
           label: 'Activities in media',
         ),
         PeopleMenuAction(
+          'rescan',
+          Icons.refresh,
+          key: const Key('person-rescan'),
+          label: l.identityRescanTitle,
+        ),
+        if (p.kind == 'person')
+          PeopleMenuAction(
+            'moveFolder',
+            Icons.drive_file_move_outlined,
+            key: const Key('person-move-to-folder'),
+            label: l.smartCollectMoveToFolder,
+          ),
+        PeopleMenuAction(
           'collect',
           Icons.auto_awesome_outlined,
           label: l.smartCollectTitle,
@@ -329,6 +542,7 @@ class PersonDetailScreen extends ConsumerWidget {
         PeopleMenuAction(
           'purity',
           Icons.cleaning_services_outlined,
+          key: const Key('person-purity-split'),
           label: l.puritySplitTitle,
         ),
         PeopleMenuAction('marks', Icons.draw_outlined, label: l.marksTitle),
@@ -371,6 +585,10 @@ class PersonDetailScreen extends ConsumerWidget {
             builder: (_) => VideoActionsScreen(personId: personId),
           ),
         );
+      case 'rescan':
+        await rescanIdentity(context, ref, p);
+      case 'moveFolder':
+        await openMoveToFolderForPerson(context, ref, p);
       case 'collect':
         context.push('${Routes.people}/$personId/collect');
       case 'purity':
@@ -490,7 +708,7 @@ class _BodiesTab extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final bodies = ref.watch(personBodiesProvider(personId));
     return bodies.when(
-      loading: () => const LoadingBox(),
+      loading: () => const TonalSkeleton.list(count: 2),
       error: (_, _) => RetryState(
         onRetry: () => ref.invalidate(personBodiesProvider(personId)),
       ),
@@ -650,7 +868,7 @@ class _SuggestionsTab extends ConsumerWidget {
     if (matchState.isLoading ||
         duplicateState.isLoading ||
         bodyState.isLoading) {
-      return const LoadingBox();
+      return const TonalSkeleton.list(count: 2);
     }
     if (matchState.hasError || duplicateState.hasError || bodyState.hasError) {
       return RetryState(
@@ -681,6 +899,9 @@ class _SuggestionsTab extends ConsumerWidget {
       child: Builder(
         builder: (context) => ListView(
           key: const Key('suggestions-list'),
+          shrinkWrap: true,
+          primary: false,
+          physics: const NeverScrollableScrollPhysics(),
           padding: const EdgeInsets.all(12),
           children: [
             if (matches.isNotEmpty)
@@ -817,55 +1038,151 @@ class _AlbumReviewBanner extends ConsumerWidget {
   }
 }
 
-class _PersonMedia extends ConsumerStatefulWidget {
-  const _PersonMedia({required this.personId, this.person});
-  final int personId;
-  final PersonSummary? person;
+class _ProfileAction extends StatelessWidget {
+  const _ProfileAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
   @override
-  ConsumerState<_PersonMedia> createState() => _PersonMediaState();
+  Widget build(BuildContext context) => FilledButton.tonal(
+    onPressed: onTap,
+    style: FilledButton.styleFrom(padding: const EdgeInsets.all(6)),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18),
+        Text(
+          label,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        ),
+      ],
+    ),
+  );
 }
 
-class _PersonMediaState extends ConsumerState<_PersonMedia> {
-  String? _kind;
+class _ProfileSection extends StatelessWidget {
+  const _ProfileSection({
+    super.key,
+    required this.title,
+    required this.children,
+  });
+
+  final String title;
+  final List<Widget> children;
+
   @override
   Widget build(BuildContext context) {
-    final p = widget.person ?? ref.watch(personProvider(widget.personId)).value;
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+              child: Text(title, style: theme.textTheme.titleMedium),
+            ),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+enum _ProfileMediaKind { all, photos, videos, faces, bodies }
+
+class _ProfileMedia extends StatefulWidget {
+  const _ProfileMedia({required this.person, required this.initialTab});
+
+  final PersonSummary person;
+  final int initialTab;
+
+  @override
+  State<_ProfileMedia> createState() => _ProfileMediaState();
+}
+
+class _ProfileMediaState extends State<_ProfileMedia> {
+  late var _selection = widget.initialTab == 2
+      ? _ProfileMediaKind.bodies
+      : _ProfileMediaKind.all;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.person;
+    final l10n = AppLocalizations.of(context);
+    final mediaKind = switch (_selection) {
+      _ProfileMediaKind.photos => 'photo',
+      _ProfileMediaKind.videos => 'video',
+      _ => null,
+    };
     return Column(
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: DropdownButton<String>(
-              value: _kind ?? 'all',
-              items: const [
-                DropdownMenuItem(value: 'all', child: Text('All media')),
-                DropdownMenuItem(value: 'photo', child: Text('Photos')),
-                DropdownMenuItem(value: 'video', child: Text('Videos')),
-              ],
-              onChanged: (value) =>
-                  setState(() => _kind = value == 'all' ? null : value),
-            ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              for (final (kind, key, label) in [
+                (_ProfileMediaKind.all, 'all', l10n.filterAll),
+                (_ProfileMediaKind.photos, 'photo-filter', l10n.statPhotos),
+                (_ProfileMediaKind.videos, 'video-filter', l10n.statVideos),
+                (
+                  _ProfileMediaKind.faces,
+                  'tab-faces',
+                  l10n.tabFaces(p.faceCount),
+                ),
+                (_ProfileMediaKind.bodies, 'tab-bodies', l10n.tabBodies),
+              ])
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: ChoiceChip(
+                    key: Key(key),
+                    label: Text(label),
+                    showCheckmark: false,
+                    selected: _selection == kind,
+                    onSelected: (_) => setState(() => _selection = kind),
+                  ),
+                ),
+            ],
           ),
         ),
         Expanded(
-          child: MediaGrid(
-            columns: 4,
-            filter: MediaFilter(personId: widget.personId, kind: _kind),
-            onContextMenu: p == null
-                ? null
-                : (item, select) => showPersonMediaActionSheet(
-                    context,
-                    person: p,
-                    item: item,
-                    mediaKind: _kind,
-                    onSelectMultiple: select,
-                  ),
-            empty: EmptyState(
-              icon: Icons.photo_outlined,
-              title: AppLocalizations.of(context).noPhotosOfPerson,
+          child: switch (_selection) {
+            _ProfileMediaKind.faces => FaceGrid(personId: p.id, kind: p.kind),
+            _ProfileMediaKind.bodies => _BodiesTab(
+              personId: p.id,
+              kind: p.kind,
             ),
-          ),
+            _ => MediaGrid(
+              columns: 4,
+              filter: MediaFilter(personId: p.id, kind: mediaKind),
+              onContextMenu: (item, select) => showPersonMediaActionSheet(
+                context,
+                person: p,
+                item: item,
+                mediaKind: mediaKind,
+                onSelectMultiple: select,
+              ),
+              empty: EmptyState(
+                icon: Icons.photo_outlined,
+                title: l10n.noPhotosOfPerson,
+              ),
+            ),
+          },
         ),
       ],
     );
@@ -899,10 +1216,13 @@ class _PersonModels extends ConsumerWidget {
         .where((r) => r.personId == personId)
         .toList();
     return ListView(
-      padding: const EdgeInsets.all(20),
+      shrinkWrap: true,
+      primary: false,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(12),
       children: [
         Text('Trained models', style: Theme.of(context).textTheme.titleMedium),
-        if (models.isLoading) const LoadingBox(),
+        if (models.isLoading) const TonalSkeleton.list(count: 2),
         if (models.hasError)
           RetryState(onRetry: () => ref.invalidate(lorasProvider)),
         if (models.hasValue && ownedModels.isEmpty)
@@ -960,7 +1280,7 @@ class _PersonModels extends ConsumerWidget {
             'Training tasks',
             style: Theme.of(context).textTheme.titleMedium,
           ),
-          if (jobs.isLoading) const LoadingBox(),
+          if (jobs.isLoading) const TonalSkeleton.list(count: 2),
           if (jobs.hasError)
             RetryState(onRetry: () => ref.invalidate(jobsProvider)),
           SelectionCollection<JobRow>(
@@ -994,7 +1314,7 @@ class _PersonModels extends ConsumerWidget {
             ownedDatasets.isNotEmpty) ...[
           const SizedBox(height: 20),
           Text('Datasets', style: Theme.of(context).textTheme.titleMedium),
-          if (datasets.isLoading) const LoadingBox(),
+          if (datasets.isLoading) const TonalSkeleton.list(count: 2),
           if (datasets.hasError)
             RetryState(onRetry: () => ref.invalidate(datasetsProvider)),
           SelectionCollection<DatasetRow>(
@@ -1049,19 +1369,6 @@ class _PersonModels extends ConsumerWidget {
             ),
           ),
         ],
-        FilledButton.tonalIcon(
-          onPressed: () => context.push('${Routes.studioCuration}/$personId'),
-          icon: const Icon(Icons.auto_awesome),
-          label: const Text('Prepare training (Auto-Select ⚡)'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const Key('person-train-dfm'),
-          onPressed: () =>
-              context.push('${Routes.studioRefaceTrainDfm}?personId=$personId'),
-          icon: const Icon(Icons.smart_display_outlined),
-          label: Text(AppLocalizations.of(context).dfmTrainVideoModelAction),
-        ),
       ],
     );
   }
@@ -1075,7 +1382,7 @@ class _SavedIdentities extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sets = ref.watch(identitySetsProvider);
     return sets.when(
-      loading: () => const LoadingBox(),
+      loading: () => const TonalSkeleton.list(count: 2),
       error: (_, _) =>
           RetryState(onRetry: () => ref.invalidate(identitySetsProvider)),
       data: (items) {
@@ -1085,6 +1392,7 @@ class _SavedIdentities extends ConsumerWidget {
         }
         return SelectionCollection<IdentitySetRow>(
           name: 'saved-identities',
+          embedded: true,
           items: owned,
           idOf: (i) => i.id,
           actions: (_) => [
@@ -1105,7 +1413,7 @@ class _SavedIdentities extends ConsumerWidget {
               },
             ),
           ],
-          builder: (context, selection) => ListView(
+          builder: (context, selection) => Column(
             children: [
               for (final item in owned)
                 selection.tile(
@@ -1246,7 +1554,7 @@ class _IdentitySetEditorState extends ConsumerState<_IdentitySetEditor> {
       ),
     ),
     body: _loading
-        ? const LoadingBox()
+        ? const TonalSkeleton.list(count: 2)
         : ListView(
             padding: const EdgeInsets.all(20),
             children: [

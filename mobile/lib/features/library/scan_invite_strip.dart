@@ -5,68 +5,63 @@ import '../../domain/scan/scan_state.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 
-/// L1 — ScanInviteStrip: Banner shown when unanalyzed media exist and no scan is active.
-/// Disappears when a scan is active, replaced by ActivityPill.
-class ScanInviteStrip extends ConsumerWidget {
+class ScanInviteStrip extends ConsumerStatefulWidget {
   const ScanInviteStrip({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ScanInviteStrip> createState() => _ScanInviteStripState();
+}
+
+class _ScanInviteStripState extends ConsumerState<ScanInviteStrip> {
+  var _dismissed = false;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final counts = ref.watch(scanCountsProvider).value;
-    final scanProgress = ref.watch(scanProgressProvider).value;
-
-    final isScanning =
-        (scanProgress?.isActive ?? false) ||
-        (scanProgress?.phase != null && scanProgress!.phase != ScanPhase.idle);
-
-    if (isScanning || counts == null || counts.pending <= 0) {
+    final pending = ref.watch(scanCountsProvider).value?.pending ?? 0;
+    final scan = ref.watch(scanProgressProvider).value;
+    if (_dismissed ||
+        pending == 0 ||
+        (scan != null &&
+            scan.phase != ScanPhase.idle &&
+            scan.phase != ScanPhase.completed)) {
       return const SizedBox.shrink();
     }
 
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Container(
-      key: const Key('scan-invite-strip'),
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: colorScheme.primaryContainer.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colorScheme.primary.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.auto_awesome, color: colorScheme.primary, size: 24),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${counts.pending} unanalyzed items',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: Material(
+        key: const Key('scan-invite-strip'),
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          height: 44,
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l10n.libraryUnanalyzedItems(pending),
+                  style: theme.textTheme.labelMedium,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                 ),
-                Text(
-                  'Analyze to recognize faces and bodies',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
+              ),
+              TextButton(
+                key: const Key('scan-invite-start'),
+                onPressed: () => ref.read(scanEngineProvider).start(),
+                child: Text(l10n.scanNow),
+              ),
+              IconButton(
+                key: const Key('scan-invite-dismiss'),
+                tooltip: l10n.close,
+                onPressed: () => setState(() => _dismissed = true),
+                icon: const Icon(Icons.close, size: 18),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          FilledButton.tonal(
-            key: const Key('scan-invite-start'),
-            onPressed: () => ref.read(scanEngineProvider).start(),
-            child: Text(l10n.scanNow),
-          ),
-        ],
+        ),
       ),
     );
   }

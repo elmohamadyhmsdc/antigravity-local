@@ -86,7 +86,11 @@ void main() {
         );
         await _settle(tester);
 
-        await tester.tap(find.byKey(const Key('person-purity-split')));
+        await tester.tap(find.text('Identity & models'));
+        await tester.pumpAndSettle();
+        final purity = find.byKey(const Key('person-identity-purity'));
+        await tester.ensureVisible(purity);
+        await tester.tap(purity);
         await _settle(tester);
 
         expect(find.byKey(const Key('purity-core-card')), findsOneWidget);
@@ -113,48 +117,47 @@ void main() {
       session: testSession,
     );
 
-    appTest(
-      'supports Not this person and Keep actions on intruder groups',
-      (tester, env) async {
-        final vecA = unitVec(70);
-        final vecB = _ortho(vecA, 80);
-        final vecC = _ortho(vecB, 90);
-        final vecD = _ortho(vecA, 95);
-        final sara = await seedPerson(env.db, name: 'Sara');
-        final repo = PeopleRepository(env.db, FileStore(env.tmp));
+    appTest('supports Not this person and Keep actions on intruder groups', (
+      tester,
+      env,
+    ) async {
+      final vecA = unitVec(70);
+      final vecB = _ortho(vecA, 80);
+      final vecC = _ortho(vecB, 90);
+      final vecD = _ortho(vecA, 95);
+      final sara = await seedPerson(env.db, name: 'Sara');
+      final repo = PeopleRepository(env.db, FileStore(env.tmp));
 
-        final a1 = await seedFace(env.db, personId: sara, embedding: vecA);
-        await seedFace(
-          env.db,
-          personId: sara,
-          embedding: _withCosine(vecA, vecC, 0.93),
-        );
-        await repo.confirmFaces([a1], sara);
+      final a1 = await seedFace(env.db, personId: sara, embedding: vecA);
+      await seedFace(
+        env.db,
+        personId: sara,
+        embedding: _withCosine(vecA, vecC, 0.93),
+      );
+      await repo.confirmFaces([a1], sara);
 
-        final b1 = await seedFace(env.db, personId: sara, embedding: vecB);
-        final b2 = await seedFace(
-          env.db,
-          personId: sara,
-          embedding: _withCosine(vecB, vecD, 0.94),
-        );
+      final b1 = await seedFace(env.db, personId: sara, embedding: vecB);
+      final b2 = await seedFace(
+        env.db,
+        personId: sara,
+        embedding: _withCosine(vecB, vecD, 0.94),
+      );
 
-        await env.pump(
-          tester,
-          extra: [
-            initialLocationProvider.overrideWithValue('/people/$sara/purity'),
-          ],
-        );
-        await _settle(tester);
+      await env.pump(
+        tester,
+        extra: [
+          initialLocationProvider.overrideWithValue('/people/$sara/purity'),
+        ],
+      );
+      await _settle(tester);
 
-        expect(find.byKey(const Key('purity-intruder-0')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('purity-reject-0')));
-        await _settle(tester);
+      expect(find.byKey(const Key('purity-intruder-0')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('purity-reject-0')));
+      await _settle(tester);
 
-        expect(find.byKey(const Key('purity-clean-state')), findsOneWidget);
-        final rejections = await env.db.select(env.db.faceRejections).get();
-        expect(rejections.map((r) => r.faceId).toSet(), {b1, b2});
-      },
-      session: testSession,
-    );
+      expect(find.byKey(const Key('purity-clean-state')), findsOneWidget);
+      final rejections = await env.db.select(env.db.faceRejections).get();
+      expect(rejections.map((r) => r.faceId).toSet(), {b1, b2});
+    }, session: testSession);
   });
 }

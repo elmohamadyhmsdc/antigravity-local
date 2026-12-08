@@ -23,12 +23,15 @@ void main() {
         tester,
         extra: [initialLocationProvider.overrideWithValue('/people/$person')],
       );
-      await tester.tap(find.text('Identity'));
+      await tester.tap(find.text('Identity & models'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Saved identities'));
-      await tester.tap(find.text('Saved identities'));
+      final saved = find.text('Saved identities');
+      await revealForTap(tester, saved);
+      await tester.tap(saved);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Edit identity'));
+      final edit = find.byTooltip('Edit identity');
+      await revealForTap(tester, edit);
+      await tester.tap(edit);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Updated');
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Face $second'));

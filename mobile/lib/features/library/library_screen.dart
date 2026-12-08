@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../core/router.dart';
 import '../../data/repositories/media_queries.dart';
 import '../../data/repositories/people_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
-import '../../ui/collection/filter_bar.dart';
 import '../../ui/collection/segmented_bar.dart';
 import '../../ui/scaffolds/tab_root_scaffold.dart';
 import '../shared/crop_image.dart';
@@ -221,105 +218,124 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final l10n = AppLocalizations.of(context);
     final density = ref.watch(galleryDensityProvider);
 
+    final activeFilters = <(String, MediaFilter)>[
+      if (_filter.kind != null)
+        (
+          _filter.kind == 'photo' ? l10n.statPhotos : l10n.statVideos,
+          _filter.copyWith(clearKind: true),
+        ),
+      if (_filter.scan != ScanFilter.all)
+        (
+          switch (_filter.scan) {
+            ScanFilter.scanned => l10n.filterScanned,
+            ScanFilter.unscanned => l10n.filterNotScanned,
+            ScanFilter.failed => l10n.filterFailed,
+            ScanFilter.all => l10n.filterAll,
+          },
+          _filter.copyWith(scan: ScanFilter.all),
+        ),
+      if (_filter.hasFaces == true)
+        (l10n.filterHasFaces, _filter.copyWith(clearHasFaces: true)),
+      if (_filter.personId case final id?)
+        (
+          personNameOf(l10n, id, {
+            for (final person
+                in ref.watch(peopleProvider).value ?? const <PersonSummary>[])
+              person.id: person,
+          }),
+          _filter.copyWith(clearPerson: true),
+        ),
+    ];
+
     return TabRootScaffold(
-      title: const Text('Gallery'),
+      title: Text(l10n.tabPhotos),
       primaryAction: IconButton(
         key: const Key('library-filters-toggle'),
-        tooltip: 'Filters',
+        tooltip: l10n.peopleFilters,
         icon: Badge(
-          isLabelVisible: !_filter.isDefault,
-          smallSize: 8,
+          isLabelVisible: activeFilters.isNotEmpty,
+          label: Text('${activeFilters.length}'),
           child: const Icon(Icons.tune),
         ),
-        onPressed: _openFilters,
+        onPressed: () {
+          if (_tab != 0) setState(() => _tab = 0);
+          _openFilters();
+        },
       ),
-      onSettingsTap: () => context.push(Routes.settings),
       body: Column(
         children: [
           SegmentedBar<int>(
             key: const Key('library-tabs'),
-            segments: const [
+            segments: [
               SegmentItem(
                 value: 0,
-                label: 'Photos',
+                label: l10n.tabPhotos,
                 icon: Icons.photo_outlined,
               ),
               SegmentItem(
                 value: 1,
-                label: 'Folders',
+                label: l10n.libraryAlbums,
                 icon: Icons.folder_outlined,
               ),
             ],
             selected: _tab,
             onSelected: (i) => setState(() => _tab = i),
           ),
-          if (_tab == 0) const ScanInviteStrip(),
-          if (_tab == 0 && !_filter.isDefault)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          Visibility(
+            visible: _tab == 0,
+            maintainState: true,
+            child: const ScanInviteStrip(),
+          ),
+          if (_tab == 0 && activeFilters.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  Expanded(
-                    child: FilterBar(
-                      filters: [
-                        if (_filter.kind != null)
-                          FilterSpec(
-                            key: 'kind',
-                            label: _filter.kind!,
-                            options: const [],
-                            currentValue: _filter.kind,
-                          ),
-                        if (_filter.scan != ScanFilter.all)
-                          FilterSpec(
-                            key: 'scan',
-                            label: _filter.scan.name,
-                            options: const [],
-                            currentValue: _filter.scan,
-                          ),
-                        if (_filter.hasFaces == true)
-                          const FilterSpec(
-                            key: 'faces',
-                            label: 'Faces',
-                            options: [],
-                            currentValue: true,
-                          ),
-                        if (_filter.personId != null)
-                          FilterSpec(
-                            key: 'person',
-                            label: 'Person',
-                            options: const [],
-                            currentValue: _filter.personId,
-                          ),
-                      ],
-                      onFilterChanged: (_, _) {},
+                  for (final (label, without) in activeFilters)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: InputChip(
+                        label: Text(label),
+                        onDeleted: () => setState(() => _filter = without),
+                      ),
                     ),
-                  ),
-                  TextButton.icon(
+                  TextButton(
                     key: const Key('library-clear-filters'),
                     onPressed: () =>
                         setState(() => _filter = const MediaFilter()),
-                    icon: const Icon(Icons.filter_alt_off_outlined, size: 16),
-                    label: Text(l10n.clearFilters),
+                    child: Text(l10n.clearFilters),
                   ),
                 ],
               ),
             ),
           Expanded(
-            child: _tab == 1
-                ? const GalleryFolders()
-                : _filter.isDefault
-                ? const NativeGallery()
-                : MediaGrid(
-                    columns: density,
-                    filter: _filter,
-                    empty: EmptyState(
-                      icon: Icons.filter_alt_off_outlined,
-                      title: l10n.noPhotosMatch,
-                      actionLabel: l10n.clearFilters,
-                      onAction: () =>
-                          setState(() => _filter = const MediaFilter()),
-                    ),
-                  ),
+            child: IndexedStack(
+              index: _tab,
+              sizing: StackFit.expand,
+              children: [
+                IndexedStack(
+                  index: _filter.isDefault ? 0 : 1,
+                  sizing: StackFit.expand,
+                  children: [
+                    const NativeGallery(),
+                    if (!_filter.isDefault)
+                      MediaGrid(
+                        columns: density,
+                        filter: _filter,
+                        empty: EmptyState(
+                          icon: Icons.filter_alt_off_outlined,
+                          title: l10n.noPhotosMatch,
+                          actionLabel: l10n.clearFilters,
+                          onAction: () =>
+                              setState(() => _filter = const MediaFilter()),
+                        ),
+                      ),
+                  ],
+                ),
+                const GalleryFolders(),
+              ],
+            ),
           ),
         ],
       ),

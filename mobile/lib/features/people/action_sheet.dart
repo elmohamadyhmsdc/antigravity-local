@@ -9,8 +9,10 @@ class PeopleMenuAction {
     this.id,
     this.icon, {
     this.destructive = false,
+    this.key,
     this.label,
   });
+  final Key? key;
   final String id;
   final IconData icon;
   final bool destructive;
@@ -23,6 +25,7 @@ Future<String?> showPeopleActionSheet(
   String? cropPath,
   String? subtitle,
   required List<PeopleMenuAction> actions,
+  List<String>? primaryActionIds,
 }) => showModalBottomSheet<String>(
   context: context,
   useSafeArea: true,
@@ -31,7 +34,7 @@ Future<String?> showPeopleActionSheet(
   builder: (context) {
     final l = AppLocalizations.of(context);
     Widget tile(PeopleMenuAction a) => ListTile(
-      key: Key('people-action-${a.id}'),
+      key: a.key ?? Key('people-action-${a.id}'),
       leading: Icon(
         a.icon,
         color: a.destructive ? Theme.of(context).colorScheme.error : null,
@@ -57,12 +60,16 @@ Future<String?> showPeopleActionSheet(
       'select',
       'rename',
       'suggestions',
+      'rescan',
       'assign',
       'similar',
     ];
     final quick = <PeopleMenuAction>[];
     if (actions.length <= 5) quick.addAll(regular);
-    for (final id in actions.length <= 5 ? const <String>[] : quickOrder) {
+    for (final id
+        in actions.length <= 5
+            ? const <String>[]
+            : primaryActionIds ?? quickOrder) {
       final action = regular.where((a) => a.id == id).firstOrNull;
       if (action != null && quick.length < 3) quick.add(action);
     }
@@ -70,6 +77,7 @@ Future<String?> showPeopleActionSheet(
     const organize = {
       'setGroup',
       'organizeMedia',
+      'moveFolder',
       'hide',
       'show',
       'pin',

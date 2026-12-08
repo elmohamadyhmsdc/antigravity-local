@@ -43,14 +43,19 @@ void main() {
 
       await env.pump(
         tester,
-        extra: [initialLocationProvider.overrideWithValue('/reface?person=$person')],
+        extra: [
+          initialLocationProvider.overrideWithValue('/reface?person=$person'),
+        ],
       );
       await pickRefaceTarget(tester);
       await tester.tap(find.byKey(const Key('target-face-0')));
       await tester.pumpAndSettle();
       await next(tester);
 
-      expect(find.byKey(const Key('reface-train-face-lora-cta')), findsOneWidget);
+      expect(
+        find.byKey(const Key('reface-train-face-lora-cta')),
+        findsOneWidget,
+      );
       expect(find.text('Train Face LoRA (~20 min)'), findsOneWidget);
     },
     session: testSession,
@@ -74,15 +79,17 @@ void main() {
           Uint8List.fromList([1, 2, 3, 4]),
         ),
       );
-      await env.db.into(env.db.loras).insert(
-        LorasCompanion.insert(
-          id: 'lora_face_1',
-          personId: Value(person),
-          path: 'loras/face_sara.safetensors',
-          triggerWord: 'sks_sara',
-          createdAt: 100,
-        ),
-      );
+      await env.db
+          .into(env.db.loras)
+          .insert(
+            LorasCompanion.insert(
+              id: 'lora_face_1',
+              personId: Value(person),
+              path: 'loras/face_sara.safetensors',
+              triggerWord: 'sks_sara',
+              createdAt: 100,
+            ),
+          );
       env.targetPicker = () async => RefaceTarget.photo(tinyPng);
 
       await env.pump(
@@ -107,17 +114,19 @@ void main() {
       await tester.pumpAndSettle();
       await next(tester);
 
-      // Select Photorealistic (Face LoRA) mode
-      final modePicker = find.byKey(const ValueKey('identity-source-photos'));
-      await tester.ensureVisible(modePicker);
-      await tester.tap(modePicker);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Photorealistic (Face LoRA)').last);
-      await tester.pumpAndSettle();
+      expect(
+        find.text('Smart Auto · Photorealistic (Face LoRA)'),
+        findsOneWidget,
+      );
 
       expect(find.byKey(const Key('reface-photo-lora-picker')), findsOneWidget);
       await next(tester);
 
+      expect(find.byKey(const Key('reface-lora-strength')), findsNothing);
+      final pro = find.text('Pro Settings');
+      await tester.ensureVisible(pro);
+      await tester.tap(pro);
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('reface-lora-strength')), findsOneWidget);
       expect(find.byKey(const Key('reface-lora-weight')), findsOneWidget);
       expect(find.byKey(const Key('reface-lora-hybrid-swap')), findsOneWidget);
@@ -154,9 +163,9 @@ void main() {
       expect(params['target_faces'], hasLength(1));
       expect((params['source_faces'] as List), hasLength(1));
 
-      final ctx = jsonDecode(
-        (await env.db.setting('artifact.context.${job.id}'))!,
-      ) as Map<String, dynamic>;
+      final ctx =
+          jsonDecode((await env.db.setting('artifact.context.${job.id}'))!)
+              as Map<String, dynamic>;
       expect(ctx['executionEngine'], 'reface_photo_lora');
       expect(ctx['modelId'], 'lora_face_1');
     },

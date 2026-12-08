@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/grouping/magic_organize.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../library_providers.dart';
 import '../../studio_providers.dart';
@@ -44,89 +45,109 @@ class ActivityJob extends ActivityState {
   final String status;
 }
 
+enum ActivityUpgradeKind { faces, bodies }
+
+class ActivityUpgrade extends ActivityState {
+  const ActivityUpgrade({
+    required this.kind,
+    required this.processed,
+    required this.total,
+  });
+
+  final ActivityUpgradeKind kind;
+  final int processed;
+  final int total;
+
+  double get progress => total > 0 ? (processed / total).clamp(0, 1) : 0;
+}
+
+class ActivityOrganizing extends ActivityState {
+  const ActivityOrganizing(this.progress);
+
+  final MagicOrganizeProgress progress;
+}
+
 class ActivityMultiple extends ActivityState {
   const ActivityMultiple({
-    required this.primaryDescription,
+    this.primaryDescription,
+    this.primary,
     required this.extraCount,
   });
 
-  final String primaryDescription;
+  final String? primaryDescription;
+  final ActivityState? primary;
   final int extraCount;
 }
 
 class ActivityFailed extends ActivityState {
   const ActivityFailed({required this.message, this.jobId});
 
-  final String message;
+  final String? message;
   final String? jobId;
 }
 
+final magicOrganizeProgressProvider =
+    NotifierProvider<MagicOrganizeProgressNotifier, MagicOrganizeProgress?>(
+      MagicOrganizeProgressNotifier.new,
+    );
+
+class MagicOrganizeProgressNotifier extends Notifier<MagicOrganizeProgress?> {
+  @override
+  MagicOrganizeProgress? build() => null;
+
+  void update(MagicOrganizeProgress? progress) => state = progress;
+}
+
+bool _isActiveJob(JobRow job) => switch (job.status) {
+  'uploading' || 'queued' || 'running' || 'downloading' => true,
+  _ => false,
+};
+
+final activeTasksProvider = Provider<List<ActivityState>>((ref) {
+  final scan = ref.watch(scanProgressProvider).value;
+  final jobs = ref.watch(jobsProvider).value ?? const <JobRow>[];
+  final faces = ref.watch(glintBackfillProgressProvider).value;
+  final bodies = ref.watch(bodyBackfillProgressProvider).value;
+  final organize = ref.watch(magicOrganizeProgressProvider);
+
+  return [
+    if (scan != null && scan.isActive)
+      ActivityScanning(done: scan.done, total: scan.total, phase: scan.phase),
+    if (organize != null) ActivityOrganizing(organize),
+    if (faces != null && faces.running)
+      ActivityUpgrade(
+        kind: ActivityUpgradeKind.faces,
+        processed: faces.processed,
+        total: faces.total,
+      ),
+    if (bodies != null && bodies.running)
+      ActivityUpgrade(
+        kind: ActivityUpgradeKind.bodies,
+        processed: bodies.processed,
+        total: bodies.total,
+      ),
+    for (final job in jobs.where(_isActiveJob))
+      ActivityJob(
+        id: job.id,
+        type: job.type,
+        progress: job.progress,
+        status: job.status,
+      ),
+  ];
+});
+
 final activityStateProvider = Provider<ActivityState>((ref) {
-  final scanAsync = ref.watch(scanProgressProvider);
-  final jobsAsync = ref.watch(jobsProvider);
+  final tasks = ref.watch(activeTasksProvider);
+  if (tasks.length > 1) {
+    return ActivityMultiple(primary: tasks.first, extraCount: tasks.length - 1);
+  }
+  if (tasks.isNotEmpty) return tasks.single;
 
-  final scan = scanAsync.value;
-  final jobs = jobsAsync.value ?? const <JobRow>[];
-
-  // 1. Check active scan
-  final isScanActive = scan != null && scan.isActive;
-
-  // 2. Active jobs (uploading, queued, running, downloading)
-  final activeJobs = jobs.where((j) {
-    return j.status == 'uploading' ||
-        j.status == 'queued' ||
-        j.status == 'running' ||
-        j.status == 'downloading';
-  }).toList();
-
-  // 3. Unacknowledged failures
-  final unacknowledgedFailedJobs = jobs.where((j) {
-    return (j.status == 'failed' || j.status == 'lost') && !j.acknowledged;
-  }).toList();
-
-  final int scanCount = isScanActive ? 1 : 0;
-  final int activeJobCount = activeJobs.length;
-  final int totalActiveCount = scanCount + activeJobCount;
-
-  if (totalActiveCount > 1) {
-    String primary;
-    if (isScanActive) {
-      primary = 'Scanning (${scan.done}/${scan.total})';
-    } else {
-      final first = activeJobs.first;
-      primary = '${first.type} ${(first.progress * 100).toInt()}%';
+  final jobs = ref.watch(jobsProvider).value ?? const <JobRow>[];
+  for (final job in jobs) {
+    if ((job.status == 'failed' || job.status == 'lost') && !job.acknowledged) {
+      return ActivityFailed(message: job.error, jobId: job.id);
     }
-    return ActivityMultiple(
-      primaryDescription: primary,
-      extraCount: totalActiveCount - 1,
-    );
   }
-
-  if (isScanActive) {
-    return ActivityScanning(
-      done: scan.done,
-      total: scan.total,
-      phase: scan.phase,
-    );
-  }
-
-  if (activeJobs.isNotEmpty) {
-    final job = activeJobs.first;
-    return ActivityJob(
-      id: job.id,
-      type: job.type,
-      progress: job.progress,
-      status: job.status,
-    );
-  }
-
-  if (unacknowledgedFailedJobs.isNotEmpty) {
-    final failed = unacknowledgedFailedJobs.first;
-    return ActivityFailed(
-      message: failed.error ?? 'Job failed',
-      jobId: failed.id,
-    );
-  }
-
   return const ActivityIdle();
 });

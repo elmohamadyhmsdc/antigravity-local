@@ -6,6 +6,11 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/router.dart';
+import '../../l10n/app_localizations.dart';
+import '../../ui/feedback/tonal_skeleton.dart';
 
 import '../../data/repositories/artifact_context.dart';
 import '../../data/repositories/media_queries.dart';
@@ -468,8 +473,39 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
     }
   }
 
+  Future<void> _pickPhoto() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final photo = await ref.read(photoPickerProvider).pickPhoto();
+      if (!mounted || photo == null) return;
+      _contextMediaId = null;
+      _contextAssetId = null;
+      await _setPhoto(photo);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _openRestyle() {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final mediaId = _contextMediaId;
+    router.push(
+      mediaId == null ? Routes.restyle : '${Routes.restyle}?media=$mediaId',
+      extra: mediaId == null ? _photoBytes : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final l10n =
+        Localizations.of<AppLocalizations>(context, AppLocalizations) ??
+        lookupAppLocalizations(const Locale('en'));
     final photo = _photoBytes;
     final decoded = _decodedPhoto;
     final result = _resultBytes;
@@ -477,7 +513,7 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('AI Photo Edit'),
+        title: Text(l10n.studioPhotoEdit),
         actions: [
           if (result != null && !_busy)
             TextButton.icon(
@@ -523,7 +559,16 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                   fit: StackFit.expand,
                   children: [
                     if (photo == null || decoded == null)
-                      const Center(child: CircularProgressIndicator())
+                      Center(
+                        child: _busy
+                            ? const TonalSkeleton.heroHeader()
+                            : FilledButton.tonalIcon(
+                                key: const Key('photo-edit-pick'),
+                                onPressed: _pickPhoto,
+                                icon: const Icon(Icons.photo_library_outlined),
+                                label: Text(l10n.photoEditChoosePhoto),
+                              ),
+                      )
                     else if (result != null && !_showOriginal)
                       Image.memory(result, fit: BoxFit.contain)
                     else
@@ -536,39 +581,21 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                           );
                         },
                       ),
-
-                    // Progress Overlay
-                    if (_busy)
-                      Container(
-                        color: Colors.black54,
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircularProgressIndicator(
-                              value: _progress > 0 ? _progress : null,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              _progressText,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                              ),
-                            ),
-                            if (_pendingJob != null)
-                              FilledButton.tonal(
-                                onPressed: _pausing ? null : _pauseEdit,
-                                child: const Text('Pause edit'),
-                              ),
-                          ],
-                        ),
-                      ),
                   ],
                 ),
               ),
 
+            if (_busy && _progressText.isNotEmpty)
+              ListTile(
+                title: Text(_progressText),
+                subtitle: LinearProgressIndicator(value: _progress.clamp(0, 1)),
+                trailing: _pendingJob == null
+                    ? null
+                    : TextButton(
+                        onPressed: _pausing ? null : _pauseEdit,
+                        child: Text(l10n.pause),
+                      ),
+              ),
             // Bottom Controls
             if (result != null)
               _buildResultControls()
@@ -821,6 +848,9 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
 
   Widget _buildEditorControls() {
     final theme = Theme.of(context);
+    final l10n =
+        Localizations.of<AppLocalizations>(context, AppLocalizations) ??
+        lookupAppLocalizations(const Locale('en'));
     final scheme = theme.colorScheme;
     final caps = _operation == PhotoEditOperation.replace
         ? studioCapabilities(ref.watch(serverStatusProvider).value)
@@ -869,8 +899,7 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                     Expanded(
                       child: ChoiceChip(
                         key: const Key('op-remove'),
-                        avatar: const Icon(Icons.auto_fix_high, size: 16),
-                        label: const Center(child: Text('Remove / إزالة')),
+                        label: Center(child: Text(l10n.photoEditRemove)),
                         selected: _operation == PhotoEditOperation.remove,
                         showCheckmark: false,
                         shape: RoundedRectangleBorder(
@@ -890,8 +919,7 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                     Expanded(
                       child: ChoiceChip(
                         key: const Key('op-replace'),
-                        avatar: const Icon(Icons.psychology_outlined, size: 16),
-                        label: const Center(child: Text('Replace / استبدال')),
+                        label: Center(child: Text(l10n.photoEditReplace)),
                         selected: _operation == PhotoEditOperation.replace,
                         showCheckmark: false,
                         shape: RoundedRectangleBorder(
@@ -905,6 +933,14 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                             );
                           }
                         },
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: ActionChip(
+                        key: const Key('op-restyle'),
+                        label: Center(child: Text(l10n.studioRestyle)),
+                        onPressed: _busy ? null : _openRestyle,
                       ),
                     ),
                   ],

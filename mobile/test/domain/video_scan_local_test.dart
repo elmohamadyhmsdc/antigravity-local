@@ -102,6 +102,12 @@ class FramePc extends VideoPc implements MobileApi {
     String? prompt,
     bool highRes = true,
   }) => throw UnimplementedError();
+
+  @override
+  Future<FaceEmbeddingsV2Response> analyzeFaceEmbeddingsV2({
+    required List<Uint8List> crops,
+    List<List<List<double>>?> kps = const [],
+  }) => throw UnimplementedError();
 }
 
 /// The phone decoder: frame k of a 30 fps video is a one-byte "JPEG" holding k ~/ 15.

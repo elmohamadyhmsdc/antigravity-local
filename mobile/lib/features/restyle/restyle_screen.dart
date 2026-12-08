@@ -21,9 +21,15 @@ import '../shared/screen_layout.dart';
 import '../settings/background_screen.dart';
 
 class RestyleScreen extends ConsumerStatefulWidget {
-  const RestyleScreen({super.key, this.targetMediaId, this.targetDetectionId});
+  const RestyleScreen({
+    super.key,
+    this.targetMediaId,
+    this.targetDetectionId,
+    this.initialPhotoBytes,
+  });
   final int? targetMediaId;
   final int? targetDetectionId;
+  final Uint8List? initialPhotoBytes;
   @override
   ConsumerState<RestyleScreen> createState() => _RestyleScreenState();
 }
@@ -49,6 +55,11 @@ class _RestyleScreenState extends ConsumerState<RestyleScreen> {
     super.initState();
     if (widget.targetMediaId != null) {
       Future<void>.microtask(_loadContextTarget);
+    } else if (widget.initialPhotoBytes case final bytes?) {
+      _photo = bytes;
+      Future<void>.microtask(() {
+        if (mounted) return _detectCurrent();
+      });
     }
   }
 

@@ -29,8 +29,10 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 Future<void> _selectFace(WidgetTester tester, int id) async {
-  if (find.text('Identity').evaluate().isNotEmpty) {
-    await tester.tap(find.text('Identity'));
+  final faces = find.byKey(const Key('tab-faces'));
+  if (faces.evaluate().isNotEmpty) {
+    await tester.ensureVisible(faces);
+    await tester.tap(faces);
     await _settle(tester);
   }
   await tester.longPress(find.byKey(Key('face-$id')));
@@ -144,12 +146,13 @@ void main() {
         await tester.tap(find.byKey(Key('person-$sara')));
         await _settle(tester);
         expect(find.text('Media'), findsOneWidget);
-        expect(find.text('Models'), findsOneWidget);
-        await tester.tap(find.text('Identity'));
-        await _settle(tester);
+        expect(find.byType(TabBar), findsOneWidget);
+        expect(find.text('Identity & models'), findsOneWidget);
         expect(find.byKey(const Key('tab-faces')), findsOneWidget);
         expect(find.text('Faces (1)'), findsOneWidget);
         expect(find.text('Bodies'), findsOneWidget);
+        await tester.tap(find.text('Identity & models'));
+        await _settle(tester);
         expect(find.text('Suggestions'), findsOneWidget);
       },
       session: testSession,
@@ -273,11 +276,9 @@ void main() {
           extra: [initialLocationProvider.overrideWithValue('/people/$sara')],
         );
         await _settle(tester);
-        await tester.tap(find.text('Identity'));
+        await tester.tap(find.text('Identity & models'));
         await _settle(tester);
         await tester.ensureVisible(find.byKey(const Key('tab-suggestions')));
-        await tester.tap(find.byKey(const Key('tab-suggestions')));
-        await _settle(tester);
 
         expect(find.text('2 faces may be Sara'), findsOneWidget);
         expect(find.byKey(const Key('album-review-banner')), findsOneWidget);

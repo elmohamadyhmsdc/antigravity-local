@@ -200,8 +200,8 @@ Future<ServerStatus> checkServer(
   }
 }
 
-/// Polls the PC while something watches it. Invalidate to check right now.
-final serverStatusProvider = StreamProvider.autoDispose<ServerStatus>((ref) {
+/// Keeps the paired PC status warm across navigation. Invalidate to poll now.
+final serverStatusProvider = StreamProvider<ServerStatus>((ref) {
   final api = ref.watch(mobileApiProvider);
   final controller = StreamController<ServerStatus>();
   Timer? timer;

@@ -13,6 +13,7 @@ import 'package:antigravity_mobile/data/repositories/app_settings.dart';
 import 'package:antigravity_mobile/data/media/media_library.dart';
 import 'package:antigravity_mobile/data/media/scan_scope.dart';
 import 'package:antigravity_mobile/domain/scan/scan_state.dart';
+import 'package:antigravity_mobile/features/scan/scan_progress_card.dart';
 import 'package:antigravity_mobile/library_providers.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
@@ -145,7 +146,13 @@ void main() {
         '/sources',
         progress: const ScanProgress(phase: ScanPhase.preparing, found: 1234),
       );
-      expect(find.text('Listing your photos…'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ScanProgressCard),
+          matching: find.text('Listing your photos…'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('1234 photos found'), findsOneWidget);
     }, session: testSession);
 
@@ -234,26 +241,25 @@ void main() {
         'Your PC now uses a different face-recognition model than this library. Switch the PC back, or start a new library.',
       ),
     ]) {
-      appTest(
-        'paused (${reason.name}): says why and offers Resume',
-        (tester, env) async {
-          await _open(
-            tester,
-            env,
-            '/sources',
-            progress: ScanProgress(
-              phase: ScanPhase.paused,
-              pauseReason: reason,
-              total: 10,
-              done: 4,
-            ),
-          );
-          expect(find.text('Scan paused'), findsOneWidget);
-          expect(find.text(text), findsOneWidget);
-          expect(find.byKey(const Key('scan-resume')), findsOneWidget);
-        },
-        session: testSession,
-      );
+      appTest('paused (${reason.name}): says why and offers Resume', (
+        tester,
+        env,
+      ) async {
+        await _open(
+          tester,
+          env,
+          '/sources',
+          progress: ScanProgress(
+            phase: ScanPhase.paused,
+            pauseReason: reason,
+            total: 10,
+            done: 4,
+          ),
+        );
+        expect(find.text('Scan paused'), findsOneWidget);
+        expect(find.text(text), findsOneWidget);
+        expect(find.byKey(const Key('scan-resume')), findsOneWidget);
+      }, session: testSession);
     }
 
     appTest(
@@ -277,40 +283,39 @@ void main() {
       session: testSession,
     );
 
-    appTest(
-      'completed: the summary and a button to the decisions waiting',
-      (tester, env) async {
-        final sara = await seedPerson(env.db, name: 'Sara');
-        final face = await seedFace(env.db, seed: 1);
-        await env.db
-            .into(env.db.reviewMatches)
-            .insert(
-              ReviewMatchesCompanion.insert(
-                faceId: Value(face),
-                personId: sara,
-                score: 0.4,
-                margin: 0.1,
-                decision: 'suggest',
-              ),
-            );
-        await _open(
-          tester,
-          env,
-          '/sources',
-          progress: const ScanProgress(
-            phase: ScanPhase.completed,
-            total: 200,
-            done: 198,
-            failed: 2,
-            facesFound: 310,
-          ),
-        );
-        expect(find.text('Scan finished'), findsOneWidget);
-        expect(find.text('198 photos scanned · 310 new faces'), findsOneWidget);
-        expect(find.text('1 to review'), findsOneWidget);
-      },
-      session: testSession,
-    );
+    appTest('completed: the summary and a button to the decisions waiting', (
+      tester,
+      env,
+    ) async {
+      final sara = await seedPerson(env.db, name: 'Sara');
+      final face = await seedFace(env.db, seed: 1);
+      await env.db
+          .into(env.db.reviewMatches)
+          .insert(
+            ReviewMatchesCompanion.insert(
+              faceId: Value(face),
+              personId: sara,
+              score: 0.4,
+              margin: 0.1,
+              decision: 'suggest',
+            ),
+          );
+      await _open(
+        tester,
+        env,
+        '/sources',
+        progress: const ScanProgress(
+          phase: ScanPhase.completed,
+          total: 200,
+          done: 198,
+          failed: 2,
+          facesFound: 310,
+        ),
+      );
+      expect(find.text('Scan finished'), findsOneWidget);
+      expect(find.text('198 photos scanned · 310 new faces'), findsOneWidget);
+      expect(find.text('1 to review'), findsOneWidget);
+    }, session: testSession);
 
     appTest('idle: nothing is shown', (tester, env) async {
       await _open(tester, env, '/sources');
@@ -319,70 +324,57 @@ void main() {
   });
 
   group('S05 Sources', () {
-    appTest(
-      'albums come from the phone; choosing them is remembered',
-      (tester, env) async {
-        env.library.addAlbum(
-          const AlbumInfo(id: 'all', name: 'Recent', count: 540, isAll: true),
-          syntheticAssets(1),
-        );
-        env.library.addAlbum(
-          const AlbumInfo(id: 'cam', name: 'Camera', count: 480),
-          syntheticAssets(1),
-        );
-        env.library.addAlbum(
-          const AlbumInfo(id: 'shots', name: 'Screenshots', count: 1),
-          syntheticAssets(1),
-        );
-        await _open(tester, env, '/sources');
+    appTest('albums come from the phone; choosing them is remembered', (
+      tester,
+      env,
+    ) async {
+      env.library.addAlbum(
+        const AlbumInfo(id: 'all', name: 'Recent', count: 540, isAll: true),
+        syntheticAssets(1),
+      );
+      env.library.addAlbum(
+        const AlbumInfo(id: 'cam', name: 'Camera', count: 480),
+        syntheticAssets(1),
+      );
+      env.library.addAlbum(
+        const AlbumInfo(id: 'shots', name: 'Screenshots', count: 1),
+        syntheticAssets(1),
+      );
+      await _open(tester, env, '/sources');
 
-        expect(find.text('All photos & videos'), findsOneWidget);
-        expect(find.text('Camera'), findsOneWidget);
-        expect(find.text('480 items'), findsOneWidget);
-        expect(find.text('1 item'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('scan-start')),
-          200,
-        );
-        expect(find.text('Choose albums first'), findsOneWidget);
-        expect(
-          tester
-              .widget<FilledButton>(find.byKey(const Key('scan-start')))
-              .onPressed,
-          isNull,
-        );
+      expect(find.text('All photos & videos'), findsOneWidget);
+      expect(find.text('Camera'), findsOneWidget);
+      expect(find.text('480 items'), findsOneWidget);
+      expect(find.text('1 item'), findsOneWidget);
+      await tester.scrollUntilVisible(find.byKey(const Key('scan-start')), 200);
+      expect(find.text('Choose albums first'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('scan-start')))
+            .onPressed,
+        isNull,
+      );
 
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('album-cam')),
-          -200,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('album-cam')));
-        await _settle(tester);
-        expect((await env.settingsSnapshot()).albumIds, ['cam']);
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('scan-start')),
-          200,
-        );
-        expect(find.text('Scan now'), findsOneWidget);
-        expect(
-          tester
-              .widget<FilledButton>(find.byKey(const Key('scan-start')))
-              .onPressed,
-          isNotNull,
-        );
+      await tester.scrollUntilVisible(find.byKey(const Key('album-cam')), -200);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('album-cam')));
+      await _settle(tester);
+      expect((await env.settingsSnapshot()).albumIds, ['cam']);
+      await tester.scrollUntilVisible(find.byKey(const Key('scan-start')), 200);
+      expect(find.text('Scan now'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('scan-start')))
+            .onPressed,
+        isNotNull,
+      );
 
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('album-cam')),
-          -200,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('album-cam')));
-        await _settle(tester);
-        expect((await env.settingsSnapshot()).albumIds, isEmpty);
-      },
-      session: testSession,
-    );
+      await tester.scrollUntilVisible(find.byKey(const Key('album-cam')), -200);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('album-cam')));
+      await _settle(tester);
+      expect((await env.settingsSnapshot()).albumIds, isEmpty);
+    }, session: testSession);
 
     appTest(
       'select all chooses all individual albums allowing exclusion, and deselect all clears',
@@ -519,16 +511,15 @@ void main() {
       session: testSession,
     );
 
-    appTest(
-      'without photo access it explains and offers to ask again',
-      (tester, env) async {
-        env.library.access = false;
-        await _open(tester, env, '/sources');
-        expect(find.text('No photo access'), findsOneWidget);
-        expect(find.text('Allow photo access'), findsOneWidget);
-      },
-      session: testSession,
-    );
+    appTest('without photo access it explains and offers to ask again', (
+      tester,
+      env,
+    ) async {
+      env.library.access = false;
+      await _open(tester, env, '/sources');
+      expect(find.text('No photo access'), findsOneWidget);
+      expect(find.text('Allow photo access'), findsOneWidget);
+    }, session: testSession);
 
     appTest('the scan options are stored', (tester, env) async {
       env.library.addAlbum(
@@ -563,34 +554,41 @@ void main() {
   });
 
   group('S24 Settings', () {
-    appTest(
-      'quick faces action confirms and starts the face refresh scan',
-      (tester, env) async {
-        final caps = fixture('Capabilities.idle');
-        (caps['engines'] as Map)['face_only_scan'] = true;
-        env.api.capabilities_ = Capabilities.fromJson(caps);
-        env.api.analyzeResult = analysis();
-        await seedMedia(env.db);
-        await _open(tester, env, '/settings/library');
-        await _openSection(tester, 'library-matching-section');
-        final tile = find.byKey(const Key('settings-quick-face-scan'));
-        await revealForTap(tester, tile);
-        final engine = ProviderScope.containerOf(tester.element(tile))
-            .read(scanEngineProvider);
-        await tester.tap(tile);
-        await _settle(tester);
-        expect(find.textContaining('Short appearances between video samples'), findsOneWidget);
-        expect(env.api.analyzeCalls, isEmpty);
-        await tester.tap(find.text('Start face scan'));
-        for (var i = 0; i < 60 && engine.progress.phase != ScanPhase.completed; i++) {
-          await tester.pump(const Duration(milliseconds: 50));
-        }
-        expect(engine.progress.phase, ScanPhase.completed);
-        expect(engine.progress.refreshingFaces, isTrue);
-        expect(env.api.analyzeOptions.single.facesOnly, isTrue);
-      },
-      session: testSession,
-    );
+    appTest('quick faces action confirms and starts the face refresh scan', (
+      tester,
+      env,
+    ) async {
+      final caps = fixture('Capabilities.idle');
+      (caps['engines'] as Map)['face_only_scan'] = true;
+      env.api.capabilities_ = Capabilities.fromJson(caps);
+      env.api.analyzeResult = analysis();
+      await seedMedia(env.db);
+      await _open(tester, env, '/settings/library');
+      await _openSection(tester, 'library-matching-section');
+      final tile = find.byKey(const Key('settings-quick-face-scan'));
+      await revealForTap(tester, tile);
+      final engine = ProviderScope.containerOf(
+        tester.element(tile),
+      ).read(scanEngineProvider);
+      await tester.tap(tile);
+      await _settle(tester);
+      expect(
+        find.textContaining('Short appearances between video samples'),
+        findsOneWidget,
+      );
+      expect(env.api.analyzeCalls, isEmpty);
+      await tester.tap(find.text('Start face scan'));
+      for (
+        var i = 0;
+        i < 60 && engine.progress.phase != ScanPhase.completed;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(engine.progress.phase, ScanPhase.completed);
+      expect(engine.progress.refreshingFaces, isTrue);
+      expect(env.api.analyzeOptions.single.facesOnly, isTrue);
+    }, session: testSession);
 
     appTest(
       'library repair confirms before starting the photos and videos queue',
@@ -661,7 +659,9 @@ void main() {
       await _openSection(tester, 'library-matching-section');
       final entry = find.byKey(const Key('settings-grouping-repair'));
       final tile = find.byKey(const Key('settings-regroup-library'));
-      final rescan = find.byKey(const Key('settings-repair-library-identities'));
+      final rescan = find.byKey(
+        const Key('settings-repair-library-identities'),
+      );
       await revealForTap(tester, entry);
       expect(tile, findsNothing);
       expect(rescan, findsNothing);
@@ -833,24 +833,23 @@ void main() {
       session: testSession,
     );
 
-    appTest(
-      'it links to Sources, to Backup and shows the paired PC',
-      (tester, env) async {
-        await _open(tester, env, '/settings');
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('settings-pc')),
-          200,
-        );
-        expect(find.text('RTX-PC'), findsOneWidget);
-        expect(find.text('192.168.1.20:8443'), findsOneWidget);
-        await tester.ensureVisible(find.byKey(const Key('settings-backup')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('settings-backup')));
-        await _settle(tester);
-        expect(find.text('Backup & restore'), findsWidgets);
-      },
-      session: testSession,
-    );
+    appTest('it links to Sources, to Backup and shows the paired PC', (
+      tester,
+      env,
+    ) async {
+      await _open(tester, env, '/settings');
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings-pc')),
+        200,
+      );
+      expect(find.text('RTX-PC'), findsOneWidget);
+      expect(find.text('192.168.1.20:8443'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('settings-backup')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings-backup')));
+      await _settle(tester);
+      expect(find.text('Backup & restore'), findsWidgets);
+    }, session: testSession);
   });
 
   group('S26 Backup', () {
@@ -877,26 +876,25 @@ void main() {
       );
     }, session: testSession);
 
-    appTest(
-      'a library can be backed up, and the last backup time is shown',
-      (tester, env) async {
-        await seedFace(env.db, seed: 1);
-        await env.db.putSetting(
-          'backup.last_at',
-          '${DateTime(2026, 10, 1, 9, 5).millisecondsSinceEpoch}',
-        );
-        await _open(tester, env, '/backup');
-        expect(find.textContaining('Last backup'), findsOneWidget);
-        expect(
-          tester
-              .widget<FilledButton>(find.byKey(const Key('backup-export')))
-              .onPressed,
-          isNotNull,
-        );
-        expect(find.text('0 people · 1 faces · 0 photos'), findsOneWidget);
-      },
-      session: testSession,
-    );
+    appTest('a library can be backed up, and the last backup time is shown', (
+      tester,
+      env,
+    ) async {
+      await seedFace(env.db, seed: 1);
+      await env.db.putSetting(
+        'backup.last_at',
+        '${DateTime(2026, 10, 1, 9, 5).millisecondsSinceEpoch}',
+      );
+      await _open(tester, env, '/backup');
+      expect(find.textContaining('Last backup'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('backup-export')))
+            .onPressed,
+        isNotNull,
+      );
+      expect(find.text('0 people · 1 faces · 0 photos'), findsOneWidget);
+    }, session: testSession);
   });
 
   group('Home', () {
@@ -984,7 +982,9 @@ void main() {
     appTest(
       'shows upgraded count, ready badge, and runs batched backfill on tap',
       (tester, env) async {
-        final capsJson = Map<String, dynamic>.from(fixture('Capabilities.idle'));
+        final capsJson = Map<String, dynamic>.from(
+          fixture('Capabilities.idle'),
+        );
         capsJson['engines'] = {
           ...Map<String, dynamic>.from(capsJson['engines'] as Map),
           'face_glint_v2': true,
@@ -1017,8 +1017,11 @@ void main() {
         final card = find.byKey(const Key('settings-glint-upgrade'));
         await revealForTap(tester, card);
         expect(card, findsOneWidget);
-        expect(find.text('Upgrade face accuracy (GlintR100)'), findsOneWidget);
-        expect(find.text('GlintR100 ready'), findsOneWidget);
+        expect(find.text('Face accuracy boost'), findsOneWidget);
+        expect(
+          find.descendant(of: card, matching: find.text('Ready')),
+          findsOneWidget,
+        );
         expect(find.text('0 / 2 upgraded'), findsOneWidget);
 
         final startBtn = find.byKey(const Key('settings-glint-start'));

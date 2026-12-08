@@ -92,11 +92,15 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
         db.persons,
       )..where((p) => p.id.equals(id))).getSingleOrNull();
       if (person == null || person.kind != 'person') {
-        throw const FormatException('DFM training is available for people only.');
+        throw const FormatException(
+          'DFM training is available for people only.',
+        );
       }
       if (!mounted) return;
       final glintCount = faces
-          .where((f) => f.glintEmbedding != null && f.glintEmbedding!.isNotEmpty)
+          .where(
+            (f) => f.glintEmbedding != null && f.glintEmbedding!.isNotEmpty,
+          )
           .length;
       setState(() {
         _personId = id;
@@ -137,11 +141,11 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
       final target = await ref.read(refaceTargetPickerProvider)(source);
       if (target == null || !mounted) return;
       if (target.video == null) {
-        throw const FormatException('Choose a video file for SAEHD training.');
+        throw const FormatException(
+          'Choose a video file for target-specific training.',
+        );
       }
-      await ref
-          .read(aiMediaRepositoryProvider)
-          .requireOriginal(target.video!);
+      await ref.read(aiMediaRepositoryProvider).requireOriginal(target.video!);
       if (!mounted) return;
       setState(() => _targetVideo = target.video);
     } catch (e) {
@@ -262,9 +266,10 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
       await prepareBackgroundForWork(context, ref);
       if (!mounted) return;
 
-      final label = (_personName ?? 'person')
-          .trim()
-          .replaceAll(RegExp(r'\s+'), '_');
+      final label = (_personName ?? 'person').trim().replaceAll(
+        RegExp(r'\s+'),
+        '_',
+      );
       final jobId = await ref
           .read(studioRepositoryProvider)
           .enqueueBuildDfmFaceset(
@@ -324,7 +329,9 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
       return;
     }
     if (_architecture == 'saehd' && _targetVideo == null) {
-      setState(() => _error = 'Choose a target video for SAEHD training.');
+      setState(
+        () => _error = 'Choose a target video for target-specific training.',
+      );
       return;
     }
 
@@ -343,26 +350,26 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
       await prepareBackgroundForWork(context, ref);
       if (!mounted) return;
 
-      final batchSize = _resolution == 128
-          ? 8
-          : (_resolution == 192 ? 4 : 2);
-      final jobId = await ref.read(studioRepositoryProvider).enqueueTrainDfm(
-        serverId: caps.serverId,
-        params: {
-          'model_name': modelName,
-          'architecture': _architecture,
-          'resolution': _resolution,
-          'target_iterations': _iterations,
-          'batch_size': batchSize,
-        },
-        facesetZip: facesetFile,
-        targetVideo: _architecture == 'saehd' ? _targetVideo : null,
-        personId: personId,
-        context: ArtifactContext(
-          personId: personId,
-          executionEngine: 'train_dfm',
-        ),
-      );
+      final batchSize = _resolution == 128 ? 8 : (_resolution == 192 ? 4 : 2);
+      final jobId = await ref
+          .read(studioRepositoryProvider)
+          .enqueueTrainDfm(
+            serverId: caps.serverId,
+            params: {
+              'model_name': modelName,
+              'architecture': _architecture,
+              'resolution': _resolution,
+              'target_iterations': _iterations,
+              'batch_size': batchSize,
+            },
+            facesetZip: facesetFile,
+            targetVideo: _architecture == 'saehd' ? _targetVideo : null,
+            personId: personId,
+            context: ArtifactContext(
+              personId: personId,
+              executionEngine: 'train_dfm',
+            ),
+          );
       ref.read(jobTrackerProvider).start();
       if (mounted) {
         context.push('${Routes.jobs}/$jobId');
@@ -482,101 +489,115 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '2. ${l10n.dfmArchitectureLabel}',
-                  style: Theme.of(context).textTheme.titleMedium,
+                ExpansionTile(
+                  key: const PageStorageKey('dfm-pro-settings'),
+                  title: Text(l10n.refaceProSettings),
+                  subtitle: Text(
+                    _architecture == 'amp'
+                        ? l10n.dfmAnyVideo
+                        : l10n.dfmOneVideo,
+                  ),
+                  children: [
+                    Text(
+                      '2. ${l10n.dfmArchitectureLabel}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    SegmentedButton<String>(
+                      key: const Key('dfm-arch-selector'),
+                      segments: [
+                        ButtonSegment<String>(
+                          value: 'amp',
+                          label: Text(l10n.dfmArchAmp),
+                        ),
+                        ButtonSegment<String>(
+                          value: 'saehd',
+                          label: Text(l10n.dfmArchSaehd),
+                        ),
+                      ],
+                      selected: {_architecture},
+                      onSelectionChanged: _busy
+                          ? null
+                          : (s) {
+                              setState(() {
+                                _architecture = s.first;
+                                if (_personName != null) {
+                                  _nameController.text = _defaultModelName(
+                                    _personName,
+                                  );
+                                }
+                              });
+                            },
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _architecture == 'amp'
+                          ? l10n.dfmArchAmpDesc
+                          : l10n.dfmArchSaehdDesc,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (_architecture == 'saehd') ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        key: const Key('dfm-pick-target-video'),
+                        onPressed: _busy ? null : _pickTargetVideo,
+                        icon: const Icon(Icons.video_file_outlined),
+                        label: Text(
+                          _targetVideo == null
+                              ? l10n.dfmPickTargetVideo
+                              : _targetVideo!.uri.pathSegments.last,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Text(
+                      l10n.dfmResolutionLabel,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<int>(
+                      key: const Key('dfm-resolution-selector'),
+                      segments: const [
+                        ButtonSegment<int>(value: 128, label: Text('128px')),
+                        ButtonSegment<int>(value: 192, label: Text('192px')),
+                        ButtonSegment<int>(value: 224, label: Text('224px')),
+                      ],
+                      selected: {_resolution},
+                      onSelectionChanged: _busy
+                          ? null
+                          : (s) {
+                              setState(() {
+                                _resolution = s.first;
+                                if (_personName != null) {
+                                  _nameController.text = _defaultModelName(
+                                    _personName,
+                                  );
+                                }
+                              });
+                            },
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      l10n.dfmIterationsLabel,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<int>(
+                      key: const Key('dfm-iterations-selector'),
+                      segments: const [
+                        ButtonSegment<int>(value: 25000, label: Text('25k')),
+                        ButtonSegment<int>(value: 50000, label: Text('50k')),
+                        ButtonSegment<int>(value: 100000, label: Text('100k')),
+                      ],
+                      selected: {_iterations},
+                      onSelectionChanged: _busy
+                          ? null
+                          : (s) => setState(() => _iterations = s.first),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                 ),
                 const SizedBox(height: 12),
-                SegmentedButton<String>(
-                  key: const Key('dfm-arch-selector'),
-                  segments: [
-                    ButtonSegment<String>(
-                      value: 'amp',
-                      label: Text(l10n.dfmArchAmp),
-                    ),
-                    ButtonSegment<String>(
-                      value: 'saehd',
-                      label: Text(l10n.dfmArchSaehd),
-                    ),
-                  ],
-                  selected: {_architecture},
-                  onSelectionChanged: _busy
-                      ? null
-                      : (s) {
-                          setState(() {
-                            _architecture = s.first;
-                            if (_personName != null) {
-                              _nameController.text =
-                                  _defaultModelName(_personName);
-                            }
-                          });
-                        },
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _architecture == 'amp'
-                      ? l10n.dfmArchAmpDesc
-                      : l10n.dfmArchSaehdDesc,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                if (_architecture == 'saehd') ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const Key('dfm-pick-target-video'),
-                    onPressed: _busy ? null : _pickTargetVideo,
-                    icon: const Icon(Icons.video_file_outlined),
-                    label: Text(
-                      _targetVideo == null
-                          ? l10n.dfmPickTargetVideo
-                          : _targetVideo!.uri.pathSegments.last,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Text(
-                  l10n.dfmResolutionLabel,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: 8),
-                SegmentedButton<int>(
-                  key: const Key('dfm-resolution-selector'),
-                  segments: const [
-                    ButtonSegment<int>(value: 128, label: Text('128px')),
-                    ButtonSegment<int>(value: 192, label: Text('192px')),
-                    ButtonSegment<int>(value: 224, label: Text('224px')),
-                  ],
-                  selected: {_resolution},
-                  onSelectionChanged: _busy
-                      ? null
-                      : (s) {
-                          setState(() {
-                            _resolution = s.first;
-                            if (_personName != null) {
-                              _nameController.text =
-                                  _defaultModelName(_personName);
-                            }
-                          });
-                        },
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  l10n.dfmIterationsLabel,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: 8),
-                SegmentedButton<int>(
-                  key: const Key('dfm-iterations-selector'),
-                  segments: const [
-                    ButtonSegment<int>(value: 25000, label: Text('25k')),
-                    ButtonSegment<int>(value: 50000, label: Text('50k')),
-                    ButtonSegment<int>(value: 100000, label: Text('100k')),
-                  ],
-                  selected: {_iterations},
-                  onSelectionChanged: _busy
-                      ? null
-                      : (s) => setState(() => _iterations = s.first),
-                ),
-                const SizedBox(height: 16),
                 TextField(
                   key: const Key('dfm-model-name'),
                   controller: _nameController,
@@ -636,7 +657,7 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
           if (activeJobs.isNotEmpty) ...[
             const SizedBox(height: 20),
             Text(
-              'Active DFM tasks',
+              l10n.dfmActiveVideoTraining,
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),

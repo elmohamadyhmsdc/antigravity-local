@@ -159,19 +159,18 @@ void main() {
     expect(tappedDetection?.id, 10);
 
     // 2. Sections
-    expect(find.text('Who is here'), findsOneWidget);
+    expect(find.text('People in this file'), findsOneWidget);
     expect(find.byKey(const Key('inspector-person-100')), findsOneWidget);
     expect(find.byKey(const Key('inspector-unassigned-group')), findsOneWidget);
 
-    expect(find.text('Links'), findsOneWidget);
-    expect(find.text('Activities & Marks'), findsOneWidget);
+    expect(find.text('Links & marks'), findsOneWidget);
     expect(find.byKey(const Key('inspect-mark-tattoo')), findsOneWidget);
 
     expect(find.text('Create with AI'), findsOneWidget);
     expect(find.byKey(const Key('inspect-create-reface')), findsOneWidget);
     expect(find.byKey(const Key('inspect-create-restyle')), findsOneWidget);
 
-    expect(find.text('File info'), findsOneWidget);
+    expect(find.text('File details'), findsOneWidget);
     expect(find.textContaining('Faces checked'), findsOneWidget);
     expect(find.byKey(const Key('inspect-redetect')), findsOneWidget);
     expect(find.byKey(const Key('inspect-analyze-now')), findsOneWidget);

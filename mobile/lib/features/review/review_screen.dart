@@ -119,12 +119,7 @@ class ReviewScreen extends ConsumerWidget {
                 IconButton(
                   key: const Key('review-sort-now'),
                   tooltip: sorting ? l10n.sorting : l10n.magicOrganizeTitle,
-                  icon: sorting
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.auto_fix_high),
+                  icon: const Icon(Icons.auto_fix_high),
                   onPressed: sorting
                       ? null
                       : () => runMagicOrganize(context, ref),

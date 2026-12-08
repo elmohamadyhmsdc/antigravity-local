@@ -148,8 +148,9 @@ class LibraryRepository {
         ];
         for (final asset in chunk) {
           final row = rows[asset.id];
-          if (row == null || row.aiOrigin == null || row.width != null)
+          if (row == null || row.aiOrigin == null || row.width != null) {
             continue;
+          }
           final refreshed =
               await (_db.update(
                 _db.media,

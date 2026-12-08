@@ -8821,13 +8821,13 @@ abstract class AppLocalizations {
   /// No description provided for @dfmGlintPurityReady.
   ///
   /// In en, this message translates to:
-  /// **'GlintR100 dual-model purity active ({count} faces)'**
+  /// **'Enhanced face matching active ({count} faces)'**
   String dfmGlintPurityReady(int count);
 
   /// No description provided for @dfmArcFacePurity.
   ///
   /// In en, this message translates to:
-  /// **'ArcFace identity purity active'**
+  /// **'Standard face matching active'**
   String get dfmArcFacePurity;
 
   /// No description provided for @dfmArchitectureLabel.
@@ -9045,6 +9045,624 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'PC model'**
   String get refacePcDfmPrefix;
+
+  /// No description provided for @controlCenter.
+  ///
+  /// In en, this message translates to:
+  /// **'Control Center'**
+  String get controlCenter;
+
+  /// No description provided for @controlPcReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready'**
+  String get controlPcReady;
+
+  /// No description provided for @controlPcBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'Busy'**
+  String get controlPcBusy;
+
+  /// No description provided for @controlPcOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get controlPcOffline;
+
+  /// No description provided for @controlPcChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking connection'**
+  String get controlPcChecking;
+
+  /// No description provided for @controlActiveWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Active work'**
+  String get controlActiveWork;
+
+  /// No description provided for @controlNoActiveWork.
+  ///
+  /// In en, this message translates to:
+  /// **'No active work'**
+  String get controlNoActiveWork;
+
+  /// No description provided for @controlHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'View history and failed items'**
+  String get controlHistory;
+
+  /// No description provided for @navSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get navSearch;
+
+  /// No description provided for @searchLibraryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'People, outfits, or actions'**
+  String get searchLibraryHint;
+
+  /// No description provided for @searchEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan your library to discover collections'**
+  String get searchEmpty;
+
+  /// No description provided for @searchNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching people or collections'**
+  String get searchNoResults;
+
+  /// No description provided for @searchMovement.
+  ///
+  /// In en, this message translates to:
+  /// **'Poses & movement'**
+  String get searchMovement;
+
+  /// No description provided for @searchPoses.
+  ///
+  /// In en, this message translates to:
+  /// **'Poses'**
+  String get searchPoses;
+
+  /// No description provided for @searchGroupPoses.
+  ///
+  /// In en, this message translates to:
+  /// **'Group poses'**
+  String get searchGroupPoses;
+
+  /// No description provided for @searchOutfits.
+  ///
+  /// In en, this message translates to:
+  /// **'Outfits & colors'**
+  String get searchOutfits;
+
+  /// No description provided for @searchRegions.
+  ///
+  /// In en, this message translates to:
+  /// **'Regions, marks & objects'**
+  String get searchRegions;
+
+  /// No description provided for @searchAreas.
+  ///
+  /// In en, this message translates to:
+  /// **'Body areas'**
+  String get searchAreas;
+
+  /// No description provided for @searchMarks.
+  ///
+  /// In en, this message translates to:
+  /// **'Tattoos & marks'**
+  String get searchMarks;
+
+  /// No description provided for @searchEquipment.
+  ///
+  /// In en, this message translates to:
+  /// **'Equipment'**
+  String get searchEquipment;
+
+  /// No description provided for @searchActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions'**
+  String get searchActions;
+
+  /// No description provided for @searchAllBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'All bodies ({count})'**
+  String searchAllBodies(int count);
+
+  /// No description provided for @libraryAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get libraryAlbums;
+
+  /// No description provided for @libraryUnanalyzedItems.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 unanalyzed item} other{{count} unanalyzed items}}'**
+  String libraryUnanalyzedItems(int count);
+
+  /// No description provided for @mediaDrawAnimeFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw anime face box'**
+  String get mediaDrawAnimeFace;
+
+  /// No description provided for @mediaOpenSystemPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in system player'**
+  String get mediaOpenSystemPlayer;
+
+  /// No description provided for @inspectorPeopleHere.
+  ///
+  /// In en, this message translates to:
+  /// **'People in this file'**
+  String get inspectorPeopleHere;
+
+  /// No description provided for @inspectorLinksMarks.
+  ///
+  /// In en, this message translates to:
+  /// **'Links & marks'**
+  String get inspectorLinksMarks;
+
+  /// No description provided for @inspectorCreateAi.
+  ///
+  /// In en, this message translates to:
+  /// **'Create with AI'**
+  String get inspectorCreateAi;
+
+  /// No description provided for @inspectorFileDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'File details'**
+  String get inspectorFileDetails;
+
+  /// No description provided for @dfmAnyVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Reusable across videos'**
+  String get dfmAnyVideo;
+
+  /// No description provided for @dfmOneVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailored to one video'**
+  String get dfmOneVideo;
+
+  /// No description provided for @dfmActiveVideoTraining.
+  ///
+  /// In en, this message translates to:
+  /// **'Active video training'**
+  String get dfmActiveVideoTraining;
+
+  /// No description provided for @inspectorDetections.
+  ///
+  /// In en, this message translates to:
+  /// **'People & detections'**
+  String get inspectorDetections;
+
+  /// No description provided for @peopleAllIdentities.
+  ///
+  /// In en, this message translates to:
+  /// **'All people and characters'**
+  String get peopleAllIdentities;
+
+  /// No description provided for @peopleGroupsSegment.
+  ///
+  /// In en, this message translates to:
+  /// **'Groups'**
+  String get peopleGroupsSegment;
+
+  /// No description provided for @peopleReviewCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Review ({count})'**
+  String peopleReviewCount(int count);
+
+  /// No description provided for @profileMediaCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{photos, plural, =1{1 photo} other{{photos} photos}} · {videos, plural, =1{1 video} other{{videos} videos}}'**
+  String profileMediaCount(int photos, int videos);
+
+  /// No description provided for @peopleBackgroundCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Other & background ({count})'**
+  String peopleBackgroundCount(int count);
+
+  /// No description provided for @settingsPcEngine.
+  ///
+  /// In en, this message translates to:
+  /// **'PC & AI engine'**
+  String get settingsPcEngine;
+
+  /// No description provided for @settingsActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Activity'**
+  String get settingsActivity;
+
+  /// No description provided for @settingsActivityHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scans and background tasks'**
+  String get settingsActivityHint;
+
+  /// No description provided for @settingsScanAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning & albums'**
+  String get settingsScanAlbums;
+
+  /// No description provided for @scanPreferencesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan preferences'**
+  String get scanPreferencesTitle;
+
+  /// No description provided for @settingsSmartFolders.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart folders'**
+  String get settingsSmartFolders;
+
+  /// No description provided for @settingsFolderSyncOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic folder sync on'**
+  String get settingsFolderSyncOn;
+
+  /// No description provided for @settingsFolderSyncOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic folder sync off'**
+  String get settingsFolderSyncOff;
+
+  /// No description provided for @settingsPrivacyBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy, storage & backup'**
+  String get settingsPrivacyBackup;
+
+  /// No description provided for @settingsMaintenance.
+  ///
+  /// In en, this message translates to:
+  /// **'Maintenance & diagnostics'**
+  String get settingsMaintenance;
+
+  /// No description provided for @settingsMaintenanceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Repair detections and clean up the library'**
+  String get settingsMaintenanceHint;
+
+  /// No description provided for @settingsLicenses.
+  ///
+  /// In en, this message translates to:
+  /// **'Licenses'**
+  String get settingsLicenses;
+
+  /// No description provided for @settingsAiAccuracy.
+  ///
+  /// In en, this message translates to:
+  /// **'AI accuracy upgrades'**
+  String get settingsAiAccuracy;
+
+  /// No description provided for @settingsFaceAccuracy.
+  ///
+  /// In en, this message translates to:
+  /// **'Face accuracy boost'**
+  String get settingsFaceAccuracy;
+
+  /// No description provided for @settingsBodyAccuracy.
+  ///
+  /// In en, this message translates to:
+  /// **'Body matching boost'**
+  String get settingsBodyAccuracy;
+
+  /// No description provided for @settingsFaceAccuracyUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Your PC does not have the face upgrade installed.'**
+  String get settingsFaceAccuracyUnavailable;
+
+  /// No description provided for @settingsBodyAccuracyUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Your PC does not have the body upgrade installed.'**
+  String get settingsBodyAccuracyUnavailable;
+
+  /// No description provided for @studioTrainModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Train model'**
+  String get studioTrainModel;
+
+  /// No description provided for @studioTrainFaceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use face photos to build a model for face swaps.'**
+  String get studioTrainFaceHint;
+
+  /// No description provided for @studioTrainBodyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use full-body examples to generate new images.'**
+  String get studioTrainBodyHint;
+
+  /// No description provided for @studioTrainVideoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare a reusable model for video face swaps.'**
+  String get studioTrainVideoHint;
+
+  /// No description provided for @studioBrowseDatasets.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse existing datasets'**
+  String get studioBrowseDatasets;
+
+  /// No description provided for @studioDatasetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Review examples or continue training.'**
+  String get studioDatasetHint;
+
+  /// No description provided for @studioSwapHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap faces in photos or videos'**
+  String get studioSwapHint;
+
+  /// No description provided for @studioPhotoEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'AI Photo Edit'**
+  String get studioPhotoEdit;
+
+  /// No description provided for @studioPhotoEditHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove, replace, or restyle'**
+  String get studioPhotoEditHint;
+
+  /// No description provided for @studioGenerateImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Generate'**
+  String get studioGenerateImages;
+
+  /// No description provided for @studioGenerateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Create images with a trained model'**
+  String get studioGenerateHint;
+
+  /// No description provided for @studioTrainHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Build a photo or video model'**
+  String get studioTrainHint;
+
+  /// No description provided for @studioRestyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restyle'**
+  String get studioRestyle;
+
+  /// No description provided for @studioYourCreations.
+  ///
+  /// In en, this message translates to:
+  /// **'Your creations'**
+  String get studioYourCreations;
+
+  /// No description provided for @studioCreationsResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Results'**
+  String get studioCreationsResults;
+
+  /// No description provided for @studioCreationsModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Models'**
+  String get studioCreationsModels;
+
+  /// No description provided for @studioCreationsDatasets.
+  ///
+  /// In en, this message translates to:
+  /// **'Datasets'**
+  String get studioCreationsDatasets;
+
+  /// No description provided for @studioNoModels.
+  ///
+  /// In en, this message translates to:
+  /// **'No trained models yet'**
+  String get studioNoModels;
+
+  /// No description provided for @studioPhotoModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo and generation'**
+  String get studioPhotoModel;
+
+  /// No description provided for @photoEditChoosePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a photo'**
+  String get photoEditChoosePhoto;
+
+  /// No description provided for @photoEditRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get photoEditRemove;
+
+  /// No description provided for @photoEditReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get photoEditReplace;
+
+  /// No description provided for @refaceSourceStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Source face'**
+  String get refaceSourceStep;
+
+  /// No description provided for @refaceRenderStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality & render'**
+  String get refaceRenderStep;
+
+  /// No description provided for @refaceStartSwap.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Face Swap'**
+  String get refaceStartSwap;
+
+  /// No description provided for @refacePreviewThreeSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview (3s)'**
+  String get refacePreviewThreeSeconds;
+
+  /// No description provided for @refaceProSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Pro Settings'**
+  String get refaceProSettings;
+
+  /// No description provided for @refaceSmartAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart Auto · {method}'**
+  String refaceSmartAuto(String method);
+
+  /// No description provided for @refaceChangeIdentity.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get refaceChangeIdentity;
+
+  /// No description provided for @refaceAutomaticIdentity.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart Auto'**
+  String get refaceAutomaticIdentity;
+
+  /// No description provided for @profileMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'Media'**
+  String get profileMedia;
+
+  /// No description provided for @profileIdentityModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Identity & models'**
+  String get profileIdentityModels;
+
+  /// No description provided for @profileIdentityTools.
+  ///
+  /// In en, this message translates to:
+  /// **'Identity tools'**
+  String get profileIdentityTools;
+
+  /// No description provided for @profileAiModels.
+  ///
+  /// In en, this message translates to:
+  /// **'AI models'**
+  String get profileAiModels;
+
+  /// No description provided for @profileSmartFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart folder'**
+  String get profileSmartFolder;
+
+  /// No description provided for @profileSavedIdentities.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved identities'**
+  String get profileSavedIdentities;
+
+  /// No description provided for @profileActivities.
+  ///
+  /// In en, this message translates to:
+  /// **'Activities in media'**
+  String get profileActivities;
+
+  /// No description provided for @profileCollectMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Collect more'**
+  String get profileCollectMore;
+
+  /// No description provided for @profileCreateAi.
+  ///
+  /// In en, this message translates to:
+  /// **'Create AI'**
+  String get profileCreateAi;
+
+  /// No description provided for @profileMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get profileMore;
+
+  /// No description provided for @profileSwap.
+  ///
+  /// In en, this message translates to:
+  /// **'Face Swap'**
+  String get profileSwap;
+
+  /// No description provided for @profileTrainFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Train face model'**
+  String get profileTrainFace;
+
+  /// No description provided for @profileTrainBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Train full-body model'**
+  String get profileTrainBody;
+
+  /// No description provided for @profileVideoModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Video model'**
+  String get profileVideoModel;
+
+  /// No description provided for @activityScanningCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning {done} / {total}'**
+  String activityScanningCount(int done, int total);
+
+  /// No description provided for @activityUpgradingFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrading faces'**
+  String get activityUpgradingFaces;
+
+  /// No description provided for @activityUpgradingBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrading bodies'**
+  String get activityUpgradingBodies;
 
   /// No description provided for @magicOrganizeTitle.
   ///

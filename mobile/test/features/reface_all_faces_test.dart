@@ -76,8 +76,13 @@ void main() {
     final job = (await env.db.select(env.db.jobs).get()).single;
     expect(job.type, 'build_identity');
     expect(job.personId, person);
-    expect((jsonDecode(job.requestJson)['inputs'] as Map)['images'], hasLength(1));
-    final context = jsonDecode((await env.db.setting('artifact.context.${job.id}'))!);
+    expect(
+      (jsonDecode(job.requestJson)['inputs'] as Map)['images'],
+      hasLength(1),
+    );
+    final context = jsonDecode(
+      (await env.db.setting('artifact.context.${job.id}'))!,
+    );
     expect(context['sourceFaceIds'], [stored]);
   }, session: testSession);
 
@@ -142,13 +147,9 @@ void main() {
           await next(tester);
           await next(tester);
           if (profile != 'balanced') {
-            final picker = find.byKey(const Key('reface-quality-profile'));
-            await tester.ensureVisible(picker);
-            await tester.tap(picker);
-            await tester.pumpAndSettle();
-            await tester.tap(
-              find.text(profile == 'fast' ? 'Fast' : 'Most detail').last,
-            );
+            final preset = find.byKey(Key('reface-quality-$profile'));
+            await tester.ensureVisible(preset);
+            await tester.tap(preset);
             await tester.pumpAndSettle();
           }
           expect(find.text('Replace all faces'), findsWidgets);
@@ -190,23 +191,22 @@ void main() {
     }
   }
 
-  appTest(
-    'turning all faces off analyses the photo and restores selection',
-    (tester, env) async {
-      env.targetPicker = () async => RefaceTarget.photo(tinyPng);
-      await env.pump(
-        tester,
-        extra: [initialLocationProvider.overrideWithValue('/reface')],
-      );
-      await tapVisible(tester, const Key('reface-all-faces'));
-      await pickRefaceTarget(tester);
-      expect(env.api.analyzeCalls, isEmpty);
-      await tapVisible(tester, const Key('reface-all-faces'));
-      expect(env.api.analyzeCalls, hasLength(1));
-      expect(find.byKey(const Key('target-face-0')), findsOneWidget);
-    },
-    session: testSession,
-  );
+  appTest('turning all faces off analyses the photo and restores selection', (
+    tester,
+    env,
+  ) async {
+    env.targetPicker = () async => RefaceTarget.photo(tinyPng);
+    await env.pump(
+      tester,
+      extra: [initialLocationProvider.overrideWithValue('/reface')],
+    );
+    await tapVisible(tester, const Key('reface-all-faces'));
+    await pickRefaceTarget(tester);
+    expect(env.api.analyzeCalls, isEmpty);
+    await tapVisible(tester, const Key('reface-all-faces'));
+    expect(env.api.analyzeCalls, hasLength(1));
+    expect(find.byKey(const Key('target-face-0')), findsOneWidget);
+  }, session: testSession);
 
   appTest(
     'all faces cancels pending video discovery and selected mode rescans',

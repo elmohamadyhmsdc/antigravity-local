@@ -16,6 +16,7 @@ import '../scan/scan_progress_card.dart';
 import '../media/media_screen.dart';
 import '../media/video_media_view.dart';
 import '../shared/empty_state.dart';
+import '../../ui/feedback/tonal_skeleton.dart';
 import '../../ui/selection/selection_collection.dart';
 import '../../ui/selection/collection_actions.dart';
 
@@ -321,6 +322,7 @@ class _NativeGalleryState extends ConsumerState<NativeGallery> {
         ),
       );
     }
+    final columns = ref.watch(galleryDensityProvider).clamp(3, 5);
     if (!gallery.access) {
       return Center(
         child: Padding(
@@ -379,7 +381,9 @@ class _NativeGalleryState extends ConsumerState<NativeGallery> {
         ),
       );
     }
-    if (gallery.loading && gallery.assets.isEmpty) return const LoadingBox();
+    if (gallery.loading && gallery.assets.isEmpty) {
+      return TonalSkeleton.grid(columns: columns);
+    }
     if (gallery.assets.isEmpty) {
       return const Center(child: Text('No photos or videos available'));
     }
@@ -461,9 +465,7 @@ class _NativeGalleryState extends ConsumerState<NativeGallery> {
                         childCount: group.value.length,
                       ),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: ref
-                            .watch(galleryDensityProvider)
-                            .clamp(3, 5),
+                        crossAxisCount: columns,
                         mainAxisSpacing: 2,
                         crossAxisSpacing: 2,
                       ),
@@ -483,10 +485,10 @@ class _NativeGalleryState extends ConsumerState<NativeGallery> {
                       ),
                     )
                   else if (gallery.more && gallery.loading)
-                    const SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Center(child: CircularProgressIndicator()),
+                    SliverToBoxAdapter(
+                      child: TonalSkeleton.grid(
+                        columns: columns,
+                        count: columns,
                       ),
                     ),
                 ],
@@ -611,7 +613,7 @@ class GalleryFolders extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(albumsProvider)
       .when(
-        loading: () => const LoadingBox(),
+        loading: () => const TonalSkeleton.list(),
         error: (_, _) =>
             RetryState(onRetry: () => ref.invalidate(albumsProvider)),
         data: (albums) {

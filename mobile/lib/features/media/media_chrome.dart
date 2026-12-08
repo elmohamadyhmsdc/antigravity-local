@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import '../../data/db/app_database.dart';
 import '../../l10n/app_localizations.dart';
 import 'layers_popover.dart';
@@ -21,6 +22,7 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.onAiAlbum,
     this.onLens,
     this.onDetailedScan,
+    this.onDrawAnimeFace,
     this.videoScanLabel,
     this.visible = true,
   });
@@ -37,6 +39,7 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback? onAiAlbum;
   final VoidCallback? onLens;
   final VoidCallback? onDetailedScan;
+  final VoidCallback? onDrawAnimeFace;
   final String? videoScanLabel;
   final bool visible;
 
@@ -157,7 +160,9 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
                               size: 20,
                             ),
                             tooltip: 'More options',
-                            color: const Color(0xFF1B1F27),
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerHigh,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                               side: BorderSide(
@@ -167,6 +172,12 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
                             ),
                             onSelected: (value) {
                               if (value == 'redetect') onRedetect();
+                              if (value == 'draw-anime') {
+                                onDrawAnimeFace?.call();
+                              }
+                              if (value == 'native-player') {
+                                onOpenNativePlayer();
+                              }
                               if (value == 'kind') onChangeFileKind();
                               if (value == 'ai-label') onAiLabel?.call();
                               if (value == 'ai-album') onAiAlbum?.call();
@@ -188,49 +199,6 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
                               }
                             },
                             itemBuilder: (_) => [
-                              if (media.kind == 'video' &&
-                                  onDetailedScan != null)
-                                PopupMenuItem(
-                                  key: const Key('media-detailed-scan'),
-                                  value: 'detailed-scan',
-                                  child: _MenuRow(
-                                    icon: Icons.manage_search,
-                                    text: l10n.videoDetailedRequest,
-                                  ),
-                                ),
-                              PopupMenuItem(
-                                key: const Key('toggle-faces'),
-                                value: 'toggle-faces',
-                                child: _MenuRow(
-                                  icon: layers.faces
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.face_outlined,
-                                  text: layers.faces
-                                      ? 'Hide faces'
-                                      : 'Show faces',
-                                ),
-                              ),
-                              PopupMenuItem(
-                                key: const Key('toggle-bodies'),
-                                value: 'toggle-bodies',
-                                child: _MenuRow(
-                                  icon: layers.bodies
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.accessibility_new_outlined,
-                                  text: layers.bodies
-                                      ? 'Hide bodies'
-                                      : 'Show bodies',
-                                ),
-                              ),
-                              if (media.kind == 'photo' && onLens != null)
-                                const PopupMenuItem(
-                                  key: Key('google-lens'),
-                                  value: 'lens',
-                                  child: _MenuRow(
-                                    icon: Icons.camera_alt_outlined,
-                                    text: 'Google Lens',
-                                  ),
-                                ),
                               if (media.kind == 'photo' &&
                                   media.aiOrigin == null)
                                 PopupMenuItem(
@@ -266,6 +234,68 @@ class MediaChromeTopBar extends StatelessWidget implements PreferredSizeWidget {
                                   child: _MenuRow(
                                     icon: Icons.person_add_alt,
                                     text: l10n.aiGeneratedAlbums,
+                                  ),
+                                ),
+                              if (onDrawAnimeFace != null)
+                                PopupMenuItem(
+                                  key: const Key('media-draw-anime-face'),
+                                  value: 'draw-anime',
+                                  child: _MenuRow(
+                                    icon: Icons.draw_outlined,
+                                    text: l10n.mediaDrawAnimeFace,
+                                  ),
+                                ),
+                              if (media.kind == 'video' &&
+                                  onDetailedScan != null)
+                                PopupMenuItem(
+                                  key: const Key('media-detailed-scan'),
+                                  value: 'detailed-scan',
+                                  child: _MenuRow(
+                                    icon: Icons.manage_search,
+                                    text: l10n.videoDetailedRequest,
+                                  ),
+                                ),
+                              if (media.kind == 'video')
+                                PopupMenuItem(
+                                  key: const Key('media-native-player-menu'),
+                                  value: 'native-player',
+                                  child: _MenuRow(
+                                    icon: Icons.smart_display_outlined,
+                                    text: l10n.mediaOpenSystemPlayer,
+                                  ),
+                                ),
+                              const PopupMenuDivider(),
+                              PopupMenuItem(
+                                key: const Key('toggle-faces'),
+                                value: 'toggle-faces',
+                                child: _MenuRow(
+                                  icon: layers.faces
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.face_outlined,
+                                  text: layers.faces
+                                      ? 'Hide faces'
+                                      : 'Show faces',
+                                ),
+                              ),
+                              PopupMenuItem(
+                                key: const Key('toggle-bodies'),
+                                value: 'toggle-bodies',
+                                child: _MenuRow(
+                                  icon: layers.bodies
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.accessibility_new_outlined,
+                                  text: layers.bodies
+                                      ? 'Hide bodies'
+                                      : 'Show bodies',
+                                ),
+                              ),
+                              if (media.kind == 'photo' && onLens != null)
+                                const PopupMenuItem(
+                                  key: Key('google-lens'),
+                                  value: 'lens',
+                                  child: _MenuRow(
+                                    icon: Icons.camera_alt_outlined,
+                                    text: 'Google Lens',
                                   ),
                                 ),
                             ],
@@ -327,18 +357,21 @@ class MediaChromeBottomBar extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(24),
                   child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                    filter: ImageFilter.blur(
+                      sigmaX: AppSurfaceTokens.glassBlur,
+                      sigmaY: AppSurfaceTokens.glassBlur,
+                    ),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xCC11141A),
+                        color: AppSurfaceTokens.glassFill,
                         borderRadius: BorderRadius.circular(24),
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.12),
-                          width: 0.8,
+                          color: AppSurfaceTokens.glassHairline,
+                          width: 0.5,
                         ),
                         boxShadow: [
                           BoxShadow(

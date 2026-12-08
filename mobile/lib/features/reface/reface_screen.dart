@@ -44,12 +44,14 @@ class RefaceScreen extends ConsumerStatefulWidget {
     this.identitySetId,
     this.targetMediaId,
     this.targetDetectionId,
+    this.initialDfmId,
   });
   final int? personId;
   final int? faceId;
   final int? identitySetId;
   final int? targetMediaId;
   final int? targetDetectionId;
+  final String? initialDfmId;
   @override
   ConsumerState<RefaceScreen> createState() => _RefaceScreenState();
 }
@@ -69,7 +71,9 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   int? _person;
   String? _personName;
   int? _identitySet;
-  var _identityMode = 'photos';
+  late var _identityMode = widget.initialDfmId == null ? 'photos' : 'dfm';
+  late var _manualIdentity = widget.initialDfmId != null;
+  var _showIdentityChoices = false;
   var _qualityProfile = 'balanced';
   String? _dfm;
   var _restorer = 'auto';
@@ -84,7 +88,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   double _loraWeight = 0.85;
   bool _loraHybridSwap = true;
   String _colorTransfer = 'mkl';
-  String? _selectedPhoneDfmId;
+  late String? _selectedPhoneDfmId = widget.initialDfmId;
   String? _error;
   VideoTrimSelection? _videoTrim;
   int _targetRevision = 0;
@@ -498,6 +502,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   void _chooseIdentityMode(String value) {
     setState(() {
       _identityMode = value;
+      _manualIdentity = true;
       if (value == 'dfm') {
         _qualityProfile = 'balanced';
       }
@@ -981,7 +986,9 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
           : null;
       final source = <Map<String, dynamic>>[];
       if ((_identityMode == 'photos' ||
-              (_identityMode == 'photo_lora' && _loraHybridSwap && _sources.isNotEmpty)) &&
+              (_identityMode == 'photo_lora' &&
+                  _loraHybridSwap &&
+                  _sources.isNotEmpty)) &&
           identityBundle == null) {
         if (_useImportedSource) {
           source.addAll(_importedSources[_importedSource!].encode());
@@ -1036,9 +1043,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
         if (selectedLora == null) {
           throw FormatException(l10n.selectIdentityRequired);
         }
-        final loraFile = ref
-            .read(fileStoreProvider)
-            .resolve(selectedLora.path);
+        final loraFile = ref.read(fileStoreProvider).resolve(selectedLora.path);
         if (!await loraFile.exists()) {
           throw FormatException(l10n.refaceModelFileUnavailable);
         }
@@ -1215,7 +1220,30 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
         'photo_lora',
       if (dfmSupported) 'dfm',
     ];
-    if (!available.contains(_identityMode)) {
+    final ownedDfm = hasPhoneDfm && _person != null
+        ? phoneDfms.where((model) => model.personId == _person).firstOrNull
+        : null;
+    if (!_manualIdentity &&
+        caps != null &&
+        !_useImportedSource &&
+        !_directSource &&
+        _identitySet == null &&
+        _step < 2) {
+      if (_video == null &&
+          personLoras.isNotEmpty &&
+          available.contains('photo_lora')) {
+        _identityMode = 'photo_lora';
+      } else if (_video != null &&
+          ownedDfm != null &&
+          available.contains('dfm')) {
+        _identityMode = 'dfm';
+        _selectedPhoneDfmId = ownedDfm.id;
+        _qualityProfile = 'balanced';
+      } else if (available.contains('photos')) {
+        _identityMode = 'photos';
+      }
+    }
+    if (caps != null && !available.contains(_identityMode)) {
       _identityMode = available.isEmpty ? 'photos' : available.first;
     }
     if (_restorer != 'auto' &&
@@ -1223,7 +1251,9 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
         !(caps?.restorers.contains(_restorer) ?? false)) {
       _restorer = 'auto';
     }
-    if (_selectedPhoneDfmId != null &&
+    if (caps != null &&
+        ref.watch(dfmModelsProvider).hasValue &&
+        _selectedPhoneDfmId != null &&
         (!hasPhoneDfm || !phoneDfms.any((m) => m.id == _selectedPhoneDfmId))) {
       _selectedPhoneDfmId = null;
     }
@@ -1240,6 +1270,11 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
         _selectedPhoneDfmId = (owned ?? phoneDfms.first).id;
       }
     }
+    final identityLabel = switch (_identityMode) {
+      'photo_lora' => l10n.refacePhotoLoraMode,
+      'dfm' => l10n.refaceTrainedIdentity,
+      _ => l10n.refacePhotosIdentity,
+    };
     return Scaffold(
       appBar: AppBar(title: Text(l10n.refaceTitle)),
       body: Column(
@@ -1279,21 +1314,33 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                         _submit(caps);
                       }
                     },
-              controlsBuilder: (context, details) => Row(
+              controlsBuilder: (context, details) => OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: 8,
+                overflowSpacing: 8,
                 children: [
                   if (_step > 0) ...[
                     TextButton(
                       onPressed: details.onStepCancel,
                       child: Text(l10n.back),
                     ),
-                    const SizedBox(width: 12),
                   ],
-                  Expanded(
-                    child: FilledButton(
-                      key: const Key('reface-next'),
-                      onPressed: details.onStepContinue,
-                      child: Text(_step != 2 ? l10n.next : l10n.submitReface),
+                  if (_step == 2 && _identityMode != 'photo_lora')
+                    OutlinedButton(
+                      key: const Key('reface-preview'),
+                      onPressed: _busy || caps == null
+                          ? null
+                          : () => _submit(caps, preview: true),
+                      child: Text(
+                        _video == null
+                            ? l10n.refacePreview
+                            : l10n.refacePreviewThreeSeconds,
+                      ),
                     ),
+                  FilledButton(
+                    key: const Key('reface-next'),
+                    onPressed: details.onStepContinue,
+                    child: Text(_step != 2 ? l10n.next : l10n.refaceStartSwap),
                   ),
                 ],
               ),
@@ -1552,39 +1599,76 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                   ),
                 ),
                 Step(
-                  title: const Text('Source identity'),
+                  title: Text(l10n.refaceSourceStep),
                   isActive: _step == 1,
                   content: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (available.length > 1)
-                        DropdownButtonFormField<String>(
-                          key: ValueKey('identity-source-$_identityMode'),
-                          isExpanded: true,
-                          initialValue: _identityMode,
-                          decoration: InputDecoration(
-                            labelText: l10n.refaceIdentityMethod,
+                      if (available.length > 1) ...[
+                        Material(
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(14),
+                          child: ListTile(
+                            title: Text(
+                              _manualIdentity
+                                  ? identityLabel
+                                  : l10n.refaceSmartAuto(identityLabel),
+                            ),
+                            trailing: TextButton(
+                              key: const Key('reface-identity-change'),
+                              onPressed: () => setState(
+                                () => _showIdentityChoices =
+                                    !_showIdentityChoices,
+                              ),
+                              child: Text(l10n.refaceChangeIdentity),
+                            ),
                           ),
-                          items: [
-                            if (available.contains('photos'))
-                              DropdownMenuItem(
-                                value: 'photos',
-                                child: Text(l10n.refacePhotosIdentity),
-                              ),
-                            if (available.contains('photo_lora'))
-                              DropdownMenuItem(
-                                value: 'photo_lora',
-                                child: Text(l10n.refacePhotoLoraMode),
-                              ),
-                            if (available.contains('dfm'))
-                              DropdownMenuItem(
-                                value: 'dfm',
-                                child: Text(l10n.refaceTrainedIdentity),
-                              ),
-                          ],
-                          onChanged: (value) => _chooseIdentityMode(value!),
                         ),
-                      if (_identityMode != 'dfm')
+                        if (_showIdentityChoices)
+                          DropdownButtonFormField<String>(
+                            key: ValueKey('identity-source-$_identityMode'),
+                            isExpanded: true,
+                            initialValue: _identityMode,
+                            decoration: InputDecoration(
+                              labelText: l10n.refaceIdentityMethod,
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: 'auto',
+                                child: Text(l10n.refaceAutomaticIdentity),
+                              ),
+                              if (available.contains('photos'))
+                                DropdownMenuItem(
+                                  value: 'photos',
+                                  child: Text(l10n.refacePhotosIdentity),
+                                ),
+                              if (available.contains('photo_lora'))
+                                DropdownMenuItem(
+                                  value: 'photo_lora',
+                                  child: Text(l10n.refacePhotoLoraMode),
+                                ),
+                              if (available.contains('dfm'))
+                                DropdownMenuItem(
+                                  value: 'dfm',
+                                  child: Text(l10n.refaceTrainedIdentity),
+                                ),
+                            ],
+                            onChanged: (value) {
+                              if (value == 'auto') {
+                                setState(() {
+                                  _manualIdentity = false;
+                                  _showIdentityChoices = false;
+                                });
+                              } else if (value != null) {
+                                _chooseIdentityMode(value);
+                                setState(() => _showIdentityChoices = false);
+                              }
+                            },
+                          ),
+                      ],
+                      if (_identityMode != 'dfm' || !_manualIdentity)
                         OutlinedButton(
                           key: const Key('reface-person'),
                           onPressed: _busy
@@ -1669,7 +1753,9 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                                   onPressed: () => context.push(
                                     '${Routes.studioRefaceTrainDfm}?personId=$_person',
                                   ),
-                                  icon: const Icon(Icons.smart_display_outlined),
+                                  icon: const Icon(
+                                    Icons.smart_display_outlined,
+                                  ),
                                   label: Text(l10n.refaceTrainDfmCta),
                                 ),
                               ],
@@ -1882,106 +1968,103 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                   ),
                 ),
                 Step(
-                  title: const Text('Review / options'),
+                  title: Text(l10n.refaceRenderStep),
                   isActive: _step == 2,
                   content: Column(
                     children: [
                       if (available.isEmpty)
                         Text(l10n.refaceUnifiedUnavailable),
-                      if (_identityMode == 'photo_lora') ...[
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text(
-                            '${l10n.refaceLoraStrength}: ${_loraStrength.toStringAsFixed(2)}',
-                          ),
+                      if (_identityMode != 'photo_lora' &&
+                          _identityMode != 'dfm')
+                        _QualityPresets(
+                          options: qualityOptions(l10n, takes: _takes(caps)),
+                          selected: _qualityProfile,
+                          onChanged: _chooseQualityProfile,
                         ),
-                        Slider(
-                          key: const Key('reface-lora-strength'),
-                          value: _loraStrength,
-                          min: 0.35,
-                          max: 0.90,
-                          divisions: 11,
-                          label: _loraStrength.toStringAsFixed(2),
-                          onChanged: (value) =>
-                              setState(() => _loraStrength = value),
-                        ),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text(
-                            '${l10n.refaceLoraWeight}: ${_loraWeight.toStringAsFixed(2)}',
-                          ),
-                        ),
-                        Slider(
-                          key: const Key('reface-lora-weight'),
-                          value: _loraWeight,
-                          min: 0.40,
-                          max: 1.20,
-                          divisions: 16,
-                          label: _loraWeight.toStringAsFixed(2),
-                          onChanged: (value) =>
-                              setState(() => _loraWeight = value),
-                        ),
-                        SwitchListTile(
-                          key: const Key('reface-lora-hybrid-swap'),
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.refaceLoraHybridSwap),
-                          subtitle: Text(l10n.refaceLoraHybridSwapHint),
-                          value: _loraHybridSwap,
-                          onChanged: (value) =>
-                              setState(() => _loraHybridSwap = value),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.protectOcclusions),
-                          value: _occluder,
-                          onChanged: (v) => setState(() => _occluder = v),
-                        ),
-                      ] else ...[
-                        if (_identityMode != 'dfm')
-                          RefaceOptionPicker(
-                            fieldKey: const Key('reface-quality-profile'),
-                            descriptionKey: const Key(
-                              'reface-quality-description',
+                      ExpansionTile(
+                        key: const PageStorageKey('reface-pro-settings'),
+                        title: Text(l10n.refaceProSettings),
+                        children: [
+                          if (_identityMode == 'photo_lora') ...[
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                '${l10n.refaceLoraStrength}: ${_loraStrength.toStringAsFixed(2)}',
+                              ),
                             ),
-                            label: l10n.refaceQualityProfile,
-                            value: _qualityProfile,
-                            options: qualityOptions(l10n, takes: _takes(caps)),
-                            onChanged: _chooseQualityProfile,
-                          ),
-                        if (_video != null &&
-                            (caps?.engines.refaceVideoV2 ?? false)) ...[
-                          DropdownButtonFormField<String>(
-                            key: const Key('reface-color-transfer'),
-                            isExpanded: true,
-                            initialValue: _colorTransfer,
-                            decoration: InputDecoration(
-                              labelText: l10n.refaceColorMatching,
+                            Slider(
+                              key: const Key('reface-lora-strength'),
+                              value: _loraStrength,
+                              min: 0.35,
+                              max: 0.90,
+                              divisions: 11,
+                              label: _loraStrength.toStringAsFixed(2),
+                              onChanged: (value) =>
+                                  setState(() => _loraStrength = value),
                             ),
-                            items: [
-                              DropdownMenuItem(
-                                value: 'mkl',
-                                child: Text(l10n.refaceColorMkl),
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                '${l10n.refaceLoraWeight}: ${_loraWeight.toStringAsFixed(2)}',
                               ),
-                              DropdownMenuItem(
-                                value: 'rct',
-                                child: Text(l10n.refaceColorRct),
+                            ),
+                            Slider(
+                              key: const Key('reface-lora-weight'),
+                              value: _loraWeight,
+                              min: 0.40,
+                              max: 1.20,
+                              divisions: 16,
+                              label: _loraWeight.toStringAsFixed(2),
+                              onChanged: (value) =>
+                                  setState(() => _loraWeight = value),
+                            ),
+                            SwitchListTile(
+                              key: const Key('reface-lora-hybrid-swap'),
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(l10n.refaceLoraHybridSwap),
+                              subtitle: Text(l10n.refaceLoraHybridSwapHint),
+                              value: _loraHybridSwap,
+                              onChanged: (value) =>
+                                  setState(() => _loraHybridSwap = value),
+                            ),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(l10n.protectOcclusions),
+                              value: _occluder,
+                              onChanged: (v) => setState(() => _occluder = v),
+                            ),
+                          ] else ...[
+                            if (_video != null &&
+                                (caps?.engines.refaceVideoV2 ?? false)) ...[
+                              DropdownButtonFormField<String>(
+                                key: const Key('reface-color-transfer'),
+                                isExpanded: true,
+                                initialValue: _colorTransfer,
+                                decoration: InputDecoration(
+                                  labelText: l10n.refaceColorMatching,
+                                ),
+                                items: [
+                                  DropdownMenuItem(
+                                    value: 'mkl',
+                                    child: Text(l10n.refaceColorMkl),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'rct',
+                                    child: Text(l10n.refaceColorRct),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'none',
+                                    child: Text(l10n.refaceColorNone),
+                                  ),
+                                ],
+                                onChanged: (value) {
+                                  if (value != null) {
+                                    setState(() => _colorTransfer = value);
+                                  }
+                                },
                               ),
-                              DropdownMenuItem(
-                                value: 'none',
-                                child: Text(l10n.refaceColorNone),
-                              ),
+                              const SizedBox(height: 12),
                             ],
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => _colorTransfer = value);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        ExpansionTile(
-                          title: const Text('Advanced options'),
-                          children: [
                             if (_identityMode == 'dfm' && caps != null) ...[
                               _buildDfmDropdown(
                                 l10n: l10n,
@@ -2072,11 +2155,15 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                               onChanged: (v) => setState(() => _occluder = v),
                             ),
                           ],
-                        ),
-                      ],
+                        ],
+                      ),
                       const SizedBox(height: 24),
                       Text(
-                        '${l10n.refaceTitle} · ${_video == null ? l10n.resultPhoto : l10n.resultVideo} · ${_identityMode == 'dfm' ? l10n.refaceTrainedIdentity : _identityMode == 'photo_lora' ? l10n.refacePhotoLoraMode : qualityOptions(l10n).firstWhere((option) => option.value == _qualityProfile).title}',
+                        '${l10n.refaceTitle} · ${_video == null ? l10n.resultPhoto : l10n.resultVideo} · ${_identityMode == 'dfm'
+                            ? l10n.refaceTrainedIdentity
+                            : _identityMode == 'photo_lora'
+                            ? l10n.refacePhotoLoraMode
+                            : qualityOptions(l10n).firstWhere((option) => option.value == _qualityProfile).title}',
                       ),
                       Text(
                         _replaceAllFaces
@@ -2100,13 +2187,6 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                       if (_identityMode != 'photo_lora') ...[
                         const SizedBox(height: 12),
                         Text(l10n.refacePreviewHint),
-                        OutlinedButton(
-                          key: const Key('reface-preview'),
-                          onPressed: _busy || caps == null
-                              ? null
-                              : () => _submit(caps, preview: true),
-                          child: Text(l10n.refacePreview),
-                        ),
                       ],
                     ],
                   ),
@@ -2165,6 +2245,54 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
           }
         });
       },
+    );
+  }
+}
+
+class _QualityPresets extends StatelessWidget {
+  const _QualityPresets({
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+  });
+  final List<RefaceOption> options;
+  final String selected;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      key: const Key('reface-quality-profile'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final option in options)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Material(
+              color: option.value == selected
+                  ? scheme.primaryContainer
+                  : scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+              child: Semantics(
+                selected: option.value == selected,
+                child: ListTile(
+                  key: Key('reface-quality-${option.value}'),
+                  title: Text(option.title),
+                  subtitle: Text(option.summary),
+                  trailing: option.value == selected
+                      ? const Icon(Icons.check_rounded)
+                      : null,
+                  onTap: () => onChanged(option.value),
+                ),
+              ),
+            ),
+          ),
+        Text(
+          options.firstWhere((option) => option.value == selected).description,
+          key: const Key('reface-quality-description'),
+        ),
+      ],
     );
   }
 }

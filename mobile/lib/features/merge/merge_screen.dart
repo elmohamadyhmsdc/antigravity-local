@@ -92,8 +92,9 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
                         final commit = await _prepareMerge(context, keep, drop);
                         if (commit == null || !context.mounted) return;
                         setState(() => _saving = true);
-                        if (await commit() && context.mounted)
+                        if (await commit() && context.mounted) {
                           _openMergedPerson(keep.id);
+                        }
                       }),
               ),
               const SizedBox(height: 8),
@@ -180,11 +181,12 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
         );
       }
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _busy = false;
           _saving = false;
         });
+      }
     }
   }
 
@@ -270,14 +272,16 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
           allowSharedFrames: true,
         );
       } on MergeBlockedException catch (e) {
-        if (messenger.mounted)
+        if (messenger.mounted) {
           messenger.showSnackBar(SnackBar(content: Text(e.message)));
+        }
         return false;
       }
-      if (messenger.mounted)
+      if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(content: Text(l10n.mergedInto(personName(l10n, keep)))),
         );
+      }
       return true;
     };
   }

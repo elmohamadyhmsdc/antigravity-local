@@ -1,5 +1,36 @@
 # Antigravity handoff — 2026-10-19
 
+## Flutter UI/UX Rebuild Review & Polish Fixes — 2026-12-08
+
+- Reviewed the Phase 0–7 UI/UX rebuild implementation and `docs/plans/2026-12-08-mobile-ui-ux-rebuild-report.md` directly against source files and tests, then applied 6 targeted polish fixes on `main` (uncommitted):
+  - `mobile/lib/ui/chrome/control_center_sheet.dart`: aligned paused Body Upgrade progress calculation to `(bodies.processed / bodies.total).clamp(0.0, 1.0)` so progress matches active `ActivityUpgrade` without jumping backward on Pause.
+  - `mobile/lib/features/people/person_detail_screen.dart`: extended the 30-second keep-alive cache helper (`_retainFor`) to `_profileMediaCountsProvider`, `personBodiesProvider`, `personMatchesProvider`, and `personBodyLinksProvider`; replaced hardcoded `'Your Gallery'` Smart Folder preview prefix with `organizeRootProvider`; removed duplicate legacy training buttons (`Prepare training (Auto-Select ⚡)` and `Train Video Model`) from `_PersonModels` in favor of the single unified `Create AI` tonal button.
+  - `mobile/lib/features/people/people_screen.dart`: refined `reviewStrip` so `Magic Organize` has an icon and clean compact alignment when `questions == 0` instead of an empty left half.
+  - `mobile/lib/features/studio/studio_screen.dart`: upgraded inline `Your Creations -> Results` from a 44×44 `ListTile` list to a 3-column rounded visual thumbnail grid (with clean video placeholder avoiding badge overlap and `Key('studio-result-${result.id}')` preserved).
+  - `mobile/lib/ui/scaffolds/tab_root_scaffold.dart`: fixed mojibake in the overflow-menu assert message (`⋮`) and tightened `tab-root-settings` icon density.
+- **Verification & State:** Source-checked only; `flutter analyze`, `flutter test`, and APK build were NOT executed here under the standing terminal rule (commands provided to the user). No backend, schema v24, package, real library/workspace, phone, or PC server state was touched. All previously recorded baseline failures remain unchanged.
+
+## Flutter mobile UI and UX rebuild — 2026-12-08
+
+- Implemented Phase 0 through Phase 7 directly on `main`. Local views retain their snapshots, Magic Organize is non-blocking, and the PC badge and activity pill open one Control Center. Photos, People, Search, Studio, the viewer and inspector, Person Detail and Review, and the five Settings entries were rebuilt in the presentation layer.
+- The [Execution & Verification Report](plans/2026-12-08-mobile-ui-ux-rebuild-report.md) lists every created and modified file by phase, the screen changes, each adjusted test, and every phase gate command with its recorded counts.
+- Final exact Phase 7 test gate was **276 passed, 0 failed, 1 existing skip**. The five 320×568 at 1.3× layout tests passed. Six supplementary suites covering edited tests outside the Phase 7 command reported **12 passed, 0 failed**. Final plan analysis and analysis of every touched Dart file reported **0 errors and 0 warnings**. The Flutter SDK emitted Material import infos and returned exit 1 for analysis. English localization was regenerated.
+- Separate runs reproduced both scan timing failures (**48 passed, 2 failed**), the Reface identity-bundle suite-load error from the ambiguous `isNull` import, and the existing warning at `people_actions.dart:701`. The report records the exact commands and diagnostics.
+- Remaining acceptance covers native handoffs, rendering and interaction on a real Android device, real-library latency, and live PC/job lifecycle. The backend, contract, schema v24, packages, Android project, real media/workspace, APKs, phone, and PC server were untouched. No live operation was started or paused.
+
+## Mobile App From-Scratch UI/UX Rebuild Plan (Docs Only) — 2026-12-08
+
+- Created `docs/plans/2026-12-08-mobile-ui-ux-from-scratch-rebuild.md`: an 8-phase (Phase 0–7) self-contained Flutter UI/UX rebuild plan for an executing agent, covering:
+  - Phase 0: Zero-Spinner state caching (converting primary local-DB `StreamProvider.autoDispose` providers to keep-alive, adding `TonalSkeleton`, unifying Scan / Studio Jobs / GlintR100 / Body DINOv2 / Magic Organize into a single non-blocking `ActivityState` + `ActivityPill`).
+  - Phase 1: Obsidian Editorial visual design tokens (`theme.dart`), 4-tab shell (`Photos`, `People`, `Search`, `Studio`), and top-right PC/Activity `StatusBadgeButton` + `ControlCenterSheet`.
+  - Phase 2: Edge-to-edge `Photos` tab, stale-while-revalidate zero-spinner `MediaGrid`, and refined Full-Screen Viewer + Swipe-Up Inspector.
+  - Phase 3: Rebuilt `PeopleScreen` (collapsible `Other & Background`, single Review + Magic Organize strip), flat 2-tab `PersonDetailScreen` (eliminating nested `TabBar`s and 5-button clutter), and unified `Review` triage entry.
+  - Phase 4: Rebuilt visual `Search` hub (replacing generic `ExploreScreen` with universal search + real-photo collections).
+  - Phase 5: Rebuilt `StudioScreen` (2×2 tool grid + inline `Your Creations` + unified `Train Model` chooser), simplified 3-step `RefaceScreen` with collapsible `Pro Settings`, and `Restyle` entry inside `PhotoEditScreen`.
+  - Phase 6: Decomposed 5-section Settings architecture splitting the 1,151-line `LibrarySettingsScreen` into clean modular sections.
+  - Phase 7: Localization, narrow-screen/text-scale audit, static analysis, Flutter regression verification, and review report handoff (`docs/plans/2026-12-08-mobile-ui-ux-rebuild-report.md`).
+- **Verification / State:** Docs-only planning session. Zero source code, schema, backend, test, APK, PC server, or library/workspace files were modified or executed. All previously recorded baseline failures and server/phone states remain unchanged.
+
 ## Verified Full-Identity Fingerprint (Face + Exposed Body + Morphology + Session) — 2026-12-08
 
 Plan: `docs/plans/2026-12-08-verified-full-identity-and-exposed-body-grouping.md`. Implemented directly on `main` (no worktrees), uncommitted. Backward-compatible optional `verified` flag added to `GroupingModel` in `openapi.yaml`; golden fixtures remain byte-identical; mobile DB remains schema v24. No APK was built or installed, no PC server was started or restarted, and `the app/data/` and `the app/mobile_workspace/` were untouched.

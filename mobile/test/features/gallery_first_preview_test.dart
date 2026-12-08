@@ -254,7 +254,7 @@ void main() {
     expect(find.text('Media'), findsOneWidget);
     expect(find.byType(BackButton), findsOneWidget);
     await _capture(tester, '07-person-media');
-    await tester.tap(find.text('Models'));
+    await tester.tap(find.text('Identity & models'));
     for (var i = 0; i < 8; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 25)),

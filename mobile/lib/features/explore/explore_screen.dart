@@ -1,456 +1,540 @@
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
+import '../../data/repositories/people_repository.dart';
+import '../../data/repositories/video_actions_repository.dart';
+import '../../domain/pose/group_poses.dart';
+import '../../domain/pose/outfit_palette.dart';
+import '../../domain/pose/pose_rules.dart';
+import '../../l10n/app_localizations.dart';
+import '../../library_providers.dart';
 import '../../providers.dart';
+import '../../ui/feedback/tonal_skeleton.dart';
 import '../../ui/scaffolds/tab_root_scaffold.dart';
+import '../bodies/bodies_screen.dart';
+import '../bodies/equipment_screens.dart';
 import '../bodies/pose_visuals.dart';
-import '../library/scan_invite_strip.dart';
 import '../shared/crop_image.dart';
-import '../shared/person_picker.dart';
+import '../shared/empty_state.dart';
+import '../video_actions/video_actions_screen.dart';
 
-final _exploreCropsProvider = StreamProvider.autoDispose<List<String>>((ref) {
-  final db = ref.watch(databaseProvider);
-  return db
-      .customSelect(
-        "SELECT crop_path FROM bodies WHERE crop_path IS NOT NULL AND kind = 'person' ORDER BY id DESC LIMIT 6",
-        readsFrom: {db.bodies},
-      )
-      .watch()
-      .map((rows) => [for (final row in rows) row.read<String>('crop_path')]);
+typedef _Preview = ({
+  String key,
+  String name,
+  String? crop,
+  int count,
+  int? id,
 });
 
-final _exploreCountsProvider = StreamProvider.autoDispose<Map<String, int>>((
-  ref,
-) {
+const _featuredPoses = [
+  PoseTag.standing,
+  PoseTag.sitting,
+  PoseTag.lying,
+  PoseTag.bent,
+];
+
+final _previewsProvider = StreamProvider<List<_Preview>>((ref) {
   final db = ref.watch(databaseProvider);
   return db
       .customSelect(
-        """SELECT
-    (SELECT COUNT(*) FROM bodies WHERE kind = 'person' AND hidden = 0) AS bodies,
-    (SELECT COUNT(*) FROM body_marks) AS marks,
-    (SELECT COUNT(*) FROM equipment_objects WHERE state != 'rejected') AS equipment""",
-        readsFrom: {db.bodies, db.bodyMarks, db.equipmentObjects},
-      )
-      .watchSingle()
-      .map(
-        (row) => {
-          'bodies': row.read<int>('bodies'),
-          'marks': row.read<int>('marks'),
-          'equipment': row.read<int>('equipment'),
+        '''
+    WITH poses(tag) AS (VALUES ('standing'), ('sitting'), ('lying'), ('bent')),
+    groups AS (
+      SELECT MAX(b.crop_path) AS crop
+      FROM bodies b JOIN media m ON m.id = b.media_id
+      WHERE b.hidden = 0 AND b.kind = 'person' AND m.kind = 'photo'
+      GROUP BY b.media_id HAVING COUNT(*) >= 3
+    )
+    SELECT 'pose' AS kind, poses.tag AS name, MAX(b.crop_path) AS crop,
+           COUNT(b.id) AS count, NULL AS id
+    FROM poses LEFT JOIN body_pose_features p ON instr(p.tags, ',' || poses.tag || ',') > 0
+    LEFT JOIN bodies b ON b.id = p.body_id AND b.hidden = 0 AND b.kind = 'person'
+    GROUP BY poses.tag
+    UNION ALL SELECT 'savedPose', c.name, b.crop_path,
+      (SELECT COUNT(*) FROM body_pose_matches WHERE category_id = c.id AND state != 'rejected'),
+      c.id FROM pose_categories c LEFT JOIN bodies b ON b.id = c.exemplar_body_id AND b.hidden = 0
+    UNION ALL SELECT 'savedOutfit', c.name, b.crop_path,
+      (SELECT COUNT(*) FROM body_outfit_matches WHERE category_id = c.id AND state != 'rejected'),
+      c.id FROM outfit_categories c LEFT JOIN bodies b ON b.id = c.exemplar_body_id AND b.hidden = 0
+    UNION ALL SELECT 'object', label, NULL, COUNT(*), MAX(media_id)
+      FROM equipment_objects WHERE state != 'rejected' GROUP BY label COLLATE NOCASE
+    UNION ALL SELECT 'groups', '', MAX(crop), COUNT(*), NULL FROM groups
+    UNION ALL SELECT 'areas', '', MAX(b.crop_path), COUNT(*), NULL
+      FROM sensitive_regions r LEFT JOIN bodies b ON b.id = r.body_id AND b.hidden = 0
+      WHERE COALESCE(r.user_state, '') != 'dismissed'
+    UNION ALL SELECT 'marks', '', NULL, COUNT(*), NULL FROM body_marks
+    UNION ALL SELECT 'bodies', '', MAX(crop_path), COUNT(*), NULL FROM bodies
+      WHERE kind = 'person' AND hidden = 0
+    ''',
+        readsFrom: {
+          db.bodies,
+          db.media,
+          db.bodyPoseFeatures,
+          db.poseCategories,
+          db.bodyPoseMatches,
+          db.outfitCategories,
+          db.bodyOutfitMatches,
+          db.equipmentObjects,
+          db.sensitiveRegions,
+          db.bodyMarks,
         },
+      )
+      .watch()
+      .map(
+        (rows) => [
+          for (final row in rows)
+            (
+              key: row.read<String>('kind'),
+              name: row.read<String>('name'),
+              crop: row.readNullable<String>('crop'),
+              count: row.read<int>('count'),
+              id: row.readNullable<int>('id'),
+            ),
+        ],
       );
 });
 
-/// E1 / P7 — ExploreScreen: Hub for visual feature browsing
-/// 3 main sections: Bodies, Objects, Motion.
-class ExploreScreen extends ConsumerWidget {
+final _lineupProvider = FutureProvider<_Preview>((ref) async {
+  ref.watch(
+    _previewsProvider.select(
+      (value) =>
+          value.value?.where((row) => row.key == 'bodies').firstOrNull?.count,
+    ),
+  );
+  final db = ref.watch(databaseProvider);
+  final ids = await GroupPhotos(db).photosWith(GroupTag.lineup);
+  final sample = ids.isEmpty
+      ? null
+      : await db
+            .customSelect(
+              'SELECT crop_path FROM bodies WHERE media_id = ? AND hidden = 0 '
+              "AND kind = 'person' AND crop_path IS NOT NULL ORDER BY id LIMIT 1",
+              variables: [Variable.withInt(ids.first)],
+              readsFrom: {db.bodies},
+            )
+            .getSingleOrNull();
+  return (
+    key: GroupTag.lineup,
+    name: '',
+    count: ids.length,
+    crop: sample?.readNullable<String>('crop_path'),
+    id: ids.firstOrNull,
+  );
+});
+
+final _namedActionsProvider = StreamProvider<List<VideoAction>>(
+  (ref) => ref.watch(videoActionsRepositoryProvider).watchActions(),
+);
+
+class ExploreScreen extends ConsumerStatefulWidget {
   const ExploreScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final crops = ref.watch(_exploreCropsProvider).value ?? const <String>[];
-    final counts = ref.watch(_exploreCountsProvider).value ?? const {};
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+  ConsumerState<ExploreScreen> createState() => _ExploreScreenState();
+}
 
-    final compact =
-        MediaQuery.sizeOf(context).width < 360 ||
-        MediaQuery.textScalerOf(context).scale(14) > 19;
-    final bodyItems = [
-      (
-        'All bodies',
-        'Browse analyzed body crops',
-        Icons.photo_library_outlined,
-        Routes.bodies,
-        counts['bodies'],
+class _ExploreScreenState extends ConsumerState<ExploreScreen> {
+  final _input = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final previews = ref.watch(_previewsProvider);
+    final all = previews.value ?? const <_Preview>[];
+    final actions =
+        ref.watch(_namedActionsProvider).value ?? const <VideoAction>[];
+    final done = ref.watch(scanCountsProvider).value?.done ?? 0;
+    final count = {
+      for (final row in all.where((row) => row.name.isEmpty))
+        row.key: row.count,
+    };
+    final hasCollections =
+        done > 0 ||
+        actions.isNotEmpty ||
+        all.any((row) => row.count > 0 || row.id != null);
+
+    void open(String kind, {Map<String, String>? query}) => context.push(
+      Uri(path: '${Routes.explore}/$kind', queryParameters: query).toString(),
+    );
+
+    void openSaved(_Preview item) => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BodyCategoryScreen(
+          pose: item.key == 'savedPose',
+          id: item.id!,
+          name: item.name,
+        ),
       ),
-      (
-        'Poses',
-        'Browse body positions',
-        Icons.accessibility_new,
-        '${Routes.explore}/poses',
-        null,
-      ),
-      (
-        'Outfits & colours',
-        'Find similar clothing',
-        Icons.checkroom_outlined,
-        '${Routes.explore}/outfits',
-        null,
-      ),
-      (
-        'Group poses',
-        'Explore people together',
-        Icons.groups_outlined,
-        '${Routes.explore}/groupPoses',
-        null,
-      ),
-    ];
-    return TabRootScaffold(
-      title: const Text('Explore'),
-      body: CustomScrollView(
-        slivers: [
-          if (crops.isEmpty)
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: ScanInviteStrip(),
+    );
+
+    final results = <(String, String, IconData, VoidCallback)>[];
+    if (_query.isNotEmpty) {
+      final identities =
+          ref.watch(allIdentitiesProvider).value ?? const <PersonSummary>[];
+      final term = _query.toLowerCase();
+      for (final identity in identities.where((p) => !p.hidden)) {
+        final title = personName(l10n, identity);
+        if (title.toLowerCase().contains(term)) {
+          results.add((
+            title,
+            identity.kind == 'character'
+                ? l10n.peopleCharacters
+                : l10n.navPeople,
+            Icons.person_outline,
+            () => context.push(
+              '${Routes.people}/${identity.id}',
+              extra: identity,
+            ),
+          ));
+        }
+      }
+      for (final item in all.where(
+        (row) => row.id != null && row.name.toLowerCase().contains(term),
+      )) {
+        if (item.key == 'object') {
+          results.add((
+            item.name,
+            l10n.searchEquipment,
+            Icons.sports_tennis_outlined,
+            () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => EquipmentPhotoScreen(mediaId: item.id!),
               ),
             ),
-          _buildSectionHeader(
-            'Bodies & clothing',
-            Icons.accessibility_new,
-            scheme,
+          ));
+        } else {
+          results.add((
+            item.name,
+            item.key == 'savedPose' ? l10n.searchPoses : l10n.searchOutfits,
+            Icons.collections_outlined,
+            () => openSaved(item),
+          ));
+        }
+      }
+      for (final action in actions.where(
+        (a) => a.name.toLowerCase().contains(term),
+      )) {
+        results.add((
+          action.name,
+          l10n.searchActions,
+          Icons.motion_photos_on_outlined,
+          () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => VideoActionDetailScreen(actionId: action.id),
+            ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            sliver: compact
-                ? SliverList.list(
+        ));
+      }
+    }
+
+    return TabRootScaffold(
+      title: Text(l10n.navSearch),
+      body: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          TextField(
+            key: const Key('search-bar'),
+            controller: _input,
+            textInputAction: TextInputAction.search,
+            onChanged: (value) => setState(() => _query = value.trim()),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded),
+              hintText: l10n.searchLibraryHint,
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: l10n.clearSearch,
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        _input.clear();
+                        setState(() => _query = '');
+                      },
+                    ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          if (_query.isNotEmpty)
+            if (results.isEmpty)
+              EmptyState(icon: Icons.search_off, title: l10n.searchNoResults)
+            else
+              for (final (title, subtitle, icon, onTap) in results)
+                ListTile(
+                  leading: Icon(icon),
+                  title: Text(title),
+                  subtitle: Text(subtitle),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: onTap,
+                )
+          else if (!previews.hasValue && previews.isLoading)
+            const TonalSkeleton.grid(columns: 2, count: 4)
+          else if (previews.hasError && !previews.hasValue)
+            RetryState(onRetry: () => ref.invalidate(_previewsProvider))
+          else if (!hasCollections)
+            EmptyState(
+              key: const Key('search-empty'),
+              icon: Icons.image_search_outlined,
+              title: l10n.searchEmpty,
+              actionLabel: l10n.scanLibrary,
+              onAction: () => context.push(Routes.sources),
+            )
+          else ...[
+            Text(l10n.searchMovement, style: theme.textTheme.titleLarge),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => context.push(Routes.bodies),
+                child: Text(l10n.searchAllBodies(count['bodies'] ?? 0)),
+              ),
+            ),
+            _Carousel(
+              children: [
+                for (final tag in _featuredPoses)
+                  _VisualTile(
+                    title: poseLabel(l10n, tag),
+                    preview: all
+                        .where((row) => row.key == 'pose' && row.name == tag)
+                        .firstOrNull,
+                    fallback: PoseDiagram(tag: tag),
+                    onTap: () => open('poses', query: {'pose': tag}),
+                  ),
+                _VisualTile(
+                  title: l10n.searchGroupPoses,
+                  preview: all.where((row) => row.key == 'groups').firstOrNull,
+                  fallback: const Icon(Icons.groups_outlined, size: 30),
+                  onTap: () => open('groupPoses'),
+                ),
+                _VisualTile(
+                  title: l10n.groupTagLineup,
+                  preview: ref.watch(_lineupProvider).value,
+                  fallback: const Row(
                     children: [
-                      for (final item in bodyItems)
-                        _ExploreRow(
-                          title: item.$1,
-                          subtitle: item.$2,
-                          icon: item.$3,
-                          count: item.$5,
-                          onTap: () => context.push(item.$4),
-                        ),
-                    ],
-                  )
-                : SliverGrid.count(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 1.12,
-                    children: [
-                      for (var i = 0; i < bodyItems.length; i++)
-                        _ExploreCard(
-                          title: bodyItems[i].$1,
-                          subtitle: bodyItems[i].$2,
-                          icon: bodyItems[i].$3,
-                          count: bodyItems[i].$5,
-                          cropPath: i == 0 && crops.isNotEmpty
-                              ? crops.first
-                              : null,
-                          onTap: () => context.push(bodyItems[i].$4),
-                        ),
+                      Expanded(child: PoseDiagram(tag: PoseTag.standing)),
+                      Expanded(child: PoseDiagram(tag: PoseTag.standing)),
                     ],
                   ),
-          ),
-          _buildSectionHeader(
-            'Regions, objects & activities',
-            Icons.search,
-            scheme,
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverList.list(
+                  onTap: () =>
+                      open('groupPoses', query: {'group': GroupTag.lineup}),
+                ),
+                for (final row
+                    in all.where((row) => row.key == 'savedPose').take(16))
+                  _VisualTile(
+                    title: row.name,
+                    preview: row,
+                    fallback: const PoseDiagram(tag: PoseTag.standing),
+                    onTap: () => openSaved(row),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Text(l10n.searchOutfits, style: theme.textTheme.titleLarge),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final color in OutfitColor.values)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: ActionChip(
+                        avatar: CircleAvatar(backgroundColor: _swatch(color)),
+                        label: Text(outfitColorLabel(l10n, color)),
+                        onPressed: () =>
+                            open('outfits', query: {'color': color.name}),
+                      ),
+                    ),
+                  TextButton(
+                    onPressed: () => open('outfits'),
+                    child: Text(l10n.filterAll),
+                  ),
+                ],
+              ),
+            ),
+            if (all.any((row) => row.key == 'savedOutfit'))
+              _Carousel(
+                children: [
+                  for (final row
+                      in all.where((row) => row.key == 'savedOutfit').take(16))
+                    _VisualTile(
+                      title: row.name,
+                      preview: row,
+                      fallback: const Icon(Icons.checkroom_outlined, size: 30),
+                      onTap: () => openSaved(row),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 18),
+            Text(l10n.searchRegions, style: theme.textTheme.titleLarge),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              primary: false,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+              mainAxisExtent: 120,
               children: [
-                _ExploreRow(
-                  title: 'Areas',
-                  subtitle: 'Compare visible body regions',
-                  icon: Icons.highlight_alt,
-                  onTap: () => context.push('${Routes.explore}/areas'),
+                _VisualTile(
+                  title: l10n.searchAreas,
+                  preview: all.where((row) => row.key == 'areas').firstOrNull,
+                  fallback: const Icon(Icons.highlight_alt, size: 26),
+                  onTap: () => open('areas'),
                 ),
-                _ExploreRow(
-                  title: 'Marks',
-                  subtitle: 'Browse saved marks by person',
-                  count: counts['marks'],
-                  icon: Icons.draw_outlined,
-                  onTap: () async {
-                    final person = await pickPerson(
-                      context,
-                      allowNew: false,
-                      kind: 'all',
-                    );
-                    if (person?.personId != null && context.mounted) {
-                      context.push(
-                        '${Routes.marks}?personId=${person!.personId}',
-                      );
-                    }
-                  },
+                _VisualTile(
+                  title: l10n.searchMarks,
+                  count: count['marks'],
+                  fallback: const Icon(Icons.draw_outlined, size: 26),
+                  onTap: () => open('marks'),
                 ),
-                _ExploreRow(
-                  title: 'Equipment',
-                  subtitle: 'Browse detected objects',
-                  count: counts['equipment'],
-                  icon: Icons.sports_tennis_outlined,
-                  onTap: () => context.push('${Routes.explore}/equipment'),
+                _VisualTile(
+                  title: l10n.searchEquipment,
+                  count: all
+                      .where((row) => row.key == 'object')
+                      .fold<int>(0, (total, object) => total + object.count),
+                  fallback: const Icon(Icons.sports_tennis_outlined, size: 26),
+                  onTap: () => open('equipment'),
                 ),
-                _ExploreRow(
-                  title: 'Actions',
-                  subtitle: 'Find activities from your examples',
-                  icon: Icons.motion_photos_on_outlined,
-                  onTap: () => context.push('${Routes.explore}/actions'),
+                _VisualTile(
+                  title: l10n.searchActions,
+                  count: actions.length,
+                  fallback: const Icon(
+                    Icons.motion_photos_on_outlined,
+                    size: 26,
+                  ),
+                  onTap: () => open('actions'),
                 ),
               ],
             ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: 24)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSectionHeader(String title, IconData icon, ColorScheme scheme) {
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-        child: Row(
-          children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, size: 16, color: scheme.primary),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: scheme.onSurface,
-                ),
-              ),
-            ),
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-class _ExploreCard extends StatelessWidget {
-  const _ExploreCard({
+Color _swatch(OutfitColor color) => switch (color) {
+  OutfitColor.white => Colors.white,
+  OutfitColor.lightGrey => Colors.grey.shade400,
+  OutfitColor.darkGrey => Colors.grey.shade700,
+  OutfitColor.black => Colors.black,
+  OutfitColor.red => Colors.red,
+  OutfitColor.orange => Colors.orange,
+  OutfitColor.yellow => Colors.amber,
+  OutfitColor.green => Colors.green,
+  OutfitColor.cyan => Colors.cyan,
+  OutfitColor.blue => Colors.blue,
+  OutfitColor.purple => Colors.purple,
+  OutfitColor.pink => Colors.pink,
+};
+
+class _Carousel extends StatelessWidget {
+  const _Carousel({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 156,
+    child: ListView.separated(
+      scrollDirection: Axis.horizontal,
+      itemCount: children.length,
+      itemBuilder: (context, index) =>
+          SizedBox(width: 124, child: children[index]),
+      separatorBuilder: (context, index) => const SizedBox(width: 8),
+    ),
+  );
+}
+
+class _VisualTile extends StatelessWidget {
+  const _VisualTile({
     required this.title,
-    required this.subtitle,
-    required this.icon,
+    required this.fallback,
     required this.onTap,
-    this.cropPath,
+    this.preview,
     this.count,
   });
 
   final String title;
-  final String subtitle;
-  final IconData icon;
+  final Widget fallback;
   final VoidCallback onTap;
-  final String? cropPath;
+  final _Preview? preview;
   final int? count;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
+    final crop = preview?.crop;
+    final captionColor = crop == null
+        ? theme.colorScheme.onSurface
+        : Colors.white;
+    final amount = count ?? preview?.count;
     return Material(
-      color: scheme.surfaceContainerLow,
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: scheme.outlineVariant.withValues(alpha: 0.3),
-          width: 0.8,
-        ),
-      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Center(
-                  child: cropPath != null
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: CropImage(
-                            path: cropPath,
-                            fit: BoxFit.cover,
-                            expandable: false,
-                          ),
-                        )
-                      : title == 'Group poses'
-                      ? const SizedBox(
-                          width: 100,
-                          child: Row(
-                            children: [
-                              Expanded(child: PoseDiagram(tag: 'standing')),
-                              Expanded(child: PoseDiagram(tag: 'standing')),
-                            ],
-                          ),
-                        )
-                      : title == 'Poses' || title == 'All bodies'
-                      ? const SizedBox(
-                          width: 70,
-                          child: PoseDiagram(tag: 'standing'),
-                        )
-                      : Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(icon, size: 28, color: scheme.primary),
-                        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (crop != null) ...[
+              CropImage(path: crop, expandable: false),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Color(0xF0090A0E)],
+                  ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Row(
+            ] else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+                child: Center(child: fallback),
+              ),
+            PositionedDirectional(
+              start: 10,
+              end: 10,
+              bottom: 8,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
                     child: Text(
                       title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: captionColor,
+                      ),
                     ),
                   ),
-                  if (count != null && count! > 0)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                  if (amount != null && amount > 0)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 4),
                       child: Text(
-                        '$count',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: scheme.primary,
+                        '$amount',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: captionColor,
                         ),
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ExploreRow extends StatelessWidget {
-  const _ExploreRow({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.onTap,
-    this.count,
-  });
-  final String title, subtitle;
-  final IconData icon;
-  final int? count;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Material(
-        color: scheme.surfaceContainerLow,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.3),
-            width: 0.8,
-          ),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, color: scheme.primary, size: 22),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (count != null && count! > 0)
-                  Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: scheme.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '$count',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: scheme.primary,
-                      ),
-                    ),
-                  ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
-                  size: 20,
-                ),
-              ],
             ),
-          ),
+          ],
         ),
       ),
     );

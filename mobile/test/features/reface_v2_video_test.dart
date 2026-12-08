@@ -78,6 +78,11 @@ void main() {
       expect(find.byKey(const Key('reface-train-dfm-cta')), findsOneWidget);
 
       await next(tester);
+      expect(find.byKey(const Key('reface-color-transfer')), findsNothing);
+      final pro = find.text('Pro Settings');
+      await tester.ensureVisible(pro);
+      await tester.tap(pro);
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('reface-color-transfer')), findsOneWidget);
 
       final submit = find.byKey(const Key('reface-next'));
@@ -171,13 +176,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await next(tester);
-      final modePicker = find.byKey(const ValueKey('identity-source-photos'));
-      await tester.ensureVisible(modePicker);
-      await tester.tap(modePicker);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Trained identity model').last);
-      await tester.pumpAndSettle();
-
+      expect(find.text('Smart Auto · Trained identity model'), findsOneWidget);
       expect(find.byKey(const Key('reface-dfm-picker')), findsOneWidget);
       await next(tester);
       final submit = find.byKey(const Key('reface-next'));

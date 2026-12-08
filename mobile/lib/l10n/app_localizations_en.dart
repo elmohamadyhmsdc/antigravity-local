@@ -5577,11 +5577,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String dfmGlintPurityReady(int count) {
-    return 'GlintR100 dual-model purity active ($count faces)';
+    return 'Enhanced face matching active ($count faces)';
   }
 
   @override
-  String get dfmArcFacePurity => 'ArcFace identity purity active';
+  String get dfmArcFacePurity => 'Standard face matching active';
 
   @override
   String get dfmArchitectureLabel => 'Training architecture';
@@ -5695,6 +5695,353 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refacePcDfmPrefix => 'PC model';
+
+  @override
+  String get controlCenter => 'Control Center';
+
+  @override
+  String get controlPcReady => 'Ready';
+
+  @override
+  String get controlPcBusy => 'Busy';
+
+  @override
+  String get controlPcOffline => 'Offline';
+
+  @override
+  String get controlPcChecking => 'Checking connection';
+
+  @override
+  String get controlActiveWork => 'Active work';
+
+  @override
+  String get controlNoActiveWork => 'No active work';
+
+  @override
+  String get controlHistory => 'View history and failed items';
+
+  @override
+  String get navSearch => 'Search';
+
+  @override
+  String get searchLibraryHint => 'People, outfits, or actions';
+
+  @override
+  String get searchEmpty => 'Scan your library to discover collections';
+
+  @override
+  String get searchNoResults => 'No matching people or collections';
+
+  @override
+  String get searchMovement => 'Poses & movement';
+
+  @override
+  String get searchPoses => 'Poses';
+
+  @override
+  String get searchGroupPoses => 'Group poses';
+
+  @override
+  String get searchOutfits => 'Outfits & colors';
+
+  @override
+  String get searchRegions => 'Regions, marks & objects';
+
+  @override
+  String get searchAreas => 'Body areas';
+
+  @override
+  String get searchMarks => 'Tattoos & marks';
+
+  @override
+  String get searchEquipment => 'Equipment';
+
+  @override
+  String get searchActions => 'Actions';
+
+  @override
+  String searchAllBodies(int count) {
+    return 'All bodies ($count)';
+  }
+
+  @override
+  String get libraryAlbums => 'Albums';
+
+  @override
+  String libraryUnanalyzedItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count unanalyzed items',
+      one: '1 unanalyzed item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get mediaDrawAnimeFace => 'Draw anime face box';
+
+  @override
+  String get mediaOpenSystemPlayer => 'Open in system player';
+
+  @override
+  String get inspectorPeopleHere => 'People in this file';
+
+  @override
+  String get inspectorLinksMarks => 'Links & marks';
+
+  @override
+  String get inspectorCreateAi => 'Create with AI';
+
+  @override
+  String get inspectorFileDetails => 'File details';
+
+  @override
+  String get dfmAnyVideo => 'Reusable across videos';
+
+  @override
+  String get dfmOneVideo => 'Tailored to one video';
+
+  @override
+  String get dfmActiveVideoTraining => 'Active video training';
+
+  @override
+  String get inspectorDetections => 'People & detections';
+
+  @override
+  String get peopleAllIdentities => 'All people and characters';
+
+  @override
+  String get peopleGroupsSegment => 'Groups';
+
+  @override
+  String peopleReviewCount(int count) {
+    return 'Review ($count)';
+  }
+
+  @override
+  String profileMediaCount(int photos, int videos) {
+    String _temp0 = intl.Intl.pluralLogic(
+      photos,
+      locale: localeName,
+      other: '$photos photos',
+      one: '1 photo',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      videos,
+      locale: localeName,
+      other: '$videos videos',
+      one: '1 video',
+    );
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String peopleBackgroundCount(int count) {
+    return 'Other & background ($count)';
+  }
+
+  @override
+  String get settingsPcEngine => 'PC & AI engine';
+
+  @override
+  String get settingsActivity => 'Activity';
+
+  @override
+  String get settingsActivityHint => 'Scans and background tasks';
+
+  @override
+  String get settingsScanAlbums => 'Scanning & albums';
+
+  @override
+  String get scanPreferencesTitle => 'Scan preferences';
+
+  @override
+  String get settingsSmartFolders => 'Smart folders';
+
+  @override
+  String get settingsFolderSyncOn => 'Automatic folder sync on';
+
+  @override
+  String get settingsFolderSyncOff => 'Automatic folder sync off';
+
+  @override
+  String get settingsPrivacyBackup => 'Privacy, storage & backup';
+
+  @override
+  String get settingsMaintenance => 'Maintenance & diagnostics';
+
+  @override
+  String get settingsMaintenanceHint =>
+      'Repair detections and clean up the library';
+
+  @override
+  String get settingsLicenses => 'Licenses';
+
+  @override
+  String get settingsAiAccuracy => 'AI accuracy upgrades';
+
+  @override
+  String get settingsFaceAccuracy => 'Face accuracy boost';
+
+  @override
+  String get settingsBodyAccuracy => 'Body matching boost';
+
+  @override
+  String get settingsFaceAccuracyUnavailable =>
+      'Your PC does not have the face upgrade installed.';
+
+  @override
+  String get settingsBodyAccuracyUnavailable =>
+      'Your PC does not have the body upgrade installed.';
+
+  @override
+  String get studioTrainModel => 'Train model';
+
+  @override
+  String get studioTrainFaceHint =>
+      'Use face photos to build a model for face swaps.';
+
+  @override
+  String get studioTrainBodyHint =>
+      'Use full-body examples to generate new images.';
+
+  @override
+  String get studioTrainVideoHint =>
+      'Prepare a reusable model for video face swaps.';
+
+  @override
+  String get studioBrowseDatasets => 'Browse existing datasets';
+
+  @override
+  String get studioDatasetHint => 'Review examples or continue training.';
+
+  @override
+  String get studioSwapHint => 'Swap faces in photos or videos';
+
+  @override
+  String get studioPhotoEdit => 'AI Photo Edit';
+
+  @override
+  String get studioPhotoEditHint => 'Remove, replace, or restyle';
+
+  @override
+  String get studioGenerateImages => 'Generate';
+
+  @override
+  String get studioGenerateHint => 'Create images with a trained model';
+
+  @override
+  String get studioTrainHint => 'Build a photo or video model';
+
+  @override
+  String get studioRestyle => 'Restyle';
+
+  @override
+  String get studioYourCreations => 'Your creations';
+
+  @override
+  String get studioCreationsResults => 'Results';
+
+  @override
+  String get studioCreationsModels => 'Models';
+
+  @override
+  String get studioCreationsDatasets => 'Datasets';
+
+  @override
+  String get studioNoModels => 'No trained models yet';
+
+  @override
+  String get studioPhotoModel => 'Photo and generation';
+
+  @override
+  String get photoEditChoosePhoto => 'Choose a photo';
+
+  @override
+  String get photoEditRemove => 'Remove';
+
+  @override
+  String get photoEditReplace => 'Replace';
+
+  @override
+  String get refaceSourceStep => 'Source face';
+
+  @override
+  String get refaceRenderStep => 'Quality & render';
+
+  @override
+  String get refaceStartSwap => 'Start Face Swap';
+
+  @override
+  String get refacePreviewThreeSeconds => 'Preview (3s)';
+
+  @override
+  String get refaceProSettings => 'Pro Settings';
+
+  @override
+  String refaceSmartAuto(String method) {
+    return 'Smart Auto · $method';
+  }
+
+  @override
+  String get refaceChangeIdentity => 'Change';
+
+  @override
+  String get refaceAutomaticIdentity => 'Smart Auto';
+
+  @override
+  String get profileMedia => 'Media';
+
+  @override
+  String get profileIdentityModels => 'Identity & models';
+
+  @override
+  String get profileIdentityTools => 'Identity tools';
+
+  @override
+  String get profileAiModels => 'AI models';
+
+  @override
+  String get profileSmartFolder => 'Smart folder';
+
+  @override
+  String get profileSavedIdentities => 'Saved identities';
+
+  @override
+  String get profileActivities => 'Activities in media';
+
+  @override
+  String get profileCollectMore => 'Collect more';
+
+  @override
+  String get profileCreateAi => 'Create AI';
+
+  @override
+  String get profileMore => 'More';
+
+  @override
+  String get profileSwap => 'Face Swap';
+
+  @override
+  String get profileTrainFace => 'Train face model';
+
+  @override
+  String get profileTrainBody => 'Train full-body model';
+
+  @override
+  String get profileVideoModel => 'Video model';
+
+  @override
+  String activityScanningCount(int done, int total) {
+    return 'Scanning $done / $total';
+  }
+
+  @override
+  String get activityUpgradingFaces => 'Upgrading faces';
+
+  @override
+  String get activityUpgradingBodies => 'Upgrading bodies';
 
   @override
   String get magicOrganizeTitle => 'Magic Organize';
