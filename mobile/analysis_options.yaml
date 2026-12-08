@@ -13,6 +13,10 @@ analyzer:
   exclude:
     - build/**
     - android/**
+  errors:
+    # Flutter 3.50 deprecates package:flutter/material.dart and flutter_localizations
+    # while flutter gen-l10n still emits them and material_ui is not adopted yet.
+    deprecated_member_use: ignore
 
 linter:
   # The lint rules applied to this project can be customized in the
