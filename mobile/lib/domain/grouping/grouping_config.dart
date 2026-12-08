@@ -49,6 +49,11 @@ const round1Stages = ['match', 'cluster', 'people'];
 const round2Stages = ['bodies'];
 const round3Stages = ['match', 'cluster', 'duplicates', 'bodies'];
 
+/// Maximum iterative Round-1 convergence passes in a full/repair/rebuild run.
+/// Each pass strengthens person models with newly assigned faces and merged provisional groups
+/// until no further automatic assignments, groups, or merges occur.
+const groupingMaxConvergencePasses = 4;
+
 /// A scan asks the PC to group after this many new faces / photos (and always when it ends).
 const groupEveryNewFaces = 400;
 const groupEveryPhotos = 500;

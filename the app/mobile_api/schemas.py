@@ -222,7 +222,7 @@ def body_json(body, appearance, img: np.ndarray, with_crop: bool,
         "score": round(float(body.score), 4),
         "kpts": kpts,
         "appearance": None if appearance is None else [round(float(v), 4) for v in appearance],
-        "extent": None if body.kpt_scores is None else pl.body_extent(body.kpt_scores),
+        "extent": getattr(body, "extent", None) if body.kpt_scores is None else pl.body_extent(body.kpt_scores),
         "crop_jpeg": jpeg_b64(body_crop(img, body.bbox, BODY_CROP_MAX_HEIGHT), 10 ** 6) if with_crop else None,
     }
     if return_outlines:

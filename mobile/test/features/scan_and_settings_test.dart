@@ -1047,6 +1047,14 @@ void main() {
         expect(env.api.glintBatchCalls.length, 1);
         expect(env.api.glintBatchCalls.single.crops.length, 2);
         expect(find.text('All 2 faces upgraded'), findsOneWidget);
+        expect(
+          find.byKey(const Key('settings-glint-magic-organize')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('settings-magic-organize')),
+          findsOneWidget,
+        );
       },
       session: testSession,
     );

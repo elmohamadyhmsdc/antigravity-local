@@ -3048,5 +3048,189 @@
   "refaceColorRct": "RCT Fast",
   "refaceColorNone": "Off",
   "refacePhoneDfmPrefix": "Phone model",
-  "refacePcDfmPrefix": "PC model"
+  "refacePcDfmPrefix": "PC model",
+  "magicOrganizeTitle": "Magic Organize",
+  "magicOrganizeHint": "Hide crowd background faces, focus Review on main people, and rebuild groups with dual-model precision.",
+  "magicOrganizeRunningTitle": "Organizing your library…",
+  "magicOrganizeStepClean": "Hiding tiny and crowd background faces…",
+  "magicOrganizeStepFocus": "Focusing Review on main people…",
+  "magicOrganizeStepOrganize": "Grouping faces, linking bodies, and auditing…",
+  "magicOrganizeStepFinish": "Summarizing changes…",
+  "magicOrganizeStepCounter": "Step {step} of {total}",
+  "@magicOrganizeStepCounter": {
+    "placeholders": {
+      "step": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "magicOrganizeNeedsPc": "Connect to the PC to finish Magic Organize. Local cleanup and Focus mode were still applied.",
+  "magicOrganizeFailed": "Magic Organize could not finish.",
+  "magicOrganizeSummaryReview": "Magic Organize: Review {before} → {after}",
+  "@magicOrganizeSummaryReview": {
+    "placeholders": {
+      "before": {
+        "type": "int"
+      },
+      "after": {
+        "type": "int"
+      }
+    }
+  },
+  "magicOrganizeSummaryDetails": "{assigned} grouped · {merged} merged · {bodies} bodies · {hidden} hidden",
+  "@magicOrganizeSummaryDetails": {
+    "placeholders": {
+      "assigned": {
+        "type": "int"
+      },
+      "merged": {
+        "type": "int"
+      },
+      "bodies": {
+        "type": "int"
+      },
+      "hidden": {
+        "type": "int"
+      }
+    }
+  },
+  "magicOrganizeAlreadyClean": "Library is already cleanly organized ({review} in Review).",
+  "@magicOrganizeAlreadyClean": {
+    "placeholders": {
+      "review": {
+        "type": "int"
+      }
+    }
+  },
+  "magicOrganizeAfterGlintCta": "Magic Organize now",
+  "cascadeLearnedTitle": "Auto-learned from your decisions",
+  "cascadeLearnedReviewReduced": "Review −{count}",
+  "@cascadeLearnedReviewReduced": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cascadeLearnedFaces": "+{count} faces",
+  "@cascadeLearnedFaces": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cascadeLearnedMerged": "{count} merged",
+  "@cascadeLearnedMerged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cascadeLearnedBodies": "+{count} bodies",
+  "@cascadeLearnedBodies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectTabFaces": "Faces ({count})",
+  "@smartCollectTabFaces": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectTabBodies": "Bodies & Exposed ({count})",
+  "@smartCollectTabBodies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectBodiesSession": "Same session ({count})",
+  "@smartCollectBodiesSession": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectBodiesStrong": "Strong match ({count})",
+  "@smartCollectBodiesStrong": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectBodiesPossible": "Possible ({count})",
+  "@smartCollectBodiesPossible": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectConfirmBodies": "Confirm & Link ({count})",
+  "@smartCollectConfirmBodies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectBodiesAddedSummary": "Linked {linked} bodies · {remaining} same-session left",
+  "@smartCollectBodiesAddedSummary": {
+    "placeholders": {
+      "linked": {
+        "type": "int"
+      },
+      "remaining": {
+        "type": "int"
+      }
+    }
+  },
+  "smartCollectBodiesEmpty": "No matching faceless bodies here",
+  "smartCollectBodiesEmptyBody": "All matching faceless or exposed bodies for this band are already linked or reviewed.",
+  "smartCollectBodiesNoFingerprintBody": "Run Body & Exposed Fingerprint upgrade in Settings and confirm a few photos with visible bodies to match faceless and bare-skin shots.",
+  "bodyReasonVideo": "Video",
+  "bodyReasonSession": "Session",
+  "bodyReasonChest": "Chest",
+  "bodyReasonLower": "Lower",
+  "bodyReasonOsnet": "Body",
+  "bodyReasonSkin": "Skin",
+  "bodyReasonMoles": "Moles",
+  "bodyUpgradeTitle": "Upgrade body & exposed fingerprints (DINOv2)",
+  "bodyUpgradeBadgeReady": "DINOv2 ready",
+  "bodyUpgradeNoPhotos": "No scanned photos to upgrade yet.",
+  "bodyUpgradeAllDone": "All {total} photos have body & exposed fingerprints.",
+  "@bodyUpgradeAllDone": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "bodyUpgradeProgress": "{upgraded} of {total} photos upgraded (includes close-ups)",
+  "@bodyUpgradeProgress": {
+    "placeholders": {
+      "upgraded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "bodyUpgradeNeedsPc": "Connect to your PC to extract body & exposed-region fingerprints.",
+  "bodyUpgradeModelMissing": "NudeNet or DINOv2 model is not installed on the PC.",
+  "bodyUpgradeStart": "Upgrade bodies"
 }

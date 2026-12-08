@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/repositories/people_repository.dart';
 import '../../domain/grouping/person_collector_service.dart';
+import '../../domain/grouping/verified_body_matcher.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
@@ -28,11 +29,15 @@ class SmartCollectScreen extends ConsumerStatefulWidget {
 
 class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
   CollectSnapshot? _snapshot;
+  BodyCollectSnapshot? _bodySnapshot;
   Object? _error;
   bool _loading = true;
   bool _busy = false;
+  bool _showBodies = false;
   CollectBand _band = CollectBand.almostCertain;
+  BodyCollectBand _bodyBand = BodyCollectBand.sameSession;
   final Set<int> _selectedFaces = {};
+  final Set<int> _selectedBodies = {};
   final Set<int> _selectedRadarIds = {};
   bool _rejectUncheckedAlmostCertain = true;
   int _generation = 0;
@@ -53,8 +58,14 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
       final snapshot = await ref
           .read(personCollectorServiceProvider)
           .scanForPerson(widget.personId);
+      BodyCollectSnapshot? bodySnapshot;
+      if (snapshot.personKind == 'person') {
+        bodySnapshot = await ref
+            .read(verifiedBodyMatcherProvider)
+            .scanForPerson(widget.personId);
+      }
       if (!mounted || version != _generation) return;
-      _applySnapshot(snapshot);
+      _applySnapshot(snapshot, bodySnapshot: bodySnapshot);
     } catch (e) {
       if (!mounted || version != _generation) return;
       setState(() {
@@ -64,9 +75,23 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     }
   }
 
-  void _applySnapshot(CollectSnapshot snapshot) {
+  void _applySnapshot(
+    CollectSnapshot snapshot, {
+    BodyCollectSnapshot? bodySnapshot,
+  }) {
     setState(() {
       _snapshot = snapshot;
+      if (bodySnapshot != null) {
+        _bodySnapshot = bodySnapshot;
+        if (_bodyBand == BodyCollectBand.sameSession &&
+            bodySnapshot.sameSession.isEmpty &&
+            bodySnapshot.strongMatch.isNotEmpty) {
+          _bodyBand = BodyCollectBand.strongMatch;
+        }
+        _selectedBodies
+          ..clear()
+          ..addAll(bodySnapshot.sameSession.map((c) => c.bodyId));
+      }
       _loading = false;
       _error = null;
       _selectedFaces
@@ -74,6 +99,120 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         ..addAll(snapshot.almostCertain.map((c) => c.faceId));
       _selectedRadarIds.clear();
     });
+  }
+
+  List<BodyCollectCandidate> _bodyCandidatesFor(
+    BodyCollectSnapshot snapshot,
+    BodyCollectBand band,
+  ) => switch (band) {
+    BodyCollectBand.sameSession => snapshot.sameSession,
+    BodyCollectBand.strongMatch => snapshot.strongMatch,
+    BodyCollectBand.possible => snapshot.possible,
+  };
+
+  Future<void> _commitBodyBatch() async {
+    final bodySnapshot = _bodySnapshot;
+    final snapshot = _snapshot;
+    if (bodySnapshot == null || snapshot == null || _busy) return;
+    final acceptIds = _selectedBodies.toList();
+    if (acceptIds.isEmpty) return;
+
+    setState(() => _busy = true);
+    final l10n = AppLocalizations.of(context);
+    try {
+      final result = await ref
+          .read(verifiedBodyMatcherProvider)
+          .commitBatch(
+            personId: widget.personId,
+            acceptBodyIds: acceptIds,
+            rejectBodyIds: const [],
+            peopleRepo: peopleRepositoryFor(ref, snapshot.personKind),
+          );
+      if (!mounted) return;
+      setState(() {
+        _bodySnapshot = result.snapshot;
+        _selectedBodies
+          ..clear()
+          ..addAll(result.snapshot.sameSession.map((c) => c.bodyId));
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              l10n.smartCollectBodiesAddedSummary(
+                result.linkedCount,
+                result.snapshot.sameSession.length,
+              ),
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _rejectSelectedBodiesInBand() async {
+    final bodySnapshot = _bodySnapshot;
+    final snapshot = _snapshot;
+    if (bodySnapshot == null || snapshot == null || _busy) return;
+    final inBand = _bodyCandidatesFor(bodySnapshot, _bodyBand)
+        .map((c) => c.bodyId)
+        .where(_selectedBodies.contains)
+        .toList();
+    if (inBand.isEmpty) return;
+
+    setState(() => _busy = true);
+    try {
+      final result = await ref
+          .read(verifiedBodyMatcherProvider)
+          .commitBatch(
+            personId: widget.personId,
+            acceptBodyIds: const [],
+            rejectBodyIds: inBand,
+            peopleRepo: peopleRepositoryFor(ref, snapshot.personKind),
+          );
+      if (!mounted) return;
+      setState(() {
+        _bodySnapshot = result.snapshot;
+        _selectedBodies.removeAll(inBand);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _inspectBodyCandidate(BodyCollectCandidate c) async {
+    ImagePreviewSource? source;
+    if (c.mediaId != null) {
+      final db = ref.read(databaseProvider);
+      final rows = await db
+          .customSelect(
+            'SELECT asset_id FROM media WHERE id = ?',
+            variables: [Variable.withInt(c.mediaId!)],
+          )
+          .get();
+      if (rows.isNotEmpty) {
+        source = ImagePreviewSource.asset(
+          rows.first.read<String>('asset_id'),
+          video: c.isVideo,
+          timestampMs: c.timestampMs ?? 0,
+        );
+      }
+    }
+    source ??= c.cropPath != null ? ImagePreviewSource.crop(c.cropPath) : null;
+    if (source == null || !mounted) return;
+    await openImagePreview(context, source);
   }
 
   List<CollectCandidate> _candidatesFor(
@@ -259,6 +398,16 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         (_selectedFaces.isNotEmpty ||
             (_rejectUncheckedAlmostCertain && uncheckedAlmost.isNotEmpty));
 
+    final bodySnapshot = _bodySnapshot;
+    final currentBodyList = bodySnapshot == null
+        ? const <BodyCollectCandidate>[]
+        : _bodyCandidatesFor(bodySnapshot, _bodyBand);
+    final bodyBandSelectedCount = currentBodyList
+        .where((c) => _selectedBodies.contains(c.bodyId))
+        .length;
+    final canCommitBodies =
+        !_busy && bodySnapshot != null && _selectedBodies.isNotEmpty;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.smartCollectTitle),
@@ -330,7 +479,41 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                               ),
                             ),
                           ),
-                        if (snapshot.mergeRadar.isNotEmpty) ...[
+                        if (snapshot.personKind == 'person' &&
+                            bodySnapshot != null) ...[
+                          const SizedBox(height: 12),
+                          SegmentedButton<bool>(
+                            key: const Key('collect-mode-switch'),
+                            segments: [
+                              ButtonSegment<bool>(
+                                value: false,
+                                icon: const Icon(Icons.face_outlined, size: 18),
+                                label: Text(
+                                  l10n.smartCollectTabFaces(
+                                    snapshot.totalCandidates,
+                                  ),
+                                ),
+                              ),
+                              ButtonSegment<bool>(
+                                value: true,
+                                icon: const Icon(
+                                  Icons.accessibility_new_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  l10n.smartCollectTabBodies(
+                                    bodySnapshot.totalCandidates,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            selected: {_showBodies},
+                            onSelectionChanged: _busy
+                                ? null
+                                : (v) => setState(() => _showBodies = v.first),
+                          ),
+                        ],
+                        if (!_showBodies && snapshot.mergeRadar.isNotEmpty) ...[
                           const SizedBox(height: 12),
                           Card(
                             key: const Key('collect-merge-radar'),
@@ -401,101 +584,189 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                           ),
                         ],
                         const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            ChoiceChip(
-                              key: const Key('collect-band-almostCertain'),
-                              label: Text(
-                                l10n.smartCollectAlmostCertain(
-                                  snapshot.almostCertain.length,
-                                ),
-                              ),
-                              selected: _band == CollectBand.almostCertain,
-                              showCheckmark: false,
-                              onSelected: (_) => setState(
-                                () => _band = CollectBand.almostCertain,
-                              ),
-                            ),
-                            ChoiceChip(
-                              key: const Key('collect-band-likely'),
-                              label: Text(
-                                l10n.smartCollectLikely(
-                                  snapshot.likely.length,
-                                ),
-                              ),
-                              selected: _band == CollectBand.likely,
-                              showCheckmark: false,
-                              onSelected: (_) =>
-                                  setState(() => _band = CollectBand.likely),
-                            ),
-                            ChoiceChip(
-                              key: const Key('collect-band-toughAngles'),
-                              label: Text(
-                                l10n.smartCollectToughAngles(
-                                  snapshot.toughAngles.length,
-                                ),
-                              ),
-                              selected: _band == CollectBand.toughAngles,
-                              showCheckmark: false,
-                              onSelected: (_) => setState(
-                                () => _band = CollectBand.toughAngles,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (currentList.isNotEmpty) ...[
-                          const SizedBox(height: 6),
+                        if (!_showBodies) ...[
                           Wrap(
                             spacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                            runSpacing: 6,
                             children: [
-                              TextButton(
-                                key: const Key('collect-select-all'),
-                                onPressed: _busy
-                                    ? null
-                                    : () => setState(() {
-                                        _selectedFaces.addAll(
-                                          currentList.map((c) => c.faceId),
-                                        );
-                                      }),
-                                child: Text(l10n.selectAll),
-                              ),
-                              TextButton(
-                                key: const Key('collect-clear'),
-                                onPressed: _busy
-                                    ? null
-                                    : () => setState(() {
-                                        _selectedFaces.removeAll(
-                                          currentList.map((c) => c.faceId),
-                                        );
-                                      }),
-                                child: Text(l10n.collectClearSelection),
-                              ),
-                              if (_band == CollectBand.almostCertain &&
-                                  uncheckedAlmost.isNotEmpty)
-                                FilterChip(
-                                  key: const Key(
-                                    'collect-reject-unchecked-toggle',
+                              ChoiceChip(
+                                key: const Key('collect-band-almostCertain'),
+                                label: Text(
+                                  l10n.smartCollectAlmostCertain(
+                                    snapshot.almostCertain.length,
                                   ),
-                                  label: Text(l10n.smartCollectRejectUnchecked),
-                                  selected: _rejectUncheckedAlmostCertain,
-                                  onSelected: _busy
-                                      ? null
-                                      : (v) => setState(
-                                          () =>
-                                              _rejectUncheckedAlmostCertain = v,
-                                        ),
                                 ),
+                                selected: _band == CollectBand.almostCertain,
+                                showCheckmark: false,
+                                onSelected: (_) => setState(
+                                  () => _band = CollectBand.almostCertain,
+                                ),
+                              ),
+                              ChoiceChip(
+                                key: const Key('collect-band-likely'),
+                                label: Text(
+                                  l10n.smartCollectLikely(
+                                    snapshot.likely.length,
+                                  ),
+                                ),
+                                selected: _band == CollectBand.likely,
+                                showCheckmark: false,
+                                onSelected: (_) =>
+                                    setState(() => _band = CollectBand.likely),
+                              ),
+                              ChoiceChip(
+                                key: const Key('collect-band-toughAngles'),
+                                label: Text(
+                                  l10n.smartCollectToughAngles(
+                                    snapshot.toughAngles.length,
+                                  ),
+                                ),
+                                selected: _band == CollectBand.toughAngles,
+                                showCheckmark: false,
+                                onSelected: (_) => setState(
+                                  () => _band = CollectBand.toughAngles,
+                                ),
+                              ),
                             ],
                           ),
+                          if (currentList.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                TextButton(
+                                  key: const Key('collect-select-all'),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => setState(() {
+                                          _selectedFaces.addAll(
+                                            currentList.map((c) => c.faceId),
+                                          );
+                                        }),
+                                  child: Text(l10n.selectAll),
+                                ),
+                                TextButton(
+                                  key: const Key('collect-clear'),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => setState(() {
+                                          _selectedFaces.removeAll(
+                                            currentList.map((c) => c.faceId),
+                                          );
+                                        }),
+                                  child: Text(l10n.collectClearSelection),
+                                ),
+                                if (_band == CollectBand.almostCertain &&
+                                    uncheckedAlmost.isNotEmpty)
+                                  FilterChip(
+                                    key: const Key(
+                                      'collect-reject-unchecked-toggle',
+                                    ),
+                                    label: Text(
+                                      l10n.smartCollectRejectUnchecked,
+                                    ),
+                                    selected: _rejectUncheckedAlmostCertain,
+                                    onSelected: _busy
+                                        ? null
+                                        : (v) => setState(
+                                            () =>
+                                                _rejectUncheckedAlmostCertain =
+                                                    v,
+                                          ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ] else if (bodySnapshot != null) ...[
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              ChoiceChip(
+                                key: const Key('collect-body-band-session'),
+                                label: Text(
+                                  l10n.smartCollectBodiesSession(
+                                    bodySnapshot.sameSession.length,
+                                  ),
+                                ),
+                                selected:
+                                    _bodyBand == BodyCollectBand.sameSession,
+                                showCheckmark: false,
+                                onSelected: (_) => setState(
+                                  () => _bodyBand = BodyCollectBand.sameSession,
+                                ),
+                              ),
+                              ChoiceChip(
+                                key: const Key('collect-body-band-strong'),
+                                label: Text(
+                                  l10n.smartCollectBodiesStrong(
+                                    bodySnapshot.strongMatch.length,
+                                  ),
+                                ),
+                                selected:
+                                    _bodyBand == BodyCollectBand.strongMatch,
+                                showCheckmark: false,
+                                onSelected: (_) => setState(
+                                  () => _bodyBand = BodyCollectBand.strongMatch,
+                                ),
+                              ),
+                              ChoiceChip(
+                                key: const Key('collect-body-band-possible'),
+                                label: Text(
+                                  l10n.smartCollectBodiesPossible(
+                                    bodySnapshot.possible.length,
+                                  ),
+                                ),
+                                selected: _bodyBand == BodyCollectBand.possible,
+                                showCheckmark: false,
+                                onSelected: (_) => setState(
+                                  () => _bodyBand = BodyCollectBand.possible,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (currentBodyList.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                TextButton(
+                                  key: const Key('collect-body-select-all'),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => setState(() {
+                                          _selectedBodies.addAll(
+                                            currentBodyList.map(
+                                              (c) => c.bodyId,
+                                            ),
+                                          );
+                                        }),
+                                  child: Text(l10n.selectAll),
+                                ),
+                                TextButton(
+                                  key: const Key('collect-body-clear'),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => setState(() {
+                                          _selectedBodies.removeAll(
+                                            currentBodyList.map(
+                                              (c) => c.bodyId,
+                                            ),
+                                          );
+                                        }),
+                                  child: Text(l10n.collectClearSelection),
+                                ),
+                              ],
+                            ),
+                          ],
                         ],
                       ],
                     ),
                   ),
                 ),
-                if (currentList.isEmpty)
+                if (!_showBodies && currentList.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: EmptyState(
@@ -504,7 +775,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                       body: l10n.smartCollectEmptyBody,
                     ),
                   )
-                else
+                else if (!_showBodies)
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                     sliver: SliverGrid.builder(
@@ -534,6 +805,48 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                         );
                       },
                     ),
+                  )
+                else if (bodySnapshot == null || currentBodyList.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: EmptyState(
+                      icon: Icons.accessibility_new_outlined,
+                      title: l10n.smartCollectBodiesEmpty,
+                      body: bodySnapshot?.hasBodyFingerprint == false
+                          ? l10n.smartCollectBodiesNoFingerprintBody
+                          : l10n.smartCollectBodiesEmptyBody,
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                    sliver: SliverGrid.builder(
+                      key: const Key('collect-body-grid'),
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 156,
+                            crossAxisSpacing: 8,
+                            mainAxisSpacing: 8,
+                            childAspectRatio: 0.78,
+                          ),
+                      itemCount: currentBodyList.length,
+                      itemBuilder: (context, index) {
+                        final c = currentBodyList[index];
+                        final checked = _selectedBodies.contains(c.bodyId);
+                        return _BodyCollectCandidateTile(
+                          candidate: c,
+                          selected: checked,
+                          onToggle: _busy
+                              ? null
+                              : () => setState(() {
+                                  if (!_selectedBodies.remove(c.bodyId)) {
+                                    _selectedBodies.add(c.bodyId);
+                                  }
+                                }),
+                          onInspect: () => _inspectBodyCandidate(c),
+                        );
+                      },
+                    ),
                   ),
               ],
             ),
@@ -551,43 +864,93 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                     ),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    if (bandSelectedCount > 0) ...[
-                      Flexible(
-                        child: OutlinedButton(
-                          key: const Key('collect-reject-btn'),
-                          onPressed: _busy ? null : _rejectSelectedInBand,
-                          child: Text(
-                            l10n.smartCollectRejectSelected(bandSelectedCount),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                    ],
-                    Expanded(
-                      child: FilledButton.icon(
-                        key: const Key('collect-commit-btn'),
-                        onPressed: canCommit ? _commitBatch : null,
-                        icon: _busy
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                child: _showBodies
+                    ? Row(
+                        children: [
+                          if (bodyBandSelectedCount > 0) ...[
+                            Flexible(
+                              child: OutlinedButton(
+                                key: const Key('collect-body-reject-btn'),
+                                onPressed: _busy
+                                    ? null
+                                    : _rejectSelectedBodiesInBand,
+                                child: Text(
+                                  l10n.smartCollectRejectSelected(
+                                    bodyBandSelectedCount,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              )
-                            : const Icon(Icons.check),
-                        label: Text(
-                          l10n.smartCollectConfirmAdd(_selectedFaces.length),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: FilledButton.icon(
+                              key: const Key('collect-body-commit-btn'),
+                              onPressed: canCommitBodies
+                                  ? _commitBodyBatch
+                                  : null,
+                              icon: _busy
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.check),
+                              label: Text(
+                                l10n.smartCollectConfirmBodies(
+                                  _selectedBodies.length,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          if (bandSelectedCount > 0) ...[
+                            Flexible(
+                              child: OutlinedButton(
+                                key: const Key('collect-reject-btn'),
+                                onPressed: _busy ? null : _rejectSelectedInBand,
+                                child: Text(
+                                  l10n.smartCollectRejectSelected(
+                                    bandSelectedCount,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            child: FilledButton.icon(
+                              key: const Key('collect-commit-btn'),
+                              onPressed: canCommit ? _commitBatch : null,
+                              icon: _busy
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.check),
+                              label: Text(
+                                l10n.smartCollectConfirmAdd(
+                                  _selectedFaces.length,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ),
     );
@@ -773,6 +1136,144 @@ class _CollectCandidateTile extends StatelessWidget {
                     ),
                   ),
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BodyCollectCandidateTile extends StatelessWidget {
+  const _BodyCollectCandidateTile({
+    required this.candidate,
+    required this.selected,
+    required this.onToggle,
+    required this.onInspect,
+  });
+
+  final BodyCollectCandidate candidate;
+  final bool selected;
+  final VoidCallback? onToggle;
+  final VoidCallback onInspect;
+
+  String _reasonLabel(AppLocalizations l10n, BodyMatchReason r) => switch (r) {
+    BodyMatchReason.sameVideo => l10n.bodyReasonVideo,
+    BodyMatchReason.sameSession => l10n.bodyReasonSession,
+    BodyMatchReason.chestMatch => l10n.bodyReasonChest,
+    BodyMatchReason.lowerMatch => l10n.bodyReasonLower,
+    BodyMatchReason.osnetMatch => l10n.bodyReasonOsnet,
+    BodyMatchReason.skinMatch => l10n.bodyReasonSkin,
+    BodyMatchReason.molesMatch => l10n.bodyReasonMoles,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final pct = (candidate.score * 100).round();
+    final reasonText = candidate.reasons
+        .take(3)
+        .map((r) => _reasonLabel(l10n, r))
+        .join(' · ');
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: Key('collect-body-${candidate.bodyId}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: onToggle,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 2.2 : 1.0,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CropImage(path: candidate.cropPath, expandable: false),
+              Positioned(
+                top: 4,
+                left: 4,
+                child: Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected ? scheme.primary : Colors.black54,
+                  ),
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(
+                    selected
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    size: 18,
+                    color: selected ? scheme.onPrimary : Colors.white,
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 2,
+                right: 2,
+                child: IconButton(
+                  key: Key('collect-body-inspect-${candidate.bodyId}'),
+                  tooltip: l10n.collectInspectPhoto,
+                  onPressed: onInspect,
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(28, 28),
+                    maximumSize: const Size(32, 32),
+                    padding: const EdgeInsets.all(4),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.search, size: 16),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black87],
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$pct%',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (reasonText.isNotEmpty)
+                        Text(
+                          reasonText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 10,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),

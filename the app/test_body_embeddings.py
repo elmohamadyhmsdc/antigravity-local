@@ -221,6 +221,34 @@ def test_worker_ipc_carries_embeddings_only_when_present():
     check(again.body_embeddings == base.body_embeddings, again.body_embeddings)
 
 
+@test
+def test_synthetic_exposed_body_box_covers_closeup_without_yolo_body():
+    regs = [
+        region("FEMALE_BREAST_EXPOSED", [320, 220, 380, 280], score=0.88, index=None),
+        region("FEMALE_BREAST_EXPOSED", [420, 220, 480, 280], score=0.82, index=None),
+        region("BELLY_COVERED", [300, 300, 500, 450], score=0.95, index=None),
+    ]
+    res = be.synthetic_exposed_body_box(regs, 800, 600)
+    check(res is not None, "should synthesize box for unassigned exposed regions")
+    box, score = res
+    check(abs(score - 0.88) < 1e-6, score)
+    check(box[0] < 320 and box[2] > 480 and box[1] < 220 and box[3] > 280, box)
+    # Already-assigned regions must not produce a synthetic box
+    assigned = [region("FEMALE_BREAST_EXPOSED", [320, 220, 380, 280], score=0.88, index=0)]
+    check(be.synthetic_exposed_body_box(assigned, 800, 600) is None, "assigned regions are skipped")
+    # Engine _sensitive_for creates a partial body when YOLO found none
+    from analysis import FrameAnalysis
+    from mobile_api.engines import InsightEngines
+    eng = InsightEngines(isolate_scans=False)
+    eng._detect_sensitive = lambda img, bodies: [dict(r) for r in regs]
+    eng._embedder = FakeEmbedder()
+    frame = FrameAnalysis(faces=[], quality=[], passes_gate=[], bodies=[], appearances=[], pairs=[], image_w=800, image_h=600)
+    eng._sensitive_for(picture(), frame, wants_embeddings=True)
+    check(len(frame.bodies) == 1 and getattr(frame.bodies[0], "extent", None) == "partial", frame.bodies)
+    check(len(frame.body_embeddings) == 1 and frame.body_embeddings[0]["chest_embedding"] is not None, frame.body_embeddings)
+    check(sum(1 for r in frame.sensitive if r.get("body_index") == 0) == 2, frame.sensitive)
+
+
 def main(argv):
     failed = 0
     for fn in _TESTS:

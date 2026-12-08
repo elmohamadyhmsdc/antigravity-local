@@ -184,7 +184,24 @@ def _known_person_for(emb: np.ndarray, qual: np.ndarray, rejected: List[Set[int]
     which new groups are folded together), else None. A person any face of the group was told it is NOT
     is never a candidate. Without this a person split in two keeps spawning a third."""
     group = pl.build_person_models(emb, [0] * len(emb), qual)[0]
+    if emb_v2 is not None:
+        e2, valid_v2 = pl._normalize_valid_rows(emb_v2)
+        if e2 is not None and valid_v2 is not None and bool(np.any(valid_v2)):
+            v2_idx = np.nonzero(valid_v2)[0]
+            q_arr = np.clip(np.asarray(qual, dtype=np.float32), 0.05, 1.0)
+            w = q_arr[v2_idx] ** 2
+            group.proto_v2 = pl.normalize_rows((e2[v2_idx] * w[:, None]).sum(0))
+            order = v2_idx[np.argsort(-q_arr[v2_idx])]
+            group.members_v2 = e2[order]
     quick = protos @ group.proto
+    if group.proto_v2 is not None:
+        v2_mask = [i for i, p in enumerate(pids) if models[p].proto_v2 is not None]
+        if v2_mask:
+            p2 = pl.normalize_rows(np.stack([models[pids[i]].proto_v2 for i in v2_mask]))
+            q2 = p2 @ group.proto_v2
+            for idx_pos, val in zip(v2_mask, q2.tolist()):
+                if val > quick[idx_pos]:
+                    quick[idx_pos] = val
     candidates = []
     for k in np.nonzero(quick >= params.merge_auto - 0.15)[0].tolist():
         pid = pids[k]
@@ -259,10 +276,11 @@ def plan(snapshot: Snapshot, mode: str = "apply", stages: Iterable[str] = APPLY_
     if use_graph_v2 and snapshot.models:
         models = {}
         for pid, m in snapshot.models.items():
-            sub_v1 = m.sub_protos if m.sub_protos is not None else pl.build_sub_prototypes(m.members)
+            sub_k = 12 if m.verified else 6
+            sub_v1 = m.sub_protos if m.sub_protos is not None else pl.build_sub_prototypes(m.members, max_k=sub_k)
             sub_v2 = m.sub_protos_v2
             if sub_v2 is None and m.members_v2 is not None and len(m.members_v2) > 0:
-                sub_v2 = pl.build_sub_prototypes(m.members_v2)
+                sub_v2 = pl.build_sub_prototypes(m.members_v2, max_k=sub_k)
             models[pid] = replace(m, sub_protos=sub_v1, sub_protos_v2=sub_v2)
     else:
         models = snapshot.models
@@ -583,10 +601,12 @@ def snapshot_from_request(req: Dict) -> Tuple[Snapshot, str, List[str], str, int
                     f"models[{i}].members_v2 must hold 1..{MAX_MEMBERS_PER_MODEL} embeddings")
             members_v2 = np.stack([decode_embedding(x, f"models[{i}].members_v2[{j}]", EMBEDDING_DIM)
                                    for j, x in enumerate(mv2_json)])
+        verified = m.get("verified", False)
+        _expect(isinstance(verified, bool), f"models[{i}].verified must be true or false")
         models[pid] = pl.PersonModel(
             pid, decode_embedding(m.get("proto"), f"models[{i}].proto", dim),
             np.stack([decode_embedding(x, f"models[{i}].members[{j}]", dim) for j, x in enumerate(members_json)]),
-            count, proto_v2=proto_v2, members_v2=members_v2)
+            count, proto_v2=proto_v2, members_v2=members_v2, verified=verified)
 
     pending_json = _list(req, "pending")
     _expect(len(pending_json) <= MAX_PENDING_FACES, f"at most {MAX_PENDING_FACES} pending faces")
@@ -707,7 +727,10 @@ def snapshot_from_binary(raw: bytes) -> Tuple[Snapshot, str, List[str], str, int
             _expect(1 <= len(m2_idx) <= MAX_MEMBERS_PER_MODEL,
                     f"models[{i}].member_v2_indices must hold 1..{MAX_MEMBERS_PER_MODEL} indices")
             members_v2 = np.stack([_vec_at(vecs_v2, idx, f"models[{i}].member_v2_indices[]") for idx in m2_idx])
-        models[pid] = pl.PersonModel(pid, proto, members, count, proto_v2=proto_v2, members_v2=members_v2)
+        verified = m.get("verified", False)
+        _expect(isinstance(verified, bool), f"models[{i}].verified must be true or false")
+        models[pid] = pl.PersonModel(pid, proto, members, count, proto_v2=proto_v2, members_v2=members_v2,
+                                     verified=verified)
 
     pending_json = _list(meta, "pending")
     _expect(len(pending_json) <= MAX_PENDING_FACES, f"at most {MAX_PENDING_FACES} pending faces")

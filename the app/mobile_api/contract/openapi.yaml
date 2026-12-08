@@ -1521,6 +1521,10 @@ components:
           type: array
           items: { $ref: "#/components/schemas/IdentityEmbedding" }
         count: { type: integer, minimum: 1 }
+        verified:
+          type: boolean
+          default: false
+          description: True for named or manually confirmed people; preserves wide pose diversity and builds richer sub-prototypes.
         proto_v2: { $ref: "#/components/schemas/Embedding" }
         members_v2:
           type: array

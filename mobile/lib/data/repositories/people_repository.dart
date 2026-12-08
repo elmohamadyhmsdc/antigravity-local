@@ -936,12 +936,14 @@ class PeopleRepository {
     required int sourceId,
     required int targetId,
     bool allowSharedFrames = false,
+    bool requestFeedback = true,
   }) async {
     if (sourceId == targetId) return;
     await _mergePeople(
       sourceId: sourceId,
       targetId: targetId,
       allowSharedFrames: allowSharedFrames,
+      requestFeedback: requestFeedback,
     );
     await autoOrganizer?.syncPersonGroup(targetId);
   }
@@ -950,6 +952,7 @@ class PeopleRepository {
     required int sourceId,
     required int targetId,
     bool allowSharedFrames = false,
+    bool requestFeedback = false,
   }) async {
     await _db.transaction(() async {
       final source = await (_db.select(
@@ -1142,6 +1145,7 @@ class PeopleRepository {
         _db.persons,
       )..where((p) => p.id.equals(targetId))).write(updates);
       await (_db.delete(_db.persons)..where((p) => p.id.equals(sourceId))).go();
+      if (requestFeedback) await _requestGrouping();
     });
   }
 
@@ -1425,6 +1429,7 @@ class PeopleRepository {
     String? name,
     int? coverFaceId,
     bool allowSharedFrames = false,
+    bool requestFeedback = true,
   }) async {
     final sources = ids.toSet()..remove(targetId);
     final named = await _db.transaction(() async {
@@ -1440,6 +1445,7 @@ class PeopleRepository {
       }
       final named = name != null && await _writePersonName(targetId, name);
       if (coverFaceId != null) await setAvatar(targetId, coverFaceId);
+      if (requestFeedback && sources.isNotEmpty) await _requestGrouping();
       return named;
     });
     if (kind == 'person' && (sources.isNotEmpty || named)) {

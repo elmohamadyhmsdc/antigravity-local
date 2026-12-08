@@ -63,6 +63,8 @@ class DoubtAudit {
     final flagged = <int, List<_Doubt>>{};
     final cores = <int, Float32List>{};
     final exemplars = <int, List<IdentityFace>>{};
+    final coresV2 = <int, Float32List>{};
+    final exemplarsV2 = <int, List<Float32List>>{};
     final coreModels = <int, String>{};
     final slice = Stopwatch()..start();
     for (final p in people) {
@@ -70,7 +72,8 @@ class DoubtAudit {
       final rows = await _db
           .customSelect(
             '''
-            SELECT f.id, f.embedding, f.model_id, f.quality_score, f.face_px, f.det_score, f.sharpness, f.yaw, f.pitch,
+            SELECT f.id, f.embedding, f.model_id, f.glint_embedding, f.glint_model_id,
+                   f.quality_score, f.face_px, f.det_score, f.sharpness, f.yaw, f.pitch,
                    fc.face_id IS NOT NULL AS confirmed
             FROM faces f
             LEFT JOIN face_confirmations fc ON fc.face_id = f.id AND fc.person_id = f.person_id
@@ -81,6 +84,7 @@ class DoubtAudit {
           )
           .get();
       final faces = <IdentityFace>[];
+      final v2ById = <int, Float32List>{};
       final trusted = <int>{};
       final modelIds = <String>{};
       final doubts = <_Doubt>[];
@@ -103,6 +107,11 @@ class DoubtAudit {
         }
         modelIds.add(r.read<String>('model_id'));
         if (confirmed) trusted.add(id);
+        final v2 = _vectorV2(
+          r.readNullable<Uint8List>('glint_embedding'),
+          r.readNullable<String>('glint_model_id'),
+        );
+        if (v2 != null) v2ById[id] = v2;
         faces.add(
           IdentityFace(
             id: id,
@@ -148,17 +157,67 @@ class DoubtAudit {
           dedupe: true,
         ).kept;
         exemplars[pid] = refs;
+        final refsV2 = <Float32List>[
+          for (final r in refs)
+            if (v2ById.containsKey(r.id)) v2ById[r.id]!,
+        ];
+        final coreV2 = refsV2.isNotEmpty ? _coreV2(refs, v2ById) : null;
+        if (coreV2 != null) {
+          coresV2[pid] = coreV2;
+          exemplarsV2[pid] = refsV2;
+        }
         final outliers = selection.outliers.toSet();
         for (final f in faces) {
-          if (!outliers.contains(f.id)) continue;
-          final score = selection.similarity[f.id];
-          if (score == null) continue;
-          final nearest = refs.fold<double>(
-            -1,
-            (s, ref) => math.max(s, _cosine(f.embedding, ref.embedding)),
-          );
-          if (nearest >= (_character ? 0.82 : 0.45)) continue;
-          doubts.add(_Doubt(f.id, f.embedding, math.max(score, nearest)));
+          final fV2 = v2ById[f.id];
+          if (outliers.contains(f.id)) {
+            final score = selection.similarity[f.id];
+            if (score == null) continue;
+            final nearest1 = refs.fold<double>(
+              -1,
+              (s, ref) => math.max(s, _cosine(f.embedding, ref.embedding)),
+            );
+            double? nearest2;
+            double? coreSim2;
+            if (fV2 != null && refsV2.isNotEmpty && coreV2 != null) {
+              nearest2 = refsV2.fold<double>(
+                -1,
+                (s, ref2) => math.max(s, _cosine(fV2, ref2)),
+              );
+              coreSim2 = _cosine(fV2, coreV2);
+            }
+            final nearest = _dualSim(nearest1, nearest2);
+            final effectiveScore = _dualSim(score, coreSim2);
+            if (nearest >= (_character ? 0.82 : 0.45)) continue;
+            doubts.add(
+              _Doubt(
+                f.id,
+                f.embedding,
+                math.max(effectiveScore, nearest),
+                embeddingV2: fV2,
+              ),
+            );
+          } else if (!_character &&
+              !trusted.contains(f.id) &&
+              fV2 != null &&
+              coreV2 != null &&
+              refsV2.length >= 3) {
+            // GlintR100 veto: catch clear look-alike intruders even when v1 was fooled.
+            final s2Core = _cosine(fV2, coreV2);
+            final s2Nearest = refsV2.fold<double>(
+              -1,
+              (s, ref2) => math.max(s, _cosine(fV2, ref2)),
+            );
+            if (s2Core < 0.25 && s2Nearest < 0.30) {
+              doubts.add(
+                _Doubt(
+                  f.id,
+                  f.embedding,
+                  math.max(s2Core, s2Nearest),
+                  embeddingV2: fV2,
+                ),
+              );
+            }
+          }
         }
         cores[pid] = _core(refs);
         coreModels[pid] = modelIds.single;
@@ -177,6 +236,7 @@ class DoubtAudit {
     for (final entry in flagged.entries) {
       for (final d in entry.value) {
         final v = d.embedding;
+        final v2 = d.embeddingV2;
         if (!_character && isDrawnFace(v)) continue;
         int? best;
         var bestScore = -1.0, runnerUp = -1.0;
@@ -186,20 +246,41 @@ class DoubtAudit {
           for (final c in cores.entries)
             if (c.key != entry.key &&
                 coreModels[c.key] == coreModels[entry.key])
-              (c.key, _cosine(v, c.value)),
-        ]..sort((a, b) => b.$2.compareTo(a.$2));
+              (
+                c.key,
+                _cosine(v, c.value),
+                v2 != null && coresV2[c.key] != null
+                    ? _cosine(v2, coresV2[c.key]!)
+                    : null,
+              ),
+        ]..sort((a, b) {
+            final sa = a.$3 != null ? math.max(a.$2, a.$3!) : a.$2;
+            final sb = b.$3 != null ? math.max(b.$2, b.$3!) : b.$2;
+            return sb.compareTo(sa);
+          });
         for (final candidate in candidates.take(8)) {
-          final refs = exemplars[candidate.$1]!;
+          final pid = candidate.$1;
+          final refs = exemplars[pid]!;
           final scores = [for (final f in refs) _cosine(v, f.embedding)]
             ..sort((a, b) => b.compareTo(a));
           final top = scores.take(3).toList();
-          final s =
+          final s1 =
               0.5 * candidate.$2 +
               0.5 * top.reduce((a, b) => a + b) / top.length;
+          double? s2;
+          final c2 = candidate.$3;
+          final refs2 = exemplarsV2[pid];
+          if (v2 != null && c2 != null && refs2 != null && refs2.isNotEmpty) {
+            final scores2 = [for (final r2 in refs2) _cosine(v2, r2)]
+              ..sort((a, b) => b.compareTo(a));
+            final top2 = scores2.take(3).toList();
+            s2 = 0.5 * c2 + 0.5 * top2.reduce((a, b) => a + b) / top2.length;
+          }
+          final s = _dualSim(s1, s2);
           if (s > bestScore) {
             runnerUp = bestScore;
             bestScore = s;
-            best = candidate.$1;
+            best = pid;
           } else if (s > runnerUp) {
             runnerUp = s;
           }
@@ -275,6 +356,40 @@ class DoubtAudit {
     }
   }
 
+  Float32List? _vectorV2(Uint8List? blob, String? modelId) {
+    if (_character || blob == null) return null;
+    if (modelId != null && modelId != 'glintr100@1') return null;
+    return _vector(blob);
+  }
+
+  static double _dualSim(double s1, double? s2) {
+    if (s2 == null) return s1;
+    final low = math.min(s1, s2);
+    if (low < 0.25) return low;
+    return 0.45 * s1 + 0.55 * s2;
+  }
+
+  static Float32List? _coreV2(
+    List<IdentityFace> refs,
+    Map<int, Float32List> v2ById,
+  ) {
+    Float32List? sum;
+    for (final f in refs) {
+      final v2 = v2ById[f.id];
+      if (v2 == null) continue;
+      sum ??= Float32List(v2.length);
+      var norm = 0.0;
+      for (final x in v2) {
+        norm += x * x;
+      }
+      final inv = norm > 0 ? 1.0 / math.sqrt(norm) : 0.0;
+      for (var i = 0; i < sum.length; i++) {
+        sum[i] += v2[i] * inv * f.quality;
+      }
+    }
+    return sum;
+  }
+
   static Float32List _core(List<IdentityFace> faces) {
     final sum = Float32List(faces.first.embedding.length);
     for (final f in faces) {
@@ -302,10 +417,11 @@ class DoubtAudit {
 }
 
 class _Doubt {
-  _Doubt(this.faceId, this.embedding, this.score);
+  _Doubt(this.faceId, this.embedding, this.score, {this.embeddingV2});
 
   final int faceId;
   final Float32List embedding;
+  final Float32List? embeddingV2;
   final double score;
   int? suggested;
   double? suggestedScore;

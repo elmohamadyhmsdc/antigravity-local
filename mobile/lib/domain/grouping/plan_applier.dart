@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart';
 
 import '../../data/api/dtos/embedding.dart';
@@ -166,7 +168,8 @@ class PlanApplier {
           .customSelect(
             '''
       WITH pending AS (
-        SELECT f.id, f.embedding, f.track_id, f.kind, f.model_id FROM faces f
+        SELECT f.id, f.embedding, f.glint_embedding, f.glint_model_id,
+               f.track_id, f.kind, f.model_id FROM faces f
         WHERE f.id > ?1 AND f.kind = ?2 AND f.person_id IS NULL AND f.track_id IS NOT NULL
           AND f.hidden = 0 AND f.review_dismissed = 0 AND f.ownership IS NOT 'none'
           AND EXISTS (SELECT 1 FROM faces owner WHERE owner.track_id = f.track_id
@@ -174,7 +177,10 @@ class PlanApplier {
             AND owner.hidden = 0 AND owner.ownership IS NOT 'none')
         ORDER BY f.id LIMIT 500
       )
-      SELECT f.id, f.embedding, anchor.embedding AS anchor_embedding
+      SELECT f.id, f.embedding, f.glint_embedding, f.glint_model_id,
+             anchor.embedding AS anchor_embedding,
+             anchor.glint_embedding AS anchor_glint,
+             anchor.glint_model_id AS anchor_glint_model
       FROM pending f JOIN faces anchor ON anchor.track_id = f.track_id
         AND anchor.kind = f.kind AND anchor.model_id = f.model_id
       WHERE anchor.person_id IS NOT NULL AND anchor.hidden = 0 AND anchor.ownership IS NOT 'none'
@@ -193,8 +199,27 @@ class PlanApplier {
         if (candidate.length != dim * 4 || anchor.length != dim * 4) continue;
         final a = vectorFromBlob(candidate), b = vectorFromBlob(anchor);
         if (kind == 'person' && (isDrawnFace(a) || isDrawnFace(b))) continue;
-        final score = faceSimilarity(a, b);
-        if (score.isFinite && score >= floor) matches.add(id);
+        var score = faceSimilarity(a, b);
+        if (!score.isFinite) continue;
+        if (kind == 'person') {
+          final cg = row.readNullable<Uint8List>('glint_embedding');
+          final ag = row.readNullable<Uint8List>('anchor_glint');
+          final cm = row.readNullable<String>('glint_model_id');
+          final am = row.readNullable<String>('anchor_glint_model');
+          if (cg != null &&
+              ag != null &&
+              cg.length == dim * 4 &&
+              ag.length == dim * 4 &&
+              (cm == null || cm == 'glintr100@1') &&
+              (am == null || am == 'glintr100@1')) {
+            final s2 = faceSimilarity(vectorFromBlob(cg), vectorFromBlob(ag));
+            if (s2.isFinite) {
+              final low = math.min(score, s2);
+              score = low < 0.25 ? low : 0.45 * score + 0.55 * s2;
+            }
+          }
+        }
+        if (score >= floor) matches.add(id);
       }
     }
   }
@@ -205,7 +230,7 @@ class PlanApplier {
     GroupingPlanResponse plan,
   ) => _db.transaction(() async {
     await _db.customUpdate(
-      "UPDATE bodies SET person_id = NULL, link_method = NULL, link_confidence = NULL WHERE link_method IN ('appearance', 'weak_face', 'event_outfit', 'face_body') AND bodies.kind = ? AND NOT EXISTS (SELECT 1 FROM persons p WHERE p.id = bodies.person_id AND p.grouping_locked = 1)",
+      "UPDATE bodies SET person_id = NULL, link_method = NULL, link_confidence = NULL WHERE link_method IN ('appearance', 'weak_face', 'event_outfit', 'face_body', 'body_session') AND bodies.kind = ? AND NOT EXISTS (SELECT 1 FROM persons p WHERE p.id = bodies.person_id AND p.grouping_locked = 1)",
       variables: [Variable.withString(kind)],
       updates: {_db.bodies},
     );

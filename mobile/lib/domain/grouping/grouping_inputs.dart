@@ -97,6 +97,7 @@ GroupingModel robustPersonModel(
   List<FaceVector> faces, {
   int cap = groupingMemberCap,
   Set<int> trusted = const {},
+  double trimFloor = 0.30,
 }) {
   final selection = selectIdentity(
     [
@@ -107,7 +108,7 @@ GroupingModel robustPersonModel(
           quality: faces[i].quality,
         ),
     ],
-    floor: 0.30,
+    floor: trimFloor,
     minToTrim: 6,
     dedupe: false,
     trusted: trusted,
@@ -202,7 +203,13 @@ Future<String?> activeEmbeddingModel(AppDatabase db, String kind) async {
 String? frameKeyOf(int? mediaId, int? frameNumber) =>
     mediaId == null ? null : '$mediaId:${frameNumber ?? ''}';
 
-const _derivedLinks = ['appearance', 'weak_face', 'event_outfit', 'face_body'];
+const _derivedLinks = [
+  'appearance',
+  'weak_face',
+  'event_outfit',
+  'face_body',
+  'body_session',
+];
 
 /// Event-context window (matches person_linking.GroupingParams.event_window_ms): identified bodies
 /// further than this from every faceless body are not sent.
@@ -263,11 +270,18 @@ class GroupingInputs {
   }) async {
     final rows = await _db
         .customSelect(
-          'SELECT DISTINCT person_id FROM faces WHERE person_id IS NOT NULL AND EXISTS (SELECT 1 FROM persons p WHERE p.id = faces.person_id AND p.grouping_locked = 0 AND p.kind = ?) ORDER BY person_id',
+          "SELECT DISTINCT f.person_id, CASE WHEN TRIM(COALESCE(p.name, '')) != '' THEN 1 ELSE 0 END AS is_named "
+          'FROM faces f JOIN persons p ON p.id = f.person_id '
+          'WHERE f.person_id IS NOT NULL AND p.grouping_locked = 0 AND p.kind = ? '
+          'ORDER BY f.person_id',
           variables: [Variable.withString(kind)],
           readsFrom: {_db.faces, _db.persons},
         )
         .get();
+    final namedById = <int, bool>{
+      for (final row in rows)
+        row.read<int>('person_id'): row.read<int>('is_named') != 0,
+    };
     final people = [
       for (final row in rows)
         if (onlyPeople == null ||
@@ -311,8 +325,11 @@ class GroupingInputs {
         revisions +=
             int.tryParse(r.readNullable<String>('face_refresh') ?? '') ?? 0;
       }
+      final isVerified =
+          kind == 'person' &&
+          ((namedById[pid] ?? false) || confirmed.length >= 3);
       final signature =
-          '$cap:${rows.length}:$idSum:$maxId:$revisions:$v2Count:${Object.hashAllUnordered(confirmed)}';
+          '$cap:${rows.length}:$idSum:$maxId:$revisions:$v2Count:$isVerified:${Object.hashAllUnordered(confirmed)}';
       final cached = _modelCache[pid];
       if (cached != null && cached.$1 == signature) {
         out.add(cached.$2);
@@ -340,9 +357,22 @@ class GroupingInputs {
         }
       }
       if (faces.isEmpty) continue;
-      final v1Model = robustPersonModel(pid, faces, cap: cap, trusted: trusted);
+      final trimFloor = isVerified ? 0.22 : 0.30;
+      final v1Model = robustPersonModel(
+        pid,
+        faces,
+        cap: cap,
+        trusted: trusted,
+        trimFloor: trimFloor,
+      );
       final v2Model = facesV2.isNotEmpty
-          ? robustPersonModel(pid, facesV2, cap: cap, trusted: trustedV2)
+          ? robustPersonModel(
+              pid,
+              facesV2,
+              cap: cap,
+              trusted: trustedV2,
+              trimFloor: trimFloor,
+            )
           : null;
       final model = GroupingModel(
         pid: v1Model.pid,
@@ -351,6 +381,7 @@ class GroupingInputs {
         count: v1Model.count,
         protoV2: v2Model?.proto,
         membersV2: v2Model?.members,
+        verified: isVerified,
       );
       _modelCache[pid] = (signature, model);
       out.add(model);

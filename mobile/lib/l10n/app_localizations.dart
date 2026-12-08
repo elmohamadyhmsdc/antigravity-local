@@ -9045,6 +9045,275 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'PC model'**
   String get refacePcDfmPrefix;
+
+  /// No description provided for @magicOrganizeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Magic Organize'**
+  String get magicOrganizeTitle;
+
+  /// No description provided for @magicOrganizeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide crowd background faces, focus Review on main people, and rebuild groups with dual-model precision.'**
+  String get magicOrganizeHint;
+
+  /// No description provided for @magicOrganizeRunningTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Organizing your library…'**
+  String get magicOrganizeRunningTitle;
+
+  /// No description provided for @magicOrganizeStepClean.
+  ///
+  /// In en, this message translates to:
+  /// **'Hiding tiny and crowd background faces…'**
+  String get magicOrganizeStepClean;
+
+  /// No description provided for @magicOrganizeStepFocus.
+  ///
+  /// In en, this message translates to:
+  /// **'Focusing Review on main people…'**
+  String get magicOrganizeStepFocus;
+
+  /// No description provided for @magicOrganizeStepOrganize.
+  ///
+  /// In en, this message translates to:
+  /// **'Grouping faces, linking bodies, and auditing…'**
+  String get magicOrganizeStepOrganize;
+
+  /// No description provided for @magicOrganizeStepFinish.
+  ///
+  /// In en, this message translates to:
+  /// **'Summarizing changes…'**
+  String get magicOrganizeStepFinish;
+
+  /// No description provided for @magicOrganizeStepCounter.
+  ///
+  /// In en, this message translates to:
+  /// **'Step {step} of {total}'**
+  String magicOrganizeStepCounter(int step, int total);
+
+  /// No description provided for @magicOrganizeNeedsPc.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to the PC to finish Magic Organize. Local cleanup and Focus mode were still applied.'**
+  String get magicOrganizeNeedsPc;
+
+  /// No description provided for @magicOrganizeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Magic Organize could not finish.'**
+  String get magicOrganizeFailed;
+
+  /// No description provided for @magicOrganizeSummaryReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Magic Organize: Review {before} → {after}'**
+  String magicOrganizeSummaryReview(int before, int after);
+
+  /// No description provided for @magicOrganizeSummaryDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'{assigned} grouped · {merged} merged · {bodies} bodies · {hidden} hidden'**
+  String magicOrganizeSummaryDetails(
+    int assigned,
+    int merged,
+    int bodies,
+    int hidden,
+  );
+
+  /// No description provided for @magicOrganizeAlreadyClean.
+  ///
+  /// In en, this message translates to:
+  /// **'Library is already cleanly organized ({review} in Review).'**
+  String magicOrganizeAlreadyClean(int review);
+
+  /// No description provided for @magicOrganizeAfterGlintCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Magic Organize now'**
+  String get magicOrganizeAfterGlintCta;
+
+  /// No description provided for @cascadeLearnedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-learned from your decisions'**
+  String get cascadeLearnedTitle;
+
+  /// No description provided for @cascadeLearnedReviewReduced.
+  ///
+  /// In en, this message translates to:
+  /// **'Review −{count}'**
+  String cascadeLearnedReviewReduced(int count);
+
+  /// No description provided for @cascadeLearnedFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'+{count} faces'**
+  String cascadeLearnedFaces(int count);
+
+  /// No description provided for @cascadeLearnedMerged.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} merged'**
+  String cascadeLearnedMerged(int count);
+
+  /// No description provided for @cascadeLearnedBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'+{count} bodies'**
+  String cascadeLearnedBodies(int count);
+
+  /// No description provided for @smartCollectTabFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Faces ({count})'**
+  String smartCollectTabFaces(int count);
+
+  /// No description provided for @smartCollectTabBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Bodies & Exposed ({count})'**
+  String smartCollectTabBodies(int count);
+
+  /// No description provided for @smartCollectBodiesSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Same session ({count})'**
+  String smartCollectBodiesSession(int count);
+
+  /// No description provided for @smartCollectBodiesStrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Strong match ({count})'**
+  String smartCollectBodiesStrong(int count);
+
+  /// No description provided for @smartCollectBodiesPossible.
+  ///
+  /// In en, this message translates to:
+  /// **'Possible ({count})'**
+  String smartCollectBodiesPossible(int count);
+
+  /// No description provided for @smartCollectConfirmBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm & Link ({count})'**
+  String smartCollectConfirmBodies(int count);
+
+  /// No description provided for @smartCollectBodiesAddedSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked {linked} bodies · {remaining} same-session left'**
+  String smartCollectBodiesAddedSummary(int linked, int remaining);
+
+  /// No description provided for @smartCollectBodiesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching faceless bodies here'**
+  String get smartCollectBodiesEmpty;
+
+  /// No description provided for @smartCollectBodiesEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'All matching faceless or exposed bodies for this band are already linked or reviewed.'**
+  String get smartCollectBodiesEmptyBody;
+
+  /// No description provided for @smartCollectBodiesNoFingerprintBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Body & Exposed Fingerprint upgrade in Settings and confirm a few photos with visible bodies to match faceless and bare-skin shots.'**
+  String get smartCollectBodiesNoFingerprintBody;
+
+  /// No description provided for @bodyReasonVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get bodyReasonVideo;
+
+  /// No description provided for @bodyReasonSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Session'**
+  String get bodyReasonSession;
+
+  /// No description provided for @bodyReasonChest.
+  ///
+  /// In en, this message translates to:
+  /// **'Chest'**
+  String get bodyReasonChest;
+
+  /// No description provided for @bodyReasonLower.
+  ///
+  /// In en, this message translates to:
+  /// **'Lower'**
+  String get bodyReasonLower;
+
+  /// No description provided for @bodyReasonOsnet.
+  ///
+  /// In en, this message translates to:
+  /// **'Body'**
+  String get bodyReasonOsnet;
+
+  /// No description provided for @bodyReasonSkin.
+  ///
+  /// In en, this message translates to:
+  /// **'Skin'**
+  String get bodyReasonSkin;
+
+  /// No description provided for @bodyReasonMoles.
+  ///
+  /// In en, this message translates to:
+  /// **'Moles'**
+  String get bodyReasonMoles;
+
+  /// No description provided for @bodyUpgradeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade body & exposed fingerprints (DINOv2)'**
+  String get bodyUpgradeTitle;
+
+  /// No description provided for @bodyUpgradeBadgeReady.
+  ///
+  /// In en, this message translates to:
+  /// **'DINOv2 ready'**
+  String get bodyUpgradeBadgeReady;
+
+  /// No description provided for @bodyUpgradeNoPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'No scanned photos to upgrade yet.'**
+  String get bodyUpgradeNoPhotos;
+
+  /// No description provided for @bodyUpgradeAllDone.
+  ///
+  /// In en, this message translates to:
+  /// **'All {total} photos have body & exposed fingerprints.'**
+  String bodyUpgradeAllDone(int total);
+
+  /// No description provided for @bodyUpgradeProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{upgraded} of {total} photos upgraded (includes close-ups)'**
+  String bodyUpgradeProgress(int upgraded, int total);
+
+  /// No description provided for @bodyUpgradeNeedsPc.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your PC to extract body & exposed-region fingerprints.'**
+  String get bodyUpgradeNeedsPc;
+
+  /// No description provided for @bodyUpgradeModelMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'NudeNet or DINOv2 model is not installed on the PC.'**
+  String get bodyUpgradeModelMissing;
+
+  /// No description provided for @bodyUpgradeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade bodies'**
+  String get bodyUpgradeStart;
 }
 
 class _AppLocalizationsDelegate

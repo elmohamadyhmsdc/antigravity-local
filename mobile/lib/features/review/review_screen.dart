@@ -16,6 +16,7 @@ import '../people/person_detail_screen.dart';
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
 import '../shared/person_picker.dart';
+import 'magic_organize_flow.dart';
 import 'review_media_viewer.dart';
 import 'review_action_scope.dart';
 import 'review_assignment_card.dart';
@@ -117,14 +118,16 @@ class ReviewScreen extends ConsumerWidget {
                 ),
                 IconButton(
                   key: const Key('review-sort-now'),
-                  tooltip: sorting ? l10n.sorting : l10n.sortNow,
+                  tooltip: sorting ? l10n.sorting : l10n.magicOrganizeTitle,
                   icon: sorting
                       ? const SizedBox.square(
                           dimension: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.auto_fix_high),
-                  onPressed: sorting ? null : () => sortNow(context, ref),
+                  onPressed: sorting
+                      ? null
+                      : () => runMagicOrganize(context, ref),
                 ),
               ],
             ),
@@ -164,6 +167,7 @@ class ReviewScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+                const CascadeLearnedBanner(),
                 if (kind == 'person') const _CompactVideosBanner(),
                 Expanded(
                   child: TabBarView(

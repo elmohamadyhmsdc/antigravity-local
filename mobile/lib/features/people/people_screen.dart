@@ -11,7 +11,9 @@ import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../ui/scaffolds/tab_root_scaffold.dart';
 import '../../ui/sheets/name_sheet.dart';
+import '../review/magic_organize_flow.dart';
 import '../review/review_banner.dart';
+import '../review/review_screen.dart' show manualSortRunningProvider;
 import '../scan/scan_progress_card.dart';
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
@@ -397,6 +399,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
         .where((p) => _selected.contains(p.id))
         .toList();
     final mixedKinds = selectedPeople.map((p) => p.kind).toSet().length > 1;
+    final sorting = ref.watch(manualSortRunningProvider);
 
     return PopScope(
       canPop: !_selecting,
@@ -414,6 +417,20 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
         primaryAction: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (!_selecting)
+              IconButton(
+                key: const Key('people-magic-organize'),
+                tooltip: sorting ? l10n.sorting : l10n.magicOrganizeTitle,
+                icon: sorting
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.auto_fix_high),
+                onPressed: sorting
+                    ? null
+                    : () => runMagicOrganize(context, ref),
+              ),
             IconButton(
               key: const Key('people-select'),
               tooltip: _selecting

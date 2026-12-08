@@ -175,4 +175,63 @@ void main() {
       expect(await backfill.run(), 1);
     },
   );
+
+  test(
+    'synthesizes a partial body row for close-up exposed photos with zero YOLO bodies',
+    () async {
+      final closeup = await photo(
+        'closeup',
+        label: 'FEMALE_BREAST_EXPOSED',
+        bodies: 0,
+      );
+      api.sensitiveResult = answer(1);
+      expect(await backfill.run(), 1);
+      expect(api.sensitiveCalls, hasLength(1));
+      final bodies = await (db.select(
+        db.bodies,
+      )..where((b) => b.mediaId.equals(closeup))).get();
+      expect(bodies, hasLength(1));
+      expect(bodies.single.extent, 'partial');
+      expect(vectorFromBlob(bodies.single.chestEmbedding!), unit(5));
+      final reg = await (db.select(
+        db.sensitiveRegions,
+      )..where((r) => r.mediaId.equals(closeup))).getSingle();
+      expect(reg.bodyId, bodies.single.id);
+    },
+  );
+
+  test(
+    'runFullUpgrade processes unchecked sensitive_version == 0 photos and reports summary',
+    () async {
+      await photo('unchecked', regionsVersion: 0, bodies: 1);
+      api.sensitiveResult = AnalyzeSensitiveResponse(
+        modelVersion: 1,
+        regions: const [
+          SensitiveRegionDto(
+            label: 'BUTTOCKS_EXPOSED',
+            exposed: true,
+            score: 0.92,
+            bbox: BBox(x: 100, y: 100, w: 200, h: 200),
+            bodyIndex: 0,
+          ),
+        ],
+        bodies: [
+          BodyEmbeddingsDto(
+            buttocksEmbedding: unit(9),
+            morphology: {'scale_source': 'bbox'},
+          ),
+        ],
+      );
+      final before = await backfill.countUpgradeSummary();
+      expect(before.total, 1);
+      expect(before.pending, 1);
+
+      final progress = await backfill.runFullUpgrade();
+      expect(progress.processed, 1);
+      expect(progress.pending, 0);
+      final after = await backfill.countUpgradeSummary();
+      expect(after.upgraded, 1);
+      expect(after.pending, 0);
+    },
+  );
 }

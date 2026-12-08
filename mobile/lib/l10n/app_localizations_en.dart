@@ -5695,4 +5695,183 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refacePcDfmPrefix => 'PC model';
+
+  @override
+  String get magicOrganizeTitle => 'Magic Organize';
+
+  @override
+  String get magicOrganizeHint =>
+      'Hide crowd background faces, focus Review on main people, and rebuild groups with dual-model precision.';
+
+  @override
+  String get magicOrganizeRunningTitle => 'Organizing your library…';
+
+  @override
+  String get magicOrganizeStepClean =>
+      'Hiding tiny and crowd background faces…';
+
+  @override
+  String get magicOrganizeStepFocus => 'Focusing Review on main people…';
+
+  @override
+  String get magicOrganizeStepOrganize =>
+      'Grouping faces, linking bodies, and auditing…';
+
+  @override
+  String get magicOrganizeStepFinish => 'Summarizing changes…';
+
+  @override
+  String magicOrganizeStepCounter(int step, int total) {
+    return 'Step $step of $total';
+  }
+
+  @override
+  String get magicOrganizeNeedsPc =>
+      'Connect to the PC to finish Magic Organize. Local cleanup and Focus mode were still applied.';
+
+  @override
+  String get magicOrganizeFailed => 'Magic Organize could not finish.';
+
+  @override
+  String magicOrganizeSummaryReview(int before, int after) {
+    return 'Magic Organize: Review $before → $after';
+  }
+
+  @override
+  String magicOrganizeSummaryDetails(
+    int assigned,
+    int merged,
+    int bodies,
+    int hidden,
+  ) {
+    return '$assigned grouped · $merged merged · $bodies bodies · $hidden hidden';
+  }
+
+  @override
+  String magicOrganizeAlreadyClean(int review) {
+    return 'Library is already cleanly organized ($review in Review).';
+  }
+
+  @override
+  String get magicOrganizeAfterGlintCta => 'Magic Organize now';
+
+  @override
+  String get cascadeLearnedTitle => 'Auto-learned from your decisions';
+
+  @override
+  String cascadeLearnedReviewReduced(int count) {
+    return 'Review −$count';
+  }
+
+  @override
+  String cascadeLearnedFaces(int count) {
+    return '+$count faces';
+  }
+
+  @override
+  String cascadeLearnedMerged(int count) {
+    return '$count merged';
+  }
+
+  @override
+  String cascadeLearnedBodies(int count) {
+    return '+$count bodies';
+  }
+
+  @override
+  String smartCollectTabFaces(int count) {
+    return 'Faces ($count)';
+  }
+
+  @override
+  String smartCollectTabBodies(int count) {
+    return 'Bodies & Exposed ($count)';
+  }
+
+  @override
+  String smartCollectBodiesSession(int count) {
+    return 'Same session ($count)';
+  }
+
+  @override
+  String smartCollectBodiesStrong(int count) {
+    return 'Strong match ($count)';
+  }
+
+  @override
+  String smartCollectBodiesPossible(int count) {
+    return 'Possible ($count)';
+  }
+
+  @override
+  String smartCollectConfirmBodies(int count) {
+    return 'Confirm & Link ($count)';
+  }
+
+  @override
+  String smartCollectBodiesAddedSummary(int linked, int remaining) {
+    return 'Linked $linked bodies · $remaining same-session left';
+  }
+
+  @override
+  String get smartCollectBodiesEmpty => 'No matching faceless bodies here';
+
+  @override
+  String get smartCollectBodiesEmptyBody =>
+      'All matching faceless or exposed bodies for this band are already linked or reviewed.';
+
+  @override
+  String get smartCollectBodiesNoFingerprintBody =>
+      'Run Body & Exposed Fingerprint upgrade in Settings and confirm a few photos with visible bodies to match faceless and bare-skin shots.';
+
+  @override
+  String get bodyReasonVideo => 'Video';
+
+  @override
+  String get bodyReasonSession => 'Session';
+
+  @override
+  String get bodyReasonChest => 'Chest';
+
+  @override
+  String get bodyReasonLower => 'Lower';
+
+  @override
+  String get bodyReasonOsnet => 'Body';
+
+  @override
+  String get bodyReasonSkin => 'Skin';
+
+  @override
+  String get bodyReasonMoles => 'Moles';
+
+  @override
+  String get bodyUpgradeTitle => 'Upgrade body & exposed fingerprints (DINOv2)';
+
+  @override
+  String get bodyUpgradeBadgeReady => 'DINOv2 ready';
+
+  @override
+  String get bodyUpgradeNoPhotos => 'No scanned photos to upgrade yet.';
+
+  @override
+  String bodyUpgradeAllDone(int total) {
+    return 'All $total photos have body & exposed fingerprints.';
+  }
+
+  @override
+  String bodyUpgradeProgress(int upgraded, int total) {
+    return '$upgraded of $total photos upgraded (includes close-ups)';
+  }
+
+  @override
+  String get bodyUpgradeNeedsPc =>
+      'Connect to your PC to extract body & exposed-region fingerprints.';
+
+  @override
+  String get bodyUpgradeModelMissing =>
+      'NudeNet or DINOv2 model is not installed on the PC.';
+
+  @override
+  String get bodyUpgradeStart => 'Upgrade bodies';
 }

@@ -18,6 +18,7 @@ class GroupingModel {
     required this.count,
     this.protoV2,
     this.membersV2,
+    this.verified = false,
   });
 
   final int pid;
@@ -26,12 +27,14 @@ class GroupingModel {
   final int count; // how many faces the person has in total
   final Float32List? protoV2;
   final List<Float32List>? membersV2;
+  final bool verified;
 
   Map<String, dynamic> toJson() => {
     'pid': pid,
     'proto': encodeVector(proto),
     'members': [for (final m in members) encodeVector(m)],
     'count': count,
+    if (verified) 'verified': true,
     if (protoV2 != null) 'proto_v2': encodeVector(protoV2!),
     if (membersV2 != null)
       'members_v2': [for (final m in membersV2!) encodeVector(m)],
@@ -45,6 +48,7 @@ class GroupingModel {
         decodeVectorAuto(m as String),
     ],
     count: integer(json, 'count', 'models[]'),
+    verified: (json['verified'] as bool?) ?? false,
     protoV2: json['proto_v2'] is String
         ? decodeVectorAuto(json['proto_v2'] as String)
         : null,
@@ -299,6 +303,7 @@ class GroupingPlanRequest {
       final entry = <String, dynamic>{
         'pid': m.pid,
         'count': m.count,
+        if (m.verified) 'verified': true,
         'proto_idx': protoIdx,
         'member_start': memberStart,
         'member_len': m.members.length,

@@ -84,6 +84,12 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     _sortingFeedback = true;
     try {
       final db = ref.read(databaseProvider);
+      final settings = await ref.read(appSettingsProvider).load();
+      final reviewRepo = ref.read(reviewRepositoryProvider);
+      final before = await reviewRepo.counts(
+        focusMode: settings.peopleFocusMode,
+        focusMinFaces: settings.focusMinFaces,
+      );
       final grouping = ref.read(groupingRunnerProvider);
       final result = await ref
           .read(scanEngineProvider)
@@ -95,6 +101,24 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
                   s.value.equals(revision),
             ))
             .go();
+        final after = await reviewRepo.counts(
+          focusMode: settings.peopleFocusMode,
+          focusMinFaces: settings.focusMinFaces,
+        );
+        final reduced = before.total > after.total
+            ? before.total - after.total
+            : 0;
+        final notice = GroupingCascadeNotice(
+          assigned: result.assigned,
+          newPeople: result.newPeople,
+          peopleMerged: result.peopleMerged,
+          bodiesLinked: result.bodiesLinked,
+          reviewReduced: reduced,
+          timestamp: DateTime.now(),
+        );
+        if (mounted && notice.hasActivity) {
+          ref.read(groupingCascadeNoticeProvider.notifier).publish(notice);
+        }
       }
       _retryAfter = null;
     } catch (error) {

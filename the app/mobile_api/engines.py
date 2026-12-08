@@ -150,6 +150,35 @@ class InsightEngines:
                 out.append(region)
         res.sensitive = out
         if wants_embeddings:
+            if not people and not figures:
+                from body_embeddings import synthetic_exposed_body_box, CHEST_LABELS, LOWER_LABELS, MIN_SCORE
+                ih, iw = img.shape[:2]
+                synth = synthetic_exposed_body_box(out, iw, ih)
+                if synth is not None:
+                    sbox, sscore = synth
+                    from types import SimpleNamespace
+                    import numpy as np
+                    res.bodies.append(SimpleNamespace(
+                        bbox=np.array(sbox, dtype=np.float32),
+                        score=float(sscore),
+                        kpts=None,
+                        kpt_scores=None,
+                        extent="partial",
+                    ))
+                    res.appearances.append(None)
+                    if res.osnet_v1 is not None:
+                        res.osnet_v1.append(None)
+                    if res.body_outlines is not None:
+                        res.body_outlines.append(None)
+                    people = _bodies_as_dicts(res.bodies)
+                    patch_labels = CHEST_LABELS | LOWER_LABELS
+                    for idx_r, reg in enumerate(out):
+                        if (reg.get("body_index") is None and reg.get("character_index") is None
+                                and reg.get("label") in patch_labels and float(reg.get("score", 0.0)) >= MIN_SCORE):
+                            updated = dict(reg, body_index=0)
+                            out[idx_r] = updated
+                            person_regions.append(updated)
+                    res.sensitive = out
             res.body_embeddings = self._embed_dicts(img, people, person_regions)
             if figures:
                 vectors = self._embed_dicts(img, figures, figure_regions)

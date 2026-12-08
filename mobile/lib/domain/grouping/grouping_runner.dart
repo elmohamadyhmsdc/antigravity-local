@@ -13,6 +13,7 @@ import '../pose/exposed_matching.dart';
 import '../scan/body_face_links.dart';
 import 'grouping_inputs.dart';
 import 'plan_applier.dart';
+import 'verified_body_matcher.dart';
 
 class GroupingRun {
   const GroupingRun({
@@ -275,16 +276,19 @@ class GroupingRunner {
 
     var result = const FacePlanResult();
     var merged = 0;
-    Future<void> round1() async {
+    Future<void> round1({
+      required bool includePeopleStage,
+      bool facesStages = true,
+    }) async {
+      final stages = <String>[
+        if (facesStages) ...const ['match', 'cluster'],
+        if (includePeopleStage) 'people',
+      ];
+      if (stages.isEmpty) return;
       final plan = await api.groupingPlan(
         await _inputs.request(
           mode: 'apply',
-          stages: !mergePeople
-              ? [
-                  for (final s in round1Stages)
-                    if (s != 'people') s,
-                ]
-              : round1Stages,
+          stages: stages,
           strictness: strictness,
           cap: _memberCap,
           binaryF16: useBinaryF16,
@@ -308,9 +312,37 @@ class GroupingRunner {
       "SELECT COUNT(*) AS n FROM persons WHERE kind = '$kind'",
     );
     if (unsorted > 0 || (mergePeople && people > 1)) {
-      await round1();
-      // A merge leaves one bigger, better model: faces that fitted neither half may fit it now.
-      if (merged > 0 && !incremental) await round1();
+      final maxPasses = incremental ? 1 : groupingMaxConvergencePasses;
+      var runFacesStages = true;
+      for (var passIdx = 0; passIdx < maxPasses; passIdx++) {
+        final beforeAssigned = result.assigned;
+        final beforeNew = result.newPeople;
+        final beforeMerged = merged;
+        final includePeople =
+            mergePeople || (rebuilding && passIdx > 0 && _people != null);
+        await round1(
+          includePeopleStage: includePeople,
+          facesStages: runFacesStages,
+        );
+        final progressed =
+            result.assigned > beforeAssigned ||
+            result.newPeople > beforeNew ||
+            merged > beforeMerged;
+        if (!progressed) break;
+        final remainingUnsorted = await _count(
+          "SELECT COUNT(*) AS n FROM faces WHERE person_id IS NULL AND hidden = 0 AND review_dismissed = 0 AND (ownership IS NULL OR ownership != 'none') AND kind = '$kind'",
+        );
+        final remainingPeople = await _count(
+          "SELECT COUNT(*) AS n FROM persons WHERE kind = '$kind'",
+        );
+        final canMergeNext =
+            mergePeople ||
+            (rebuilding && _people != null && result.newPeople > 0);
+        if (remainingUnsorted == 0 && !(canMergeNext && remainingPeople > 1)) {
+          break;
+        }
+        runFacesStages = remainingUnsorted > 0;
+      }
     }
 
     if (incremental) {
@@ -360,6 +392,9 @@ class GroupingRunner {
         ? await BodyFaceLinks(_db).repairIsolated(kind)
         : 0;
     var bodiesLinked = await relinkBodies();
+    if (kind == 'person') {
+      bodiesLinked += await VerifiedBodyMatcher(_db).applyAutoLinks();
+    }
 
     Future<GroupingPlanResponse> buildReview() async => api.groupingPlan(
       await _inputs.request(
@@ -387,7 +422,12 @@ class GroupingRunner {
           newPeople: result.newPeople,
           facesInNewPeople: result.facesInNewPeople,
         );
-        if (rebuilding || libraryRepair) bodiesLinked = await relinkBodies();
+        if (rebuilding || libraryRepair) {
+          bodiesLinked = await relinkBodies();
+          if (kind == 'person') {
+            bodiesLinked += await VerifiedBodyMatcher(_db).applyAutoLinks();
+          }
+        }
         review = await buildReview();
       }
     }
@@ -397,7 +437,10 @@ class GroupingRunner {
     if (result.changedAnything || merged > 0 || repaired > 0) {
       await _audit.run(rebuilding: rebuilding, anchorAll: libraryRepair);
     }
-    if (kind == 'person') await ExposedClusters(_db).publishSuggestions();
+    if (kind == 'person') {
+      await ExposedClusters(_db).publishSuggestions();
+      await VerifiedBodyMatcher(_db).publishSuggestions();
+    }
 
     return GroupingRun(
       assigned: result.assigned,
@@ -508,7 +551,11 @@ class GroupingRunner {
       );
       if (alive != 2) continue;
       try {
-        await people.mergePeople(sourceId: source, targetId: target);
+        await people.mergePeople(
+          sourceId: source,
+          targetId: target,
+          requestFeedback: false,
+        );
       } on MergeBlockedException {
         continue;
       }

@@ -1309,6 +1309,162 @@ def test_binary_f16_aggp_round_trip_and_malformed_rejection():
             pass
 
 
+@test
+def test_person_pair_score_uses_dual_consensus_and_veto():
+    e0, e1, e2 = np.eye(3, 512, dtype=np.float32)
+    # Pair with moderate v1 (~0.40) and strong v2 (~0.90) -> boosted dual consensus
+    v1_b = pl.normalize_rows(0.40 * e0 + np.sqrt(1 - 0.40 ** 2) * e1)
+    v2_b = pl.normalize_rows(0.90 * e0 + np.sqrt(1 - 0.90 ** 2) * e2)
+    a = pl.PersonModel(1, e0, np.repeat(e0[None, :], 4, axis=0), 4,
+                       proto_v2=e0, members_v2=np.repeat(e0[None, :], 4, axis=0))
+    b_agree = pl.PersonModel(2, v1_b, np.repeat(v1_b[None, :], 4, axis=0), 4,
+                             proto_v2=v2_b, members_v2=np.repeat(v2_b[None, :], 4, axis=0))
+    s_agree = pl.person_pair_score(a, b_agree)
+    check(abs(s_agree - (0.45 * 0.40 + 0.55 * 0.90)) < 1e-3, f"expected dual blend, got {s_agree}")
+
+    # Pair with strong v1 (1.0) and disagreeing v2 (0.0 < 0.25) -> vetoed to min(s1, s2)
+    b_veto = pl.PersonModel(3, e0, np.repeat(e0[None, :], 4, axis=0), 4,
+                            proto_v2=e2, members_v2=np.repeat(e2[None, :], 4, axis=0))
+    s_veto = pl.person_pair_score(a, b_veto)
+    check(s_veto < 0.05, f"disagreeing v2 must veto pair score, got {s_veto}")
+
+    # Missing v2 on one side falls back cleanly to v1
+    b_v1_only = pl.PersonModel(4, v1_b, np.repeat(v1_b[None, :], 4, axis=0), 4)
+    s_fallback = pl.person_pair_score(a, b_v1_only)
+    check(abs(s_fallback - 0.40) < 1e-3, f"expected v1 fallback 0.40, got {s_fallback}")
+
+
+@test
+def test_suggest_merges_uses_dual_glintr100_prefilter_and_veto():
+    e0, e1, e2 = np.eye(3, 512, dtype=np.float32)
+    params = pl.params_for("balanced")
+    # v1=0.28 is below old prefilter (merge_suggest - 0.15 = 0.30), above veto (0.25); v2=0.92 boosts dual to 0.632
+    v1_b = pl.normalize_rows(0.28 * e0 + np.sqrt(1 - 0.28 ** 2) * e1)
+    v2_b = pl.normalize_rows(0.92 * e0 + np.sqrt(1 - 0.92 ** 2) * e2)
+    a = pl.PersonModel(1, e0, np.repeat(e0[None, :], 5, axis=0), 5,
+                       proto_v2=e0, members_v2=np.repeat(e0[None, :], 5, axis=0))
+    b = pl.PersonModel(2, v1_b, np.repeat(v1_b[None, :], 5, axis=0), 5,
+                       proto_v2=v2_b, members_v2=np.repeat(v2_b[None, :], 5, axis=0))
+    c_veto = pl.PersonModel(3, e0, np.repeat(e0[None, :], 5, axis=0), 5,
+                            proto_v2=e2, members_v2=np.repeat(e2[None, :], 5, axis=0))
+    sug = pl.suggest_merges({1: a, 2: b, 3: c_veto}, params)
+    pairs = [(x, y) for x, y, _ in sug]
+    check((1, 2) in pairs, f"dual-boosted pair (1,2) must be suggested: {sug}")
+    check((1, 3) not in pairs and (2, 3) not in pairs, f"v2-vetoed pair must not be suggested: {sug}")
+
+
+@test
+def test_auto_merge_people_robust_outlier_and_dual_veto():
+    e0, e1, e2 = np.eye(3, 512, dtype=np.float32)
+    params = pl.params_for("balanced")
+    strong = pl.normalize_rows(0.90 * e0 + np.sqrt(1 - 0.90 ** 2) * e1)
+    outlier = pl.normalize_rows(0.32 * e0 + np.sqrt(1 - 0.32 ** 2) * e1)
+
+    target = pl.PersonModel(1, e0, np.repeat(e0[None, :], 6, axis=0), 6,
+                            proto_v2=e0, members_v2=np.repeat(e0[None, :], 6, axis=0))
+
+    # 6-member cluster with 5 strong faces + 1 profile outlier (0.32 >= suggest, < match_auto 0.45) -> merges
+    big_members = np.vstack([np.repeat(strong[None, :], 5, axis=0), outlier[None, :]])
+    big_proto = pl.normalize_rows(big_members.mean(axis=0))
+    big = pl.PersonModel(2, big_proto, big_members, 6,
+                         proto_v2=big_proto, members_v2=big_members)
+    merges = pl.auto_merge_people({1: target, 2: big}, {2}, 0.45, params=params)
+    check([(a, b) for a, b, _ in merges] == [(2, 1)], f"6-face cluster with 1 profile outlier must merge: {merges}")
+
+    # 3-member cluster with 1 weak outlier stays strict -> does NOT auto-merge
+    small_members = np.vstack([strong[None, :], strong[None, :], outlier[None, :]])
+    small_proto = pl.normalize_rows(small_members.mean(axis=0))
+    small = pl.PersonModel(3, small_proto, small_members, 3,
+                           proto_v2=small_proto, members_v2=small_members)
+    check(pl.auto_merge_people({1: target, 3: small}, {3}, 0.45, params=params) == [],
+          "small <=3 cluster with weak member must remain strict")
+
+    # 6-member cluster where v1 agrees strongly but v2 disagrees on half -> blocked by dual veto
+    veto_v2 = np.vstack([np.repeat(e0[None, :], 2, axis=0), np.repeat(e2[None, :], 4, axis=0)])
+    veto_proto_v2 = pl.normalize_rows(veto_v2.mean(axis=0))
+    contaminated = pl.PersonModel(4, e0, np.repeat(e0[None, :], 6, axis=0), 6,
+                                  proto_v2=veto_proto_v2, members_v2=veto_v2)
+    check(pl.auto_merge_people({1: target, 4: contaminated}, {4}, 0.45, params=params) == [],
+          "cluster with v2-vetoed members must NOT auto-merge")
+
+    # Partial v2 backfill (len(members_v2) < len(members)): agrees -> merges; disagrees -> blocked
+    partial_ok = pl.PersonModel(5, big_proto, big_members, 6,
+                                proto_v2=e0, members_v2=np.repeat(e0[None, :], 4, axis=0))
+    merges_ok = pl.auto_merge_people({1: target, 5: partial_ok}, {5}, 0.45, params=params)
+    check([(a, b) for a, b, _ in merges_ok] == [(5, 1)], f"partial v2 agreement must merge: {merges_ok}")
+
+    partial_bad = pl.PersonModel(6, big_proto, big_members, 6,
+                                 proto_v2=e2, members_v2=np.repeat(e2[None, :], 4, axis=0))
+    check(pl.auto_merge_people({1: target, 6: partial_bad}, {6}, 0.45, params=params) == [],
+          "partial v2 disagreement must block auto-merge")
+
+
+@test
+def test_known_person_for_uses_dual_glintr100():
+    e0, e1, e2 = np.eye(3, 512, dtype=np.float32)
+    # Known person 1 at e0 in both v1 and v2
+    known = pl.PersonModel(1, e0, np.repeat(e0[None, :], 6, axis=0), 6,
+                           proto_v2=e0, members_v2=np.repeat(e0[None, :], 6, axis=0))
+    # New cluster has moderate v1 (0.34) but very strong v2 (0.95) -> dual ~0.675 folds into person 1
+    v1_c = pl.normalize_rows(0.34 * e0 + np.sqrt(1 - 0.34 ** 2) * e1)
+    v2_c = pl.normalize_rows(0.95 * e0 + np.sqrt(1 - 0.95 ** 2) * e2)
+    pending = [
+        gc.PendingFace(10 + i, v1_c, 0.9, f"m{i}:", embedding_v2=v2_c)
+        for i in range(4)
+    ]
+    out = gc.plan(gc.Snapshot(models={1: known}, pending=pending, link_alike_people=True, algorithm="graph_v2"),
+                  "apply", ["cluster"], "balanced")
+    check(not out.groups and sorted(a.face_id for a in out.assignments) == [10, 11, 12, 13],
+          f"dual-supported group should fold into known person: {out}")
+
+    # Same v1 strong (0.90) but v2 orthogonal (e2) -> must NOT fold into person 1
+    v1_hi = pl.normalize_rows(0.90 * e0 + np.sqrt(1 - 0.90 ** 2) * e1)
+    pending_veto = [
+        gc.PendingFace(20 + i, v1_hi, 0.9, f"k{i}:", embedding_v2=e2)
+        for i in range(4)
+    ]
+    out_veto = gc.plan(gc.Snapshot(models={1: known}, pending=pending_veto, link_alike_people=True,
+                                   algorithm="graph_v2"),
+                       "apply", ["cluster"], "balanced")
+    check(not out_veto.assignments and len(out_veto.groups) == 1,
+          f"v2-vetoed group must NOT fold into known person: {out_veto}")
+
+
+@test
+def test_verified_person_skips_diversity_penalty_and_builds_richer_sub_protos():
+    e0, e1, e2 = np.eye(3, 512, dtype=np.float32)
+    params = pl.auto_params()
+    # Wide pose spread: half at e0 + 0.75*e1, half at e0 - 0.75*e1 so median(members @ proto) is low (~0.80)
+    a = pl.normalize_rows(e0 + 0.75 * e1)
+    b = pl.normalize_rows(e0 - 0.75 * e1)
+    members = np.vstack([np.repeat(a[None, :], 4, axis=0), np.repeat(b[None, :], 4, axis=0)])
+    proto = pl.normalize_rows(members.mean(axis=0))
+    # Construct a query whose score sits right above params.match_auto, but below params.match_auto + identity_penalty
+    # identity_penalty for unverified ~= 0.04 * (1 - 0.80) = 0.008; query near proto + e2
+    unverified = pl.PersonModel(1, proto, members, len(members), verified=False)
+    verified = pl.PersonModel(1, proto, members, len(members), verified=True)
+    # Find alpha where score is just above match_auto (+0.003) so unverified penalty pushes it to suggest, verified stays auto
+    target = params.match_auto + 0.003
+    # For q = alpha * proto + sqrt(1-alpha^2) * e2, proto_sim = alpha, top_mean = alpha * 0.8 -> score = 0.9 * alpha
+    alpha = min(0.99, target / 0.90)
+    query = pl.normalize_rows(alpha * proto + np.sqrt(1.0 - alpha ** 2) * e2)
+    m_unv = pl.match_faces(query[None, :], {1: unverified}, params, adaptive_qualities=[0.95])[0]
+    m_ver = pl.match_faces(query[None, :], {1: verified}, params, adaptive_qualities=[0.95])[0]
+    check(m_unv.decision == "suggest" and m_ver.decision == "auto",
+          f"verified model must skip diversity penalty: unv={m_unv}, ver={m_ver}")
+    # JSON request round-trip of verified flag
+    req = {
+        "mode": "apply", "stages": ["match"], "strictness": "auto", "algorithm": "graph_v2",
+        "models": [{
+            "pid": 7, "proto": b64(proto), "members": [b64(r) for r in members],
+            "count": len(members), "verified": True,
+        }],
+        "pending": [], "distinct_pairs": [], "bodies": [],
+    }
+    snap, *_ = gc.snapshot_from_request(req)
+    check(snap.models[7].verified is True, "verified flag must be parsed from JSON request")
+
+
 def main(argv):
     pattern = argv[0] if argv else ""
     selected = [t for t in _TESTS if pattern in t.__name__]

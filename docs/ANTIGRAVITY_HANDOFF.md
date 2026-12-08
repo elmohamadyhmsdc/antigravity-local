@@ -1,5 +1,99 @@
 # Antigravity handoff — 2026-10-19
 
+## Verified Full-Identity Fingerprint (Face + Exposed Body + Morphology + Session) — 2026-12-08
+
+Plan: `docs/plans/2026-12-08-verified-full-identity-and-exposed-body-grouping.md`. Implemented directly on `main` (no worktrees), uncommitted. Backward-compatible optional `verified` flag added to `GroupingModel` in `openapi.yaml`; golden fixtures remain byte-identical; mobile DB remains schema v24. No APK was built or installed, no PC server was started or restarted, and `the app/data/` and `the app/mobile_workspace/` were untouched.
+
+**What was built.**
+- **Golden Face Fingerprint for verified (named or >= 3 confirmed) people:**
+  - `the app/mobile_api/contract/openapi.yaml`, `the app/person_linking.py`, `the app/grouping_core.py`, `mobile/lib/data/api/dtos/grouping.dart`, `mobile/lib/domain/grouping/grouping_inputs.dart`, `mobile/lib/domain/grouping/person_collector_service.dart`:
+  - Named or >= 3-confirmed people send `verified: true`, use a gentler outlier trim floor (`0.22` vs `0.30` while never trimming confirmed faces), skip `identity_penalties` on PC so genuine multi-angle spread does not penalize matching, and build up to **12** spherical k-means sub-prototypes (on both `buffalo_l` and `glintr100@1`) instead of 6.
+- **Close-up / partial exposed-body coverage (nude / partial-nude shots without a full YOLO body):**
+  - `the app/body_embeddings.py` (`synthetic_exposed_body_box`), `the app/mobile_api/engines.py` (`_sensitive_for`), `the app/mobile_api/schemas.py`, `the app/mobile_api/scan_worker.py`: when YOLO finds no full body/character in a frame and `NudeNet 640m` finds exposed chest/lower regions (`score >= 0.5`), synthesizes a `partial` body box so close-ups receive `chest_embedding`, `buttocks_embedding`, `morphology`, and a crop JPEG.
+  - `mobile/lib/domain/sensitive/embedding_backfill.dart`: synthesizes `partial` bodies (plus cropped thumbnails when `FileStore` is provided) during backfill for already-scanned close-up photos with zero YOLO bodies; adds unified `runFullUpgrade()` (covering both `sensitive_version == 0` and `body_embedding_version == 0` in one pass), `watchUpgradeSummary()`, `progressStream`, `pause()`, and `ScanKeepAlive` foreground-service support.
+- **On-device Multi-Signal Verified Body & Session Fingerprint (`mobile/lib/domain/grouping/verified_body_matcher.dart`):**
+  - Builds a multi-prototype body profile per verified person from face-linked confirmed bodies and `manual` bodies (never derived links): `chest_embedding` (384-d DINOv2) + `buttocks_embedding` (384-d DINOv2) + `osnet_v1` (512-d) + `morphology` (`skin_tone_lab` CIE76 veto/bonus, `kpts` span-ratio veto, `micro_marks` mole constellation matching including mirrored selfies) + shooting-session / video continuity (`taken_at` ±20 min & video IDs).
+  - **Purity-first auto-linking (`applyAutoLinks`, `link_method = 'body_session'`):** only auto-links when the verified person is the **sole** identified person in the same video or ±20 min session AND independent visual confirmation holds (DINOv2 exposed region or OSNet + rival margin + zero skin/morphology vetoes + zero frame conflict).
+  - **Cross-session & multi-person matches:** never auto-linked; surfaced in `review_body_links` (`method = 'exposed_body'`) and in Smart Collect -> **Bodies & Exposed** (`Same session`, `Strong match`, `Possible`) with signal reason badges (`Video`, `Session`, `Chest`, `Lower`, `Body`, `Skin`, `Moles`) and 1-tap `Confirm & Link` / `Reject` feeding straight back into `PeopleRepository.feedbackRevisionKey` and auto-organized folders.
+- **Wiring & UI:**
+  - `mobile/lib/domain/grouping/plan_applier.dart`, `grouping_runner.dart`, `library_providers.dart`: wired `VerifiedBodyMatcher.applyAutoLinks()` and `publishSuggestions()` into `GroupingRunner` (so **Magic Organize** runs them automatically); added `verifiedBodyMatcherProvider`, `bodyKeepAliveProvider`, `bodyBackfillSummaryProvider`, `bodyBackfillProgressProvider`.
+  - `mobile/lib/features/people/smart_collect_screen.dart`: added **Faces** / **Bodies & Exposed** segmented switcher with band chips, reason badges, full-photo inspection, and batch `Confirm & Link` / `Reject`.
+  - `mobile/lib/features/settings/library_settings_screen.dart`: added `_BodyFingerprintUpgradeCard` (`Key('settings-body-upgrade')`) under `_GlintUpgradeCard` with Start / Pause / Resume and post-completion `Magic Organize now` CTA.
+  - `mobile/lib/l10n/app_en.arb` + regenerated `app_localizations*.dart` via `flutter gen-l10n`.
+  - Tests added/updated: `the app/test_grouping_core.py`, `the app/test_body_embeddings.py`, `mobile/test/domain/verified_body_matcher_test.dart`, `mobile/test/domain/embedding_backfill_test.dart`.
+
+**Verification actually run (2026-12-08, Windows, CPU/Dart VM).**
+- Python (from `%TEMP%\verified_fp_py_test2` & `verified_fp_py_test3`, `PYTHONPATH=D:\AndroidScan\gallary\the app`, `the app\venv\Scripts\python.exe`):
+  - `mobile_api\contract\validate_contract.py`: **PASS** (all 85 `$ref`s, 83 schemas, 72 fixtures).
+  - `test_grouping_core.py`: **45/45 passed**.
+  - `test_body_embeddings.py`: **12/12 passed** (includes real CPU DINOv2 smoke test and synthetic close-up test).
+  - `test_mobile_api_contract.py`: **35/35 passed**.
+  - `test_mobile_sensitive.py`: **9/9 passed** (includes real CPU NudeNet 640m smoke test).
+  - `test_mobile_stateless.py`: **5/5 passed**.
+  - `test_body_association.py`: **9/9 passed**.
+  - `test_event_linking.py`: **14/14 passed**.
+- Flutter (`D:\AndroidScan\gallary\mobile`):
+  - `flutter gen-l10n`: exit 0.
+  - `flutter analyze --no-pub` on all 12 modified/created Dart files: **0 errors, 0 warnings** (2 pre-existing Flutter SDK v3.47+ `material.dart` deprecation infos only).
+  - `flutter test --no-pub` across 12 suites (`verified_body_matcher_test`, `embedding_backfill_test`, `magic_organize_test`, `grouping_runner_test`, `person_collector_service_test`, `doubt_audit_glint_test`, `exposed_matching_test`, `scan_and_settings_test`, `people_test`, `review_test`, `quick_review_test`, `smart_collect_screen_test`): **156 passed, 0 failed**.
+
+**Known pre-existing failures (unchanged, not rerun).**
+- `the app/test_undress.py` (7 pre-existing failures), `mobile/test/domain/scan_engine_test.dart` (2 pre-existing timing failures), `mobile/test/features/reface_identity_bundle_integration_test.dart` (Dart 3.14 ambiguous `isNull` compile error), and `people_actions.dart:701` analyzer warning remain untouched.
+
+**Not tested / remaining work.**
+- Live restart of the PC Mobile API server, rebuilding and installing the Android APK, running the Body & Exposed Fingerprint backfill (`Settings -> Library & scanning -> Grouping -> Upgrade body & exposed fingerprints (DINOv2)`), running **Magic Organize**, and evaluating real-library body/close-up precision & recall on the user's ~25,000-face phone library.
+
+**Server/phone state.** No PC server was started or restarted, no APK was built or installed, and no phone was connected. `the app/data/` and `the app/mobile_workspace/` were untouched.
+
+## Magic Organize & Self-Evolving Dual-Model Grouping — 2026-12-08
+
+Plan: `docs/plans/2026-12-08-magic-organize-and-self-evolving-grouping.md`. Implemented directly on `main` (no worktrees), uncommitted. Zero OpenAPI contract changes; golden fixtures remain byte-identical. No APK was built or installed, no PC server was started or restarted, and `the app/data/` and `the app/mobile_workspace/` were untouched.
+
+**Root causes addressed.**
+- Previously, tapping the Review Magic Wand ran `grouping.run(repairExisting: true)` (not `rebuild()`), leaving pre-GlintR100 provisional clusters intact; PC `person_pair_score`, `suggest_merges`, `auto_merge_people`, `_merge_alike_groups`, and `_known_person_for` ignored GlintR100 (`proto_v2` / `members_v2`); `auto_merge_people` required `np.min(scores) >= match_auto` so a single blurry/profile face blocked valid large-cluster merges; mobile `DoubtAudit` and `PlanApplier._matchingTrackViews()` ignored `glint_embedding`; `GroupingRunner` ran Round 1 only once (or twice only after a merge) without iterative convergence; manual `mergePeople`/`mergeMany` did not trigger the background active-learning cascade; and background cascades gave no visible feedback in Review.
+
+**Files changed (`the app/`).**
+- `the app/person_linking.py`:
+  - Upgraded `person_pair_score(a, b, top=5, *, veto_bar=0.25)` to dual-model consensus (`0.45 * s_v1 + 0.55 * s_v2`, disagreement veto `min(s_v1, s_v2) < 0.25 -> min`), falling back cleanly to v1 when either side lacks v2.
+  - Added `_pair_quick_matrix` (`max(v1, v2)` prototype cosine) and wired it into `suggest_merges`, `auto_merge_people`, and `_merge_alike_groups` (with `e2`/`valid_v2` passed from `_finalize_clusters`).
+  - Upgraded `auto_merge_people` member agreement: uses `identity_scores_dual` when `members_v2` aligns with `members` (and an independent v2 `_score_column` check on partial backfill); stays strict (`min >= match_auto`, zero vetoes) for clusters of `<= 3` faces and uses robust `median >= match_auto` + `percentile(10) >= suggest` + zero vetoes in top half for larger clusters (`>= 4` faces).
+- `the app/grouping_core.py`: updated `_known_person_for` to populate `proto_v2` / `members_v2` from `emb_v2` and include `proto_v2` in quick prefiltering when `algorithm="graph_v2"`.
+- `the app/test_grouping_core.py`: added 4 new tests covering dual-model `person_pair_score`, `suggest_merges` prefiltering/veto, robust outlier + partial-v2 + vetoed `auto_merge_people`, and dual `_known_person_for`.
+
+**Files changed (`mobile/`).**
+- `mobile/lib/domain/identity/doubt_audit.dart`: added GlintR100 (`glintr100@1`) dual-model scoring (`0.45 * s1 + 0.55 * s2` with `< 0.25` disagreement veto) to rescue valid profiles from false doubts, flag GlintR100-vetoed look-alike intruders when `>= 3` v2 refs exist, and rank `suggested_person_id` with dual-model similarity.
+- `mobile/lib/domain/grouping/plan_applier.dart`: upgraded `_matchingTrackViews()` to combine `embedding` and `glint_embedding` (`glintr100@1`) with dual consensus + veto. Preserved clothing-only (`appearance`, `event_outfit`) and raw `body_reid` suggestion-only guardrails.
+- `mobile/lib/domain/grouping/grouping_config.dart` & `grouping_runner.dart`: added `groupingMaxConvergencePasses = 4` and bounded multi-pass Round-1 convergence (running `['people']` only on follow-up passes when no eligible unsorted faces remain, and passing `requestFeedback: false` on internal auto-merges).
+- `mobile/lib/data/repositories/people_repository.dart`: manual `mergePeople` and `mergeMany` now call `_requestGrouping()` (default `requestFeedback = true`) so manual merges trigger the self-evolving active-learning cascade; internal auto-merges pass `requestFeedback: false`.
+- `mobile/lib/domain/grouping/magic_organize.dart`: new `MagicOrganizeService` orchestrating (1) hiding tiny/crowd `BackgroundFaces` (with `hiddenFaceIds` returned for Undo), (2) enabling `Focus: Main` (`peopleFocusMode = true`), (3) running `grouping.rebuild()` inside `runExclusive` and clearing stale `feedbackRevisionKey`, and (4) reporting exact `reviewBefore` -> `reviewAfter` and grouped/merged/body/hidden counts (graceful offline fallback when PC is unavailable).
+- `mobile/lib/library_providers.dart` & `mobile/lib/app.dart`: added `magicOrganizeServiceProvider`, `GroupingCascadeNotice`, and `groupingCascadeNoticeProvider`; `_sortFeedback` now measures before/after Review counts and publishes visible cascade notices when background active-learning resolves items.
+- `mobile/lib/features/review/magic_organize_flow.dart`: new `runMagicOrganize(...)` (staged progress dialog + before/after summary SnackBar with Undo for hidden background faces) and dismissible `CascadeLearnedBanner`.
+- `mobile/lib/features/people/people_screen.dart`, `review_screen.dart`, `quick_review_screen.dart`, `settings/library_settings_screen.dart`: wired Magic Organize button into People top bar (`people-magic-organize`), Review / Quick Review top Magic Wand (`review-sort-now`), Settings -> Grouping (`settings-magic-organize`), and `_GlintUpgradeCard` post-completion CTA (`settings-glint-magic-organize`); added `CascadeLearnedBanner` to Review and Quick Review.
+- `mobile/lib/l10n/app_en.arb` + regenerated `app_localizations*.dart` via `flutter gen-l10n`.
+- Tests added/updated: `mobile/test/domain/doubt_audit_glint_test.dart`, `mobile/test/domain/magic_organize_test.dart`, `mobile/test/features/scan_and_settings_test.dart`.
+
+**Verification actually run (2026-12-08, Windows, CPU/Dart VM).**
+- Python (from `%TEMP%\magic_organize_py_test`, `PYTHONPATH=D:\AndroidScan\gallary\the app`, `the app\venv\Scripts\python.exe`):
+  - `py_compile` passed on `person_linking.py`, `grouping_core.py`, `test_grouping_core.py`.
+  - `test_grouping_core.py`: **44/44 passed** (including `test_make_fixtures_regenerates_the_grouping_fixtures_identically` and 4 new dual-model tests).
+  - `mobile_api\contract\validate_contract.py`: **PASS** (all 85 `$refs`, 83 schemas, all fixtures).
+  - `test_mobile_api_contract.py`: **35/35 passed**.
+  - `test_mobile_stateless.py`: **5/5 passed**.
+  - `test_body_association.py`: **9/9 passed**.
+  - `test_event_linking.py`: **14/14 passed**.
+- Flutter (`D:\AndroidScan\gallary\mobile`):
+  - `flutter gen-l10n`: exit 0.
+  - `flutter analyze --no-pub` on all 16 modified/created Dart files: **0 errors, 0 warnings** (11 existing Flutter SDK v3.47+ `material.dart` deprecation infos only).
+  - `flutter test --no-pub` across 13 suites (`doubt_audit_glint_test`, `doubt_audit_test`, `magic_organize_test`, `grouping_runner_test`, `track_assignment_test`, `background_faces_test`, `glint_backfill_test`, `person_collector_service_test`, `people_focus_mode_test`, `people_test`, `review_test`, `quick_review_test`, `scan_and_settings_test`): **165 passed, 0 failed**.
+
+**Known pre-existing failures (unchanged, not rerun).**
+- `the app/test_undress.py` (7 pre-existing failures), `mobile/test/domain/scan_engine_test.dart` (2 pre-existing timing failures), `mobile/test/features/reface_identity_bundle_integration_test.dart` (Dart 3.14 ambiguous `isNull` compile error), and `people_actions.dart:701` analyzer warning remain untouched.
+
+**Not tested / remaining work.**
+- Live restart of the PC Mobile API server, rebuilding and installing the Android APK, and running Magic Organize + active-learning cascade on the user's real ~25,000-face GlintR100-upgraded library on phone.
+
+**Server/phone state.** No PC server was started or restarted, no APK was built or installed, and no phone was connected. `the app/data/` and `the app/mobile_workspace/` were untouched.
+
 ## GlintR100 Backfill Performance, Stability & Disk-Bloat Fix — 2026-12-04
 
 Executed on `main` (no worktrees) by `hydrogen_implementer` (`Model: "flash"`, `Workspace: "inherit"`), then reviewed, hardened, and verified by the coordinator. Uncommitted. No APK was built or installed, no PC server was started/restarted, and `the app/data/` and `the app/mobile_workspace/` were untouched.

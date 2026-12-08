@@ -218,6 +218,7 @@ class PersonModel:
     proto_v2: Optional[np.ndarray] = None
     members_v2: Optional[np.ndarray] = None
     sub_protos_v2: Optional[np.ndarray] = None
+    verified: bool = False
 
 
 def build_sub_prototypes(members: np.ndarray, qualities: Optional[Sequence[float]] = None,
@@ -466,9 +467,10 @@ def match_faces(embeddings: np.ndarray, models: Dict[int, PersonModel], params: 
     observation_penalties = (np.zeros(n) if adaptive_qualities is None else
                              _observation_penalties(normalize_rows(embeddings), adaptive_qualities, keys, params))
     # Broad models need more evidence because one similar exemplar can otherwise
-    # outweigh a poor fit with the identity's other saved views.
+    # outweigh a poor fit with the identity's other saved views. Verified (named or
+    # confirmed) people earn wide spread through genuine multi-angle coverage, not contamination.
     identity_penalties = [0.04 * max(0.0, 1.0 - float(np.median(models[pid].members @ models[pid].proto)))
-                          if adaptive_qualities is not None and len(models[pid].members) >= 3 else 0.0
+                          if adaptive_qualities is not None and not models[pid].verified and len(models[pid].members) >= 3 else 0.0
                           for pid in pids]
     out = []
     for i in range(n):
@@ -708,7 +710,7 @@ def _finalize_clusters(
                 continue
             labels[i] = m.person_id
 
-    labels = _merge_alike_groups(e, q, keys, labels, params.merge_auto)
+    labels = _merge_alike_groups(e, q, keys, labels, params.merge_auto, e2=e2, valid_v2=valid_v2)
 
     clusters = []
     for lab in set(labels[labels >= 0].tolist()):
@@ -1035,7 +1037,9 @@ def split_contaminated_person(
     }
 
 
-def _merge_alike_groups(e: np.ndarray, q: np.ndarray, keys, labels: np.ndarray, threshold: float) -> np.ndarray:
+def _merge_alike_groups(e: np.ndarray, q: np.ndarray, keys, labels: np.ndarray, threshold: float, *,
+                        e2: Optional[np.ndarray] = None,
+                        valid_v2: Optional[np.ndarray] = None) -> np.ndarray:
     """Average linkage stops early on pose-split groups of one person; fold
     groups whose person-pair score clears `threshold` (union-find, best pair
     first, never across a same-frame conflict)."""
@@ -1043,8 +1047,18 @@ def _merge_alike_groups(e: np.ndarray, q: np.ndarray, keys, labels: np.ndarray, 
     if len(labs) < 2:
         return labels
     models = build_person_models(e[labels >= 0], labels[labels >= 0].tolist(), q[labels >= 0])
+    has_v2 = e2 is not None and valid_v2 is not None and bool(np.any(valid_v2))
+    if has_v2:
+        for lab, m in models.items():
+            idx_lab = np.where(labels == lab)[0]
+            v2_idx = idx_lab[valid_v2[idx_lab]]
+            if len(v2_idx):
+                w = np.clip(q[v2_idx], 0.05, 1.0) ** 2
+                m.proto_v2 = normalize_rows((e2[v2_idx] * w[:, None]).sum(0))
+                order = v2_idx[np.argsort(-q[v2_idx])]
+                m.members_v2 = e2[order]
     protos = np.stack([models[lab].proto for lab in labs])
-    quick = protos @ protos.T
+    quick = _pair_quick_matrix(models, labs, protos)
     pairs = []
     ii, jj = np.nonzero(np.triu(quick >= threshold - 0.15, 1))
     for i, j in zip(ii.tolist(), jj.tolist()):
@@ -1088,11 +1102,42 @@ def should_auto_create(cluster: Cluster, params: GroupingParams, *, adaptive: bo
 # Duplicate people
 # ---------------------------------------------------------------------------
 
-def person_pair_score(a: PersonModel, b: PersonModel, top: int = 5) -> float:
-    proto = float(a.proto @ b.proto)
-    cross = a.members[:50] @ b.members[:50].T
+def _pair_quick_matrix(models: Dict[int, PersonModel], pids: Sequence[int], protos: np.ndarray) -> np.ndarray:
+    """Fast prototype cosine prefilter, taking max(v1, v2) where both sides have v2 prototypes."""
+    quick = protos @ protos.T
+    v2_idx = [i for i, p in enumerate(pids) if models[p].proto_v2 is not None]
+    if len(v2_idx) >= 2:
+        ix = np.asarray(v2_idx)
+        protos_v2 = normalize_rows(np.stack([models[pids[i]].proto_v2 for i in v2_idx]))
+        q2 = protos_v2 @ protos_v2.T
+        quick[np.ix_(ix, ix)] = np.maximum(quick[np.ix_(ix, ix)], q2)
+    return quick
+
+
+def _single_space_pair_score(proto_a: np.ndarray, members_a: np.ndarray,
+                             proto_b: np.ndarray, members_b: np.ndarray,
+                             top: int = 5) -> float:
+    proto = float(proto_a @ proto_b)
+    cross = members_a[:50] @ members_b[:50].T
     best = np.sort(cross.max(1))[::-1][:top]
     return 0.5 * proto + 0.5 * float(best.mean())
+
+
+def person_pair_score(a: PersonModel, b: PersonModel, top: int = 5, *,
+                      veto_bar: float = 0.25) -> float:
+    s_v1 = _single_space_pair_score(a.proto, a.members, b.proto, b.members, top=top)
+    if (a.proto_v2 is not None and b.proto_v2 is not None
+            and a.members_v2 is not None and len(a.members_v2) > 0
+            and b.members_v2 is not None and len(b.members_v2) > 0):
+        s_v2 = _single_space_pair_score(
+            normalize_rows(a.proto_v2), normalize_rows(a.members_v2),
+            normalize_rows(b.proto_v2), normalize_rows(b.members_v2),
+            top=top,
+        )
+        if min(s_v1, s_v2) < veto_bar:
+            return min(s_v1, s_v2)
+        return 0.45 * s_v1 + 0.55 * s_v2
+    return s_v1
 
 
 def suggest_merges(models: Dict[int, PersonModel], params: GroupingParams,
@@ -1104,7 +1149,7 @@ def suggest_merges(models: Dict[int, PersonModel], params: GroupingParams,
     if len(pids) < 2:
         return []
     protos = np.stack([models[p].proto for p in pids])
-    quick = protos @ protos.T
+    quick = _pair_quick_matrix(models, pids, protos)
     out = []
     # row-major over the upper triangle = the order of the nested loops this replaces
     ii, jj = np.nonzero(np.triu(quick >= params.merge_suggest - 0.15, 1))
@@ -1135,7 +1180,7 @@ def auto_merge_people(models: Dict[int, PersonModel], provisional: Iterable[int]
     skip = {frozenset(p) for p in (distinct or ())}
     pids = sorted(models)
     protos = np.stack([models[p].proto for p in pids])
-    quick = protos @ protos.T
+    quick = _pair_quick_matrix(models, pids, protos)
     pairs = []
     ii, jj = np.nonzero(np.triu(quick >= threshold - 0.15, 1))
     for i, j in zip(ii.tolist(), jj.tolist()):
@@ -1156,14 +1201,53 @@ def auto_merge_people(models: Dict[int, PersonModel], provisional: Iterable[int]
     pairs = [(sc, a, b) for sc, a, b in pairs
              if sc >= threshold and sc >= choices[a][0] and sc >= choices[b][0]]
     if params is not None:
+        def _members_agree(scores: np.ndarray, vetoes: Optional[np.ndarray] = None) -> bool:
+            if len(scores) == 0:
+                return False
+            if len(scores) <= 3:
+                if float(np.min(scores)) < params.match_auto:
+                    return False
+                if vetoes is not None and bool(np.any(vetoes)):
+                    return False
+                return True
+            if float(np.median(scores)) < params.match_auto:
+                return False
+            if float(np.percentile(scores, 10)) < params.suggest:
+                return False
+            if vetoes is not None:
+                top_half = np.argsort(-scores)[: max(2, len(scores) // 2)]
+                if bool(np.any(vetoes[top_half])):
+                    return False
+            return True
+
         def supported(sc, a, b):
             for source, target in ((a, b), (b, a)):
                 rivals = choices[source]
                 if len(rivals) > 1 and sc - rivals[1] < params.match_margin / 2:
                     return False
-                _, scores = identity_scores(models[source].members, {target: models[target]})
-                if np.min(scores) < params.match_auto:
-                    return False
+                ms, mt = models[source], models[target]
+                has_v2_both = (ms.members_v2 is not None and len(ms.members_v2) > 0
+                               and mt.proto_v2 is not None)
+                if has_v2_both and len(ms.members_v2) == len(ms.members):
+                    _, s_mat, v_mat = identity_scores_dual(
+                        ms.members, {target: mt},
+                        embeddings_v2=ms.members_v2, suggest_bar=params.suggest,
+                    )
+                    if not _members_agree(s_mat[:, 0], v_mat[:, 0]):
+                        return False
+                else:
+                    _, s_mat = identity_scores(ms.members, {target: mt})
+                    if not _members_agree(s_mat[:, 0]):
+                        return False
+                    if has_v2_both:
+                        proto2 = normalize_rows(mt.proto_v2)
+                        members2 = (normalize_rows(mt.members_v2)
+                                    if mt.members_v2 is not None and len(mt.members_v2) > 0 else None)
+                        subs2 = (normalize_rows(mt.sub_protos_v2)
+                                 if mt.sub_protos_v2 is not None and len(mt.sub_protos_v2) > 0 else None)
+                        s2 = _score_column(normalize_rows(ms.members_v2), proto2, members2, subs2, k=3)
+                        if not _members_agree(s2):
+                            return False
             return True
 
         pairs = [(sc, a, b) for sc, a, b in pairs if supported(sc, a, b)]

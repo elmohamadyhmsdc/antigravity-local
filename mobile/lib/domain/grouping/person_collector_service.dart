@@ -429,11 +429,13 @@ _IdentityModelData _buildModelData(
           (sortedConfirmed[i] ? 2.0 : 1.0),
   ];
   final proto = _weightedMeanUnit(sortedUnits, weights, dim);
+  final maxSubK = sortedUnits.length >= 30 ? 12 : 6;
   final subPrototypes = buildDartSubPrototypes(
     sortedUnits.length > 600 ? sortedUnits.sublist(0, 600) : sortedUnits,
     sortedQualities.length > 600
         ? sortedQualities.sublist(0, 600)
         : sortedQualities,
+    maxK: maxSubK,
   );
   final members = _diverseMembers(sortedUnits, cap: memberCap);
 
@@ -456,7 +458,11 @@ _IdentityModelData _buildModelData(
     }
     if (v2Vecs.isNotEmpty) {
       protoV2 = _weightedMeanUnit(v2Vecs, v2Weights, v2Vecs.first.length);
-      subProtosV2 = buildDartSubPrototypes(v2Vecs, v2Quals);
+      subProtosV2 = buildDartSubPrototypes(
+        v2Vecs,
+        v2Quals,
+        maxK: v2Vecs.length >= 30 ? 12 : 6,
+      );
       membersV2 = _diverseMembers(v2Vecs, cap: memberCap);
     }
   }

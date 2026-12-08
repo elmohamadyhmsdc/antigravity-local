@@ -215,6 +215,25 @@ def analyse_body(img_bgr: np.ndarray, body: Dict, regions: Sequence[Dict], embed
     return result
 
 
+def synthetic_exposed_body_box(regions: Sequence[Dict], width: int, height: int,
+                               pad: float = 0.20, min_score: float = MIN_SCORE):
+    """For close-up exposed-body photos where YOLO found no full body: union box of unassigned
+    exposed chest/lower regions with padding, plus max detector score. Returns (box, score) or None."""
+    patch_labels = CHEST_LABELS | LOWER_LABELS
+    eligible = [
+        r for r in regions
+        if r.get("body_index") is None
+        and r.get("label") in patch_labels
+        and float(r.get("score", 0.0)) >= min_score
+    ]
+    if not eligible:
+        return None
+    box = union_box([r["bbox"] for r in eligible], pad, width, height)
+    if box is None:
+        return None
+    return box, max(float(r.get("score", min_score)) for r in eligible)
+
+
 def analyse_bodies(img_bgr: np.ndarray, bodies: Sequence[Dict], regions: Sequence[Dict], embedder) -> List[Dict]:
     """One entry per body (all None for a body with no exposed region)."""
     out = []

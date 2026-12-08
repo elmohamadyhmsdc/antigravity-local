@@ -12,6 +12,7 @@ import '../../library_providers.dart';
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
 import 'highlighted_photo.dart';
+import 'magic_organize_flow.dart';
 import 'review_media_viewer.dart';
 import 'review_action_scope.dart';
 import 'review_group_actions.dart';
@@ -365,8 +366,10 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
           actions: [
             IconButton(
               key: const Key('review-sort-now'),
-              tooltip: sorting ? l.sorting : l.quickAutoSort,
-              onPressed: sorting || _busy ? null : () => sortNow(context, ref),
+              tooltip: sorting ? l.sorting : l.magicOrganizeTitle,
+              onPressed: sorting || _busy
+                  ? null
+                  : () => runMagicOrganize(context, ref),
               icon: sorting
                   ? const SizedBox.square(
                       dimension: 18,
@@ -409,7 +412,11 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
             ),
           ],
         ),
-        body: questions.when(
+        body: Column(
+          children: [
+            const CascadeLearnedBanner(),
+            Expanded(
+              child: questions.when(
           loading: () =>
               ReviewLoadingIndicator(label: l.reviewLoadingSuggestions),
           error: (_, _) => RetryState(
@@ -549,6 +556,9 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
               onGroup: (name, person) => _group(q, name, person),
             );
           },
+        ),
+            ),
+          ],
         ),
       ),
     );

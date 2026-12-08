@@ -44,7 +44,9 @@ import 'domain/corrections/targeted_detection_service.dart';
 
 export 'domain/corrections/targeted_detection_service.dart';
 import 'domain/grouping/grouping_runner.dart';
+import 'domain/grouping/magic_organize.dart';
 import 'domain/grouping/person_collector_service.dart';
+import 'domain/grouping/verified_body_matcher.dart';
 import 'domain/scan/drawn_face_sweep.dart';
 import 'domain/scan/glint_backfill.dart';
 import 'domain/scan/outline_backfill.dart';
@@ -537,12 +539,36 @@ final Provider<ScanEngine> scanEngineProvider = Provider<ScanEngine>((ref) {
   return engine;
 });
 
+final bodyKeepAliveProvider = Provider<ScanKeepAlive>(
+  (ref) => ForegroundServiceKeepAlive(
+    channelName: 'antigravity_body_backfill',
+    channelDescription:
+        'Body & exposed-region fingerprint upgrade progress while the screen is off.',
+  ),
+);
+
 final embeddingBackfillProvider = Provider<EmbeddingBackfill>((ref) {
-  return EmbeddingBackfill(
+  final backfill = EmbeddingBackfill(
     db: ref.watch(databaseProvider),
     media: ref.watch(mediaLibraryProvider),
     api: () => ref.read(mobileApiProvider),
+    files: ref.watch(fileStoreProvider),
+    keepAlive: ref.watch(bodyKeepAliveProvider),
   );
+  ref.onDispose(backfill.dispose);
+  return backfill;
+});
+
+final bodyBackfillSummaryProvider = StreamProvider<BodyBackfillSummary>(
+  (ref) => ref.watch(embeddingBackfillProvider).watchUpgradeSummary(),
+);
+
+final bodyBackfillProgressProvider = StreamProvider<BodyBackfillProgress>((
+  ref,
+) async* {
+  final backfill = ref.watch(embeddingBackfillProvider);
+  yield backfill.progress;
+  yield* backfill.progressStream;
 });
 
 final poseIndexProvider = Provider<PoseIndex>(
@@ -807,3 +833,60 @@ final personCollectorServiceProvider = Provider<PersonCollectorService>(
     index: ref.watch(embeddingIndexProvider),
   ),
 );
+
+final verifiedBodyMatcherProvider = Provider<VerifiedBodyMatcher>(
+  (ref) => VerifiedBodyMatcher(ref.watch(databaseProvider)),
+);
+
+/// One-tap all-in-one library cleanup + dual-model rebuild + focus mode.
+final magicOrganizeServiceProvider = Provider<MagicOrganizeService>(
+  (ref) => MagicOrganizeService(
+    db: ref.watch(databaseProvider),
+    settings: ref.watch(appSettingsProvider),
+    review: ref.watch(reviewRepositoryProvider),
+    grouping: ref.watch(groupingRunnerProvider),
+    runExclusive: _libraryActionRunner(ref),
+  ),
+);
+
+/// Summary of the most recent background active-learning cascade triggered by manual decisions.
+class GroupingCascadeNotice {
+  const GroupingCascadeNotice({
+    required this.assigned,
+    required this.newPeople,
+    required this.peopleMerged,
+    required this.bodiesLinked,
+    required this.reviewReduced,
+    required this.timestamp,
+  });
+
+  final int assigned;
+  final int newPeople;
+  final int peopleMerged;
+  final int bodiesLinked;
+  final int reviewReduced;
+  final DateTime timestamp;
+
+  bool get hasActivity =>
+      assigned > 0 ||
+      newPeople > 0 ||
+      peopleMerged > 0 ||
+      bodiesLinked > 0 ||
+      reviewReduced > 0;
+}
+
+class GroupingCascadeNoticeNotifier extends Notifier<GroupingCascadeNotice?> {
+  @override
+  GroupingCascadeNotice? build() => null;
+
+  void publish(GroupingCascadeNotice notice) {
+    if (notice.hasActivity) state = notice;
+  }
+
+  void dismiss() => state = null;
+}
+
+final groupingCascadeNoticeProvider =
+    NotifierProvider<GroupingCascadeNoticeNotifier, GroupingCascadeNotice?>(
+      GroupingCascadeNoticeNotifier.new,
+    );
