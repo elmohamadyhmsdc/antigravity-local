@@ -21,6 +21,10 @@ import 'sensitive_policy.dart';
 /// Bump when the PC's embedding model or morphology changes (`body_embeddings.MODEL_VERSION`).
 const bodyEmbeddingModelVersion = 1;
 
+/// Persisted marker on `media.sensitive_version` / `media.body_embedding_version`
+/// when a photo's original asset is permanently missing or unreadable.
+const bodyUpgradeUnavailableVersion = -1;
+
 /// Settings key. Absent / anything but 'false' = on; the user can switch it off.
 const embeddingBackfillKey = 'body_embeddings_backfill_enabled';
 
@@ -51,13 +55,16 @@ class BodyBackfillSummary {
     required this.total,
     required this.upgraded,
     required this.pending,
+    this.skipped = 0,
   });
 
   final int total;
   final int upgraded;
   final int pending;
+  final int skipped;
 
-  double get fraction => total == 0 ? 1.0 : (upgraded / total).clamp(0.0, 1.0);
+  double get fraction =>
+      total == 0 ? 1.0 : ((upgraded + skipped) / total).clamp(0.0, 1.0);
 }
 
 class BodyBackfillProgress {
@@ -66,6 +73,7 @@ class BodyBackfillProgress {
     this.paused = false,
     this.total = 0,
     this.upgraded = 0,
+    this.skipped = 0,
     this.processed = 0,
     this.syntheticBodiesCreated = 0,
     this.lastError,
@@ -75,11 +83,12 @@ class BodyBackfillProgress {
   final bool paused;
   final int total;
   final int upgraded;
+  final int skipped;
   final int processed;
   final int syntheticBodiesCreated;
   final String? lastError;
 
-  int get pending => (total - upgraded).clamp(0, total);
+  int get pending => (total - upgraded - skipped).clamp(0, total);
 }
 
 /// Roadmap 7.5 for photos scanned before Phase 8: asks the PC for the chest / lower-body embeddings and
@@ -159,23 +168,40 @@ class EmbeddingBackfill {
       (await db
               .customSelect(
                 "SELECT COUNT(*) AS n FROM media WHERE kind = 'photo' AND scan_status = 'done' "
-                'AND sensitive_version >= 1 AND body_embedding_version < ?',
+                'AND sensitive_version >= 1 AND body_embedding_version >= 0 AND body_embedding_version < ?',
                 variables: [Variable.withInt(bodyEmbeddingModelVersion)],
                 readsFrom: {db.media},
               )
               .getSingle())
           .read<int>('n');
 
+  static const _summarySql = '''
+          SELECT
+            (SELECT COUNT(*) FROM media WHERE kind = 'photo' AND scan_status = 'done' AND ai_origin IS NULL) AS total,
+            (SELECT COUNT(*) FROM media WHERE kind = 'photo' AND scan_status = 'done' AND ai_origin IS NULL
+               AND sensitive_version >= 0 AND body_embedding_version >= 0
+               AND (sensitive_version < ?1 OR body_embedding_version < ?2)) AS pending,
+            (SELECT COUNT(*) FROM media WHERE kind = 'photo' AND scan_status = 'done' AND ai_origin IS NULL
+               AND (sensitive_version < 0 OR body_embedding_version < 0)) AS skipped
+          ''';
+
+  static BodyBackfillSummary _summaryFromRow(QueryRow row) {
+    final total = row.read<int>('total');
+    final pending = row.read<int>('pending');
+    final skipped = row.read<int>('skipped');
+    return BodyBackfillSummary(
+      total: total,
+      upgraded: (total - pending - skipped).clamp(0, total),
+      pending: pending,
+      skipped: skipped,
+    );
+  }
+
   /// Full library body-fingerprint upgrade counts (includes photos with sensitive_version == 0).
   Future<BodyBackfillSummary> countUpgradeSummary() async {
     final row = await db
         .customSelect(
-          '''
-          SELECT
-            (SELECT COUNT(*) FROM media WHERE kind = 'photo' AND scan_status = 'done' AND ai_origin IS NULL) AS total,
-            (SELECT COUNT(*) FROM media WHERE kind = 'photo' AND scan_status = 'done' AND ai_origin IS NULL
-               AND (sensitive_version < ?1 OR body_embedding_version < ?2)) AS pending
-          ''',
+          _summarySql,
           variables: [
             Variable.withInt(sensitiveModelVersion),
             Variable.withInt(bodyEmbeddingModelVersion),
@@ -183,24 +209,13 @@ class EmbeddingBackfill {
           readsFrom: {db.media},
         )
         .getSingle();
-    final total = row.read<int>('total');
-    final pending = row.read<int>('pending');
-    return BodyBackfillSummary(
-      total: total,
-      upgraded: (total - pending).clamp(0, total),
-      pending: pending,
-    );
+    return _summaryFromRow(row);
   }
 
   Stream<BodyBackfillSummary> watchUpgradeSummary() {
     return db
         .customSelect(
-          '''
-          SELECT
-            (SELECT COUNT(*) FROM media WHERE kind = 'photo' AND scan_status = 'done' AND ai_origin IS NULL) AS total,
-            (SELECT COUNT(*) FROM media WHERE kind = 'photo' AND scan_status = 'done' AND ai_origin IS NULL
-               AND (sensitive_version < ?1 OR body_embedding_version < ?2)) AS pending
-          ''',
+          _summarySql,
           variables: [
             Variable.withInt(sensitiveModelVersion),
             Variable.withInt(bodyEmbeddingModelVersion),
@@ -208,16 +223,38 @@ class EmbeddingBackfill {
           readsFrom: {db.media},
         )
         .watchSingle()
-        .map((row) {
-          final total = row.read<int>('total');
-          final pending = row.read<int>('pending');
-          return BodyBackfillSummary(
-            total: total,
-            upgraded: (total - pending).clamp(0, total),
-            pending: pending,
-          );
-        });
+        .map(_summaryFromRow);
   }
+
+  /// Clears permanent-skip markers so previously unreadable photos can be retried.
+  Future<int> resetSkipped() => db.customUpdate(
+    'UPDATE media SET '
+    'sensitive_version = CASE WHEN sensitive_version < 0 THEN 0 ELSE sensitive_version END, '
+    'body_embedding_version = CASE WHEN body_embedding_version < 0 THEN 0 ELSE body_embedding_version END '
+    'WHERE sensitive_version < 0 OR body_embedding_version < 0',
+    updates: {db.media},
+    updateKind: UpdateKind.update,
+  );
+
+  static bool _isPerPhotoImageError(ApiException e) =>
+      e.code == 'bad_image' ||
+      e.code == 'too_large' ||
+      e.code == 'bad_request' ||
+      e.statusCode == 400 ||
+      e.statusCode == 413;
+
+  Future<void> _markUnavailable(MediaRow row) =>
+      (db.update(db.media)..where((m) => m.id.equals(row.id))).write(
+        MediaCompanion(
+          sensitiveVersion: row.sensitiveVersion < sensitiveModelVersion
+              ? const Value(bodyUpgradeUnavailableVersion)
+              : const Value.absent(),
+          bodyEmbeddingVersion:
+              row.bodyEmbeddingVersion < bodyEmbeddingModelVersion
+              ? const Value(bodyUpgradeUnavailableVersion)
+              : const Value.absent(),
+        ),
+      );
 
   Future<int> run({
     bool Function()? shouldContinue,
@@ -242,6 +279,7 @@ class EmbeddingBackfill {
                         m.kind.equals('photo') &
                         m.scanStatus.equals('done') &
                         m.sensitiveVersion.isBiggerOrEqualValue(1) &
+                        m.bodyEmbeddingVersion.isBiggerOrEqualValue(0) &
                         m.bodyEmbeddingVersion.isSmallerThanValue(
                           bodyEmbeddingModelVersion,
                         ) &
@@ -256,6 +294,8 @@ class EmbeddingBackfill {
           if (res.ok) {
             done++;
             onProgress?.call(done);
+          } else if (res.unrecoverable) {
+            await _markUnavailable(next);
           } else {
             skipped.add(next.id);
           }
@@ -265,7 +305,11 @@ class EmbeddingBackfill {
               e.retryable) {
             break;
           }
-          skipped.add(next.id);
+          if (_isPerPhotoImageError(e)) {
+            await _markUnavailable(next);
+          } else {
+            break;
+          }
         } catch (_) {
           skipped.add(next.id);
         }
@@ -297,6 +341,7 @@ class EmbeddingBackfill {
         paused: false,
         total: summary.total,
         upgraded: summary.upgraded,
+        skipped: summary.skipped,
         processed: 0,
         syntheticBodiesCreated: 0,
       ),
@@ -325,6 +370,8 @@ class EmbeddingBackfill {
                         m.kind.equals('photo') &
                         m.scanStatus.equals('done') &
                         m.aiOrigin.isNull() &
+                        m.sensitiveVersion.isBiggerOrEqualValue(0) &
+                        m.bodyEmbeddingVersion.isBiggerOrEqualValue(0) &
                         (m.sensitiveVersion.isSmallerThanValue(
                               sensitiveModelVersion,
                             ) |
@@ -350,6 +397,7 @@ class EmbeddingBackfill {
                   paused: false,
                   total: summary.total,
                   upgraded: summary.upgraded,
+                  skipped: summary.skipped,
                   processed: processed,
                   syntheticBodiesCreated: syntheticCreated,
                 ),
@@ -360,6 +408,8 @@ class EmbeddingBackfill {
                 );
               } catch (_) {}
             }
+          } else if (res.unrecoverable) {
+            await _markUnavailable(next);
           } else {
             skipped.add(next.id);
           }
@@ -373,7 +423,12 @@ class EmbeddingBackfill {
             lastError = e.message;
             break;
           }
-          skipped.add(next.id);
+          if (_isPerPhotoImageError(e)) {
+            await _markUnavailable(next);
+          } else {
+            lastError = e.message;
+            break;
+          }
         } catch (e) {
           lastError = '$e';
           skipped.add(next.id);
@@ -391,6 +446,7 @@ class EmbeddingBackfill {
           paused: _pauseRequested,
           total: summary.total,
           upgraded: summary.upgraded,
+          skipped: summary.skipped,
           processed: processed,
           syntheticBodiesCreated: syntheticCreated,
           lastError: lastError,
@@ -407,7 +463,7 @@ class EmbeddingBackfill {
         ),
       );
 
-  Future<({bool ok, bool syntheticCreated})> _one(
+  Future<({bool ok, bool syntheticCreated, bool unrecoverable})> _one(
     MobileApi client,
     MediaRow row, {
     required bool includeRegions,
@@ -431,19 +487,24 @@ class EmbeddingBackfill {
               .read<int>('n');
       if (patchWorthy == 0) {
         await _mark(row.id); // nothing to embed: no request, no GPU
-        return (ok: true, syntheticCreated: false);
+        return (ok: true, syntheticCreated: false, unrecoverable: false);
       }
     }
-    final bytes = await media.downscaledJpeg(
+    var bytes = await media.downscaledJpeg(
       row.assetId,
       width: row.width ?? 0,
       height: row.height ?? 0,
       maxSide: maxSide,
     );
-    if (bytes == null) return (ok: false, syntheticCreated: false);
+    if (bytes == null || bytes.isEmpty) {
+      bytes = await media.viewerImage(row.assetId, maxSide: maxSide);
+    }
+    if (bytes == null || bytes.isEmpty) {
+      return (ok: false, syntheticCreated: false, unrecoverable: true);
+    }
     final dims = await _decodeDimensions(bytes);
     if (dims == null || dims.$1 <= 0 || dims.$2 <= 0) {
-      return (ok: false, syntheticCreated: false);
+      return (ok: false, syntheticCreated: false, unrecoverable: true);
     }
     final (w, h) = dims;
     final bodies =
@@ -473,7 +534,7 @@ class EmbeddingBackfill {
       ], embeddings: true);
       final results = response.bodies;
       if (results == null || results.length != bodies.length) {
-        return (ok: false, syntheticCreated: false);
+        return (ok: false, syntheticCreated: false, unrecoverable: false);
       }
       if (needsRegions) {
         await _store.replaceRegions(
@@ -519,7 +580,7 @@ class EmbeddingBackfill {
         }
         await _mark(row.id);
       });
-      return (ok: true, syntheticCreated: false);
+      return (ok: true, syntheticCreated: false, unrecoverable: false);
     }
 
     // Case 2: close-up / partial photo with NO YOLO body rows.
@@ -551,13 +612,13 @@ class EmbeddingBackfill {
     ];
     if (eligible.isEmpty) {
       await _mark(row.id);
-      return (ok: true, syntheticCreated: false);
+      return (ok: true, syntheticCreated: false, unrecoverable: false);
     }
 
     final synth = _syntheticNormalizedBox(eligible, pad: 0.20);
     if (synth == null) {
       await _mark(row.id);
-      return (ok: true, syntheticCreated: false);
+      return (ok: true, syntheticCreated: false, unrecoverable: false);
     }
     final target = SensitiveBodyTargetDto(
       bbox: BBox(
@@ -572,14 +633,14 @@ class EmbeddingBackfill {
     ], embeddings: true);
     final results = response.bodies;
     if (results == null || results.length != 1) {
-      return (ok: false, syntheticCreated: false);
+      return (ok: false, syntheticCreated: false, unrecoverable: false);
     }
     final r = results.first;
     if (r.chestEmbedding == null &&
         r.buttocksEmbedding == null &&
         r.morphology == null) {
       await _mark(row.id);
-      return (ok: true, syntheticCreated: false);
+      return (ok: true, syntheticCreated: false, unrecoverable: false);
     }
 
     Uint8List? cropBytes;
@@ -639,7 +700,7 @@ class EmbeddingBackfill {
             .write(BodiesCompanion(cropPath: Value(cropPath)));
       } catch (_) {}
     }
-    return (ok: true, syntheticCreated: true);
+    return (ok: true, syntheticCreated: true, unrecoverable: false);
   }
 
   static ({double x, double y, double w, double h, double score})?

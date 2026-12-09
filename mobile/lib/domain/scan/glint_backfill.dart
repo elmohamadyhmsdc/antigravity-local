@@ -25,6 +25,7 @@ typedef BatchCropCutter = Future<List<Uint8List?>> Function(
 
 const glintBatchSize = 64;
 const glintModelId = 'glintr100@1';
+const glintUnavailableModelId = 'unavailable';
 const _videoFrameChunkSize = 8;
 
 class GlintBackfillSummary {
@@ -32,21 +33,24 @@ class GlintBackfillSummary {
     required this.total,
     required this.upgraded,
     required this.pending,
+    this.skipped = 0,
   });
 
   final int total;
   final int upgraded;
   final int pending;
+  final int skipped;
 
   @override
   bool operator ==(Object other) =>
       other is GlintBackfillSummary &&
       other.total == total &&
       other.upgraded == upgraded &&
-      other.pending == pending;
+      other.pending == pending &&
+      other.skipped == skipped;
 
   @override
-  int get hashCode => Object.hash(total, upgraded, pending);
+  int get hashCode => Object.hash(total, upgraded, pending, skipped);
 }
 
 class GlintBackfillProgress {
@@ -55,6 +59,7 @@ class GlintBackfillProgress {
     this.paused = false,
     this.processed = 0,
     this.upgraded = 0,
+    this.skipped = 0,
     this.total = 0,
     this.lastError,
   });
@@ -63,16 +68,19 @@ class GlintBackfillProgress {
   final bool paused;
   final int processed;
   final int upgraded;
+  final int skipped;
   final int total;
   final String? lastError;
 
-  double get fraction => total <= 0 ? 0.0 : (upgraded / total).clamp(0.0, 1.0);
+  double get fraction =>
+      total <= 0 ? 0.0 : ((upgraded + skipped) / total).clamp(0.0, 1.0);
 
   GlintBackfillProgress copyWith({
     bool? running,
     bool? paused,
     int? processed,
     int? upgraded,
+    int? skipped,
     int? total,
     String? lastError,
     bool clearError = false,
@@ -82,6 +90,7 @@ class GlintBackfillProgress {
       paused: paused ?? this.paused,
       processed: processed ?? this.processed,
       upgraded: upgraded ?? this.upgraded,
+      skipped: skipped ?? this.skipped,
       total: total ?? this.total,
       lastError: clearError ? null : (lastError ?? this.lastError),
     );
@@ -148,14 +157,21 @@ class GlintBackfill {
   static const _eligibleWhere =
       "kind = 'person' AND hidden = 0 AND crop_path IS NOT NULL";
 
+  static const _pendingWhere =
+      "$_eligibleWhere AND glint_embedding IS NULL AND (glint_model_id IS NULL OR glint_model_id != '$glintUnavailableModelId')";
+
+  static const _skippedWhere =
+      "$_eligibleWhere AND glint_embedding IS NULL AND glint_model_id = '$glintUnavailableModelId'";
+
   static const _summarySql =
       'SELECT '
       '(SELECT COUNT(*) FROM faces WHERE $_eligibleWhere) AS total, '
-      '(SELECT COUNT(*) FROM faces WHERE $_eligibleWhere AND glint_embedding IS NULL) AS pending';
+      '(SELECT COUNT(*) FROM faces WHERE $_pendingWhere) AS pending, '
+      '(SELECT COUNT(*) FROM faces WHERE $_skippedWhere) AS skipped';
 
   Stream<int> watchPending() => db
       .customSelect(
-        'SELECT COUNT(*) AS n FROM faces WHERE $_eligibleWhere AND glint_embedding IS NULL',
+        'SELECT COUNT(*) AS n FROM faces WHERE $_pendingWhere',
         readsFrom: {db.faces},
       )
       .watchSingle()
@@ -173,13 +189,24 @@ class GlintBackfill {
     return _summaryFromRow(row);
   }
 
+  /// Clears the permanent-skip marker so faces whose originals were previously
+  /// missing or unreadable can be retried on the next [run].
+  Future<int> resetSkipped() => db.customUpdate(
+    "UPDATE faces SET glint_model_id = NULL "
+    "WHERE glint_embedding IS NULL AND glint_model_id = '$glintUnavailableModelId'",
+    updates: {db.faces},
+    updateKind: UpdateKind.update,
+  );
+
   static GlintBackfillSummary _summaryFromRow(QueryRow row) {
     final total = row.read<int>('total');
     final pending = row.read<int>('pending');
+    final skipped = row.read<int>('skipped');
     return GlintBackfillSummary(
       total: total,
-      upgraded: math.max(0, total - pending),
+      upgraded: math.max(0, total - pending - skipped),
       pending: pending,
+      skipped: skipped,
     );
   }
 
@@ -261,6 +288,7 @@ class GlintBackfill {
           paused: false,
           processed: 0,
           upgraded: initial.upgraded,
+          skipped: initial.skipped,
           total: initial.total,
           lastError: 'Pair and connect your PC to upgrade.',
         ),
@@ -272,6 +300,7 @@ class GlintBackfill {
     _pauseRequested = false;
     var processed = 0;
     var upgraded = initial.upgraded;
+    var skipped = initial.skipped;
     final total = initial.total;
     String? lastError;
     _emit(
@@ -280,6 +309,7 @@ class GlintBackfill {
         paused: false,
         processed: 0,
         upgraded: upgraded,
+        skipped: skipped,
         total: total,
       ),
     );
@@ -309,8 +339,11 @@ class GlintBackfill {
         if (rows.isEmpty) break;
 
         final faceIds = <int>[];
+        final batchRows = <_PendingFaceRow>[];
+        final fromDisk = <bool>[];
         final crops = <Uint8List>[];
         final kpsList = <List<List<double>>?>[];
+        final unrecoverableIds = <int>[];
 
         var i = 0;
         var rowsConsumed = 0;
@@ -333,31 +366,51 @@ class GlintBackfill {
           for (final row in group) {
             if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
             final cropPath = row.cropPath;
-            if (cropPath == null || cropPath.isEmpty) continue;
+            if (cropPath == null || cropPath.isEmpty) {
+              if (useInMemoryRegen) {
+                missingRows.add(row);
+              } else {
+                unrecoverableIds.add(row.id);
+              }
+              continue;
+            }
 
             Uint8List? bytes;
-            var fileMissing = false;
             try {
               final file = files.resolve(cropPath);
               if (await file.exists()) {
                 bytes = await file.readAsBytes();
-              } else {
-                fileMissing = true;
               }
             } on Object {
               bytes = null;
             }
 
             if (bytes != null && bytes.isNotEmpty) {
-              _addCrop(faceIds, crops, kpsList, row, bytes);
-            } else if (fileMissing) {
-              if (useInMemoryRegen) {
-                missingRows.add(row);
-              } else {
-                final ensuredBytes = await _ensureViaCropCache(cropPath);
-                if (ensuredBytes != null && ensuredBytes.isNotEmpty) {
-                  _addCrop(faceIds, crops, kpsList, row, ensuredBytes);
-                }
+              _addCrop(
+                faceIds,
+                batchRows,
+                fromDisk,
+                crops,
+                kpsList,
+                row,
+                bytes,
+                disk: true,
+              );
+            } else if (useInMemoryRegen) {
+              missingRows.add(row);
+            } else {
+              final ensuredBytes = await _ensureViaCropCache(cropPath);
+              if (ensuredBytes != null && ensuredBytes.isNotEmpty) {
+                _addCrop(
+                  faceIds,
+                  batchRows,
+                  fromDisk,
+                  crops,
+                  kpsList,
+                  row,
+                  ensuredBytes,
+                  disk: true,
+                );
               }
             }
           }
@@ -366,14 +419,17 @@ class GlintBackfill {
 
           if (missingRows.isNotEmpty) {
             regeneratedInBatch += missingRows.length;
-            final decoded = await _regenerateGroupInMemory(
+            final beforeCount = faceIds.length;
+            final regen = await _regenerateGroupInMemory(
               missingRows: missingRows,
               faceIds: faceIds,
+              batchRows: batchRows,
+              fromDisk: fromDisk,
               crops: crops,
               kpsList: kpsList,
               shouldContinue: shouldContinue,
             );
-            if (decoded) {
+            if (regen.decoded) {
               decodedAnyOriginals = true;
               decodedSinceCacheClear++;
               if (decodedSinceCacheClear >= 10) {
@@ -386,6 +442,29 @@ class GlintBackfill {
               }
               if (yieldInterval > Duration.zero) {
                 await Future<void>.delayed(yieldInterval);
+              }
+            }
+            if (regen.attempted &&
+                !_pauseRequested &&
+                (shouldContinue?.call() ?? true)) {
+              final recovered = {
+                for (var k = beforeCount; k < faceIds.length; k++) faceIds[k],
+              };
+              for (final row in missingRows) {
+                if (recovered.contains(row.id)) continue;
+                if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
+                final altCrop = await _tryRecoverFromAlternateMedia(row);
+                if (altCrop != null && altCrop.isNotEmpty) {
+                  decodedAnyOriginals = true;
+                  faceIds.add(row.id);
+                  batchRows.add(row);
+                  fromDisk.add(false);
+                  crops.add(altCrop);
+                  // Landmarks in `faces.kps` belong to the primary media frame.
+                  kpsList.add(null);
+                } else {
+                  unrecoverableIds.add(row.id);
+                }
               }
             }
           }
@@ -405,6 +484,11 @@ class GlintBackfill {
         afterFaceId = lastProcessedRow.id;
         processed += rowsConsumed;
 
+        if (unrecoverableIds.isNotEmpty) {
+          await _markUnavailable(unrecoverableIds);
+          skipped += unrecoverableIds.toSet().length;
+        }
+
         if (crops.isEmpty) {
           _emit(
             GlintBackfillProgress(
@@ -412,55 +496,38 @@ class GlintBackfill {
               paused: false,
               processed: processed,
               upgraded: upgraded,
+              skipped: skipped,
               total: total,
             ),
           );
           continue;
         }
 
-        final FaceEmbeddingsV2Response res;
-        try {
-          res = await activeClient.analyzeFaceEmbeddingsV2(
-            crops: crops,
-            kps: kpsList,
-          );
-        } on ApiException catch (e) {
-          lastError = e.code == 'model_missing'
-              ? 'GlintR100 model is not installed on your PC.'
-              : e.message;
-          break;
-        } on Object catch (e) {
-          lastError = '$e';
+        final batchResult = await _submitBatch(
+          client: activeClient,
+          faceIds: faceIds,
+          batchRows: batchRows,
+          fromDisk: fromDisk,
+          crops: crops,
+          kpsList: kpsList,
+          useInMemoryRegen: useInMemoryRegen,
+          shouldContinue: shouldContinue,
+        );
+        if (batchResult.decodedOriginals) {
+          decodedAnyOriginals = true;
+        }
+        upgraded += batchResult.upgraded;
+        if (batchResult.error != null) {
+          lastError = batchResult.error;
           break;
         }
-
-        if (res.embeddings.length != faceIds.length) {
-          lastError = 'Server returned ${res.embeddings.length} embeddings for ${faceIds.length} crops.';
-          break;
-        }
-
-        var batchUpgraded = 0;
-        await db.transaction(() async {
-          for (var idx = 0; idx < faceIds.length; idx++) {
-            final vec = res.embeddings[idx];
-            if (vec == null) continue;
-            await (db.update(db.faces)..where((f) => f.id.equals(faceIds[idx])))
-                .write(
-                  FacesCompanion(
-                    glintEmbedding: Value(embeddingToBlob(vec)),
-                    glintModelId: Value(res.modelV2Id),
-                  ),
-                );
-            batchUpgraded++;
-          }
-        });
-        upgraded += batchUpgraded;
         _emit(
           GlintBackfillProgress(
             running: true,
             paused: false,
             processed: processed,
             upgraded: upgraded,
+            skipped: skipped,
             total: total,
           ),
         );
@@ -475,6 +542,13 @@ class GlintBackfill {
         }
       }
       await _keepAliveStop();
+      try {
+        final finalSummary = await countSummary();
+        upgraded = finalSummary.upgraded;
+        skipped = finalSummary.skipped;
+      } on Object {
+        /* non-fatal */
+      }
       _running = false;
       _emit(
         GlintBackfillProgress(
@@ -482,12 +556,237 @@ class GlintBackfill {
           paused: _pauseRequested,
           processed: processed,
           upgraded: upgraded,
+          skipped: skipped,
           total: total,
           lastError: lastError,
         ),
       );
     }
     return _progress;
+  }
+
+  static bool _isPerCropImageError(ApiException e) =>
+      e.code == 'bad_image' ||
+      e.code == 'too_large' ||
+      e.statusCode == 400 ||
+      e.statusCode == 413;
+
+  Future<void> _markUnavailable(Iterable<int> ids) async {
+    final unique = ids.toSet().toList();
+    if (unique.isEmpty) return;
+    await db.transaction(() async {
+      for (final id in unique) {
+        await (db.update(db.faces)
+              ..where((f) => f.id.equals(id) & f.glintEmbedding.isNull()))
+            .write(
+              const FacesCompanion(
+                glintModelId: Value(glintUnavailableModelId),
+              ),
+            );
+      }
+    });
+  }
+
+  Future<({int upgraded, String? error, bool decodedOriginals})> _submitBatch({
+    required MobileApi client,
+    required List<int> faceIds,
+    required List<_PendingFaceRow> batchRows,
+    required List<bool> fromDisk,
+    required List<Uint8List> crops,
+    required List<List<List<double>>?> kpsList,
+    required bool useInMemoryRegen,
+    bool Function()? shouldContinue,
+  }) async {
+    try {
+      final res = await client.analyzeFaceEmbeddingsV2(
+        crops: crops,
+        kps: kpsList,
+      );
+      if (res.embeddings.length != faceIds.length) {
+        return (
+          upgraded: 0,
+          error:
+              'Server returned ${res.embeddings.length} embeddings for ${faceIds.length} crops.',
+          decodedOriginals: false,
+        );
+      }
+      final batchUpgraded = await _saveEmbeddings(faceIds, res);
+      return (upgraded: batchUpgraded, error: null, decodedOriginals: false);
+    } on ApiException catch (e) {
+      if (_isPerCropImageError(e)) {
+        return _submitIsolated(
+          client: client,
+          faceIds: faceIds,
+          batchRows: batchRows,
+          fromDisk: fromDisk,
+          crops: crops,
+          kpsList: kpsList,
+          useInMemoryRegen: useInMemoryRegen,
+          shouldContinue: shouldContinue,
+        );
+      }
+      final message = e.code == 'model_missing'
+          ? 'GlintR100 model is not installed on your PC.'
+          : e.message;
+      return (upgraded: 0, error: message, decodedOriginals: false);
+    } on Object catch (e) {
+      return (upgraded: 0, error: '$e', decodedOriginals: false);
+    }
+  }
+
+  Future<({int upgraded, String? error, bool decodedOriginals})>
+  _submitIsolated({
+    required MobileApi client,
+    required List<int> faceIds,
+    required List<_PendingFaceRow> batchRows,
+    required List<bool> fromDisk,
+    required List<Uint8List> crops,
+    required List<List<List<double>>?> kpsList,
+    required bool useInMemoryRegen,
+    bool Function()? shouldContinue,
+  }) async {
+    var upgraded = 0;
+    var decodedOriginals = false;
+    final badFaceIds = <int>[];
+    for (var idx = 0; idx < faceIds.length; idx++) {
+      if (_pauseRequested || !(shouldContinue?.call() ?? true)) break;
+      final fid = faceIds[idx];
+      final row = batchRows[idx];
+      try {
+        final res = await client.analyzeFaceEmbeddingsV2(
+          crops: [crops[idx]],
+          kps: [kpsList[idx]],
+        );
+        if (res.embeddings.length != 1) {
+          return (
+            upgraded: upgraded,
+            error:
+                'Server returned ${res.embeddings.length} embeddings for 1 crops.',
+            decodedOriginals: decodedOriginals,
+          );
+        }
+        upgraded += await _saveEmbeddings([fid], res);
+      } on ApiException catch (e) {
+        if (!_isPerCropImageError(e)) {
+          final message = e.code == 'model_missing'
+              ? 'GlintR100 model is not installed on your PC.'
+              : e.message;
+          return (
+            upgraded: upgraded,
+            error: message,
+            decodedOriginals: decodedOriginals,
+          );
+        }
+        var recovered = false;
+        if (fromDisk[idx] && useInMemoryRegen) {
+          final retryIds = <int>[];
+          final retryRows = <_PendingFaceRow>[];
+          final retryDisk = <bool>[];
+          final retryCrops = <Uint8List>[];
+          final retryKps = <List<List<double>>?>[];
+          final regen = await _regenerateGroupInMemory(
+            missingRows: [row],
+            faceIds: retryIds,
+            batchRows: retryRows,
+            fromDisk: retryDisk,
+            crops: retryCrops,
+            kpsList: retryKps,
+            shouldContinue: shouldContinue,
+          );
+          if (regen.decoded) decodedOriginals = true;
+          if (retryCrops.isEmpty) {
+            final altCrop = await _tryRecoverFromAlternateMedia(row);
+            if (altCrop != null && altCrop.isNotEmpty) {
+              decodedOriginals = true;
+              retryIds.add(row.id);
+              retryCrops.add(altCrop);
+              retryKps.add(null);
+            }
+          }
+          if (retryCrops.isNotEmpty) {
+            try {
+              final retryRes = await client.analyzeFaceEmbeddingsV2(
+                crops: retryCrops,
+                kps: retryKps,
+              );
+              if (retryRes.embeddings.length == 1) {
+                upgraded += await _saveEmbeddings(retryIds, retryRes);
+                recovered = true;
+              }
+            } on ApiException catch (retryErr) {
+              if (!_isPerCropImageError(retryErr)) {
+                final message = retryErr.code == 'model_missing'
+                    ? 'GlintR100 model is not installed on your PC.'
+                    : retryErr.message;
+                return (
+                  upgraded: upgraded,
+                  error: message,
+                  decodedOriginals: decodedOriginals,
+                );
+              }
+            } on Object catch (retryErr) {
+              return (
+                upgraded: upgraded,
+                error: '$retryErr',
+                decodedOriginals: decodedOriginals,
+              );
+            }
+          }
+        }
+        if (!recovered) {
+          badFaceIds.add(fid);
+        }
+      } on Object catch (e) {
+        return (
+          upgraded: upgraded,
+          error: '$e',
+          decodedOriginals: decodedOriginals,
+        );
+      }
+    }
+    if (badFaceIds.isNotEmpty &&
+        !_pauseRequested &&
+        (shouldContinue?.call() ?? true)) {
+      await _markUnavailable(badFaceIds);
+    }
+    return (
+      upgraded: upgraded,
+      error: null,
+      decodedOriginals: decodedOriginals,
+    );
+  }
+
+  Future<int> _saveEmbeddings(
+    List<int> faceIds,
+    FaceEmbeddingsV2Response res,
+  ) async {
+    var batchUpgraded = 0;
+    await db.transaction(() async {
+      for (var idx = 0; idx < faceIds.length; idx++) {
+        final vec = res.embeddings[idx];
+        if (vec == null) {
+          await (db.update(db.faces)
+                ..where(
+                  (f) => f.id.equals(faceIds[idx]) & f.glintEmbedding.isNull(),
+                ))
+              .write(
+                const FacesCompanion(
+                  glintModelId: Value(glintUnavailableModelId),
+                ),
+              );
+          continue;
+        }
+        await (db.update(db.faces)..where((f) => f.id.equals(faceIds[idx])))
+            .write(
+              FacesCompanion(
+                glintEmbedding: Value(embeddingToBlob(vec)),
+                glintModelId: Value(res.modelV2Id),
+              ),
+            );
+        batchUpgraded++;
+      }
+    });
+    return batchUpgraded;
   }
 
   Future<void> _keepAliveStart({
@@ -557,6 +856,7 @@ class GlintBackfill {
           LEFT JOIN media m ON m.id = f.media_id
           WHERE f.kind = 'person' AND f.hidden = 0
             AND f.crop_path IS NOT NULL AND f.glint_embedding IS NULL
+            AND (f.glint_model_id IS NULL OR f.glint_model_id != '$glintUnavailableModelId')
             $cursorClause
           ORDER BY f.media_id ASC, f.id ASC
           LIMIT $limitParam
@@ -570,12 +870,17 @@ class GlintBackfill {
 
   void _addCrop(
     List<int> faceIds,
+    List<_PendingFaceRow> batchRows,
+    List<bool> fromDisk,
     List<Uint8List> crops,
     List<List<List<double>>?> kpsList,
     _PendingFaceRow row,
-    Uint8List bytes,
-  ) {
+    Uint8List bytes, {
+    required bool disk,
+  }) {
     faceIds.add(row.id);
+    batchRows.add(row);
+    fromDisk.add(disk);
     crops.add(bytes);
     kpsList.add(
       mapKpsToCrop(
@@ -604,21 +909,137 @@ class GlintBackfill {
     return null;
   }
 
-  Future<bool> _regenerateGroupInMemory({
+  Future<Uint8List?> _loadPhotoBytes(
+    MediaLibrary m,
+    String assetId, {
+    int? width,
+    int? height,
+  }) async {
+    Uint8List? sourceBytes;
+    try {
+      if (m is PhotoManagerLibrary &&
+          width != null &&
+          width > 0 &&
+          height != null &&
+          height > 0) {
+        sourceBytes = await m.viewerImageWithDimensions(
+          assetId,
+          width: width,
+          height: height,
+          maxSide: maxSide,
+        );
+      } else {
+        sourceBytes = await m.viewerImage(assetId, maxSide: maxSide);
+      }
+    } on Object {
+      sourceBytes = null;
+    }
+    if (sourceBytes != null && sourceBytes.isNotEmpty) return sourceBytes;
+    try {
+      sourceBytes = await m.downscaledJpeg(
+        assetId,
+        width: width ?? 0,
+        height: height ?? 0,
+        maxSide: maxSide,
+      );
+    } on Object {
+      sourceBytes = null;
+    }
+    return sourceBytes != null && sourceBytes.isNotEmpty ? sourceBytes : null;
+  }
+
+  Future<Uint8List?> _tryRecoverFromAlternateMedia(_PendingFaceRow row) async {
+    final cutter = cutBatch ?? cutCrops;
+    final alts = await db
+        .customSelect(
+          '''
+          SELECT d.media_id, d.x, d.y, d.w, d.h, d.timestamp_ms,
+                 m.asset_id, m.kind, m.width, m.height
+          FROM media_detections d
+          JOIN media m ON m.id = d.media_id
+          WHERE d.kind = 'f' AND d.ref_id = ?1
+            AND (?2 IS NULL OR d.media_id != ?2)
+          ORDER BY d.id ASC
+          LIMIT 4
+          ''',
+          variables: [Variable.withInt(row.id), Variable<int>(row.mediaId)],
+          readsFrom: {db.mediaDetections, db.media},
+        )
+        .get();
+    for (final alt in alts) {
+      final assetId = alt.readNullable<String>('asset_id');
+      if (assetId == null || assetId.isEmpty) continue;
+      final kind = alt.read<String>('kind');
+      final box = (
+        x: alt.read<double>('x'),
+        y: alt.read<double>('y'),
+        w: alt.read<double>('w'),
+        h: alt.read<double>('h'),
+      );
+      Uint8List? source;
+      if (kind == 'video') {
+        final vf = videoFrames;
+        if (vf == null) continue;
+        try {
+          final frames = await vf.frames(
+            assetId,
+            [alt.readNullable<int>('timestamp_ms') ?? 0],
+            maxSide: maxSide,
+          );
+          if (frames.isNotEmpty) source = frames.first;
+        } on Object {
+          source = null;
+        } finally {
+          try {
+            await vf.close();
+          } on Object {
+            /* non-fatal */
+          }
+        }
+      } else {
+        final m = media;
+        if (m == null) continue;
+        source = await _loadPhotoBytes(
+          m,
+          assetId,
+          width: alt.readNullable<int>('width'),
+          height: alt.readNullable<int>('height'),
+        );
+      }
+      if (source == null || source.isEmpty) continue;
+      try {
+        final cutResults = await cutter(source, CropKind.face, [box]);
+        if (cutResults.isNotEmpty &&
+            cutResults.first != null &&
+            cutResults.first!.isNotEmpty) {
+          return cutResults.first;
+        }
+      } on Object {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  Future<({bool decoded, bool attempted})> _regenerateGroupInMemory({
     required List<_PendingFaceRow> missingRows,
     required List<int> faceIds,
+    required List<_PendingFaceRow> batchRows,
+    required List<bool> fromDisk,
     required List<Uint8List> crops,
     required List<List<List<double>>?> kpsList,
     bool Function()? shouldContinue,
   }) async {
     final sample = missingRows.first;
     final assetId = sample.mediaAssetId;
-    if (assetId == null || assetId.isEmpty) return false;
+    if (assetId == null || assetId.isEmpty) {
+      return (decoded: false, attempted: true);
+    }
 
     final cutter = cutBatch ?? cutCrops;
     if (sample.mediaKind == 'video') {
       final vf = videoFrames;
-      if (vf == null) return false;
+      if (vf == null) return (decoded: false, attempted: false);
       final byTimestamp = <int, List<_PendingFaceRow>>{};
       for (final row in missingRows) {
         (byTimestamp[row.timestampMs ?? 0] ??= []).add(row);
@@ -660,7 +1081,16 @@ class GlintBackfill {
             ) {
               final crop = cutResults[j];
               if (crop == null || crop.isEmpty) continue;
-              _addCrop(faceIds, crops, kpsList, facesAtTs[j], crop);
+              _addCrop(
+                faceIds,
+                batchRows,
+                fromDisk,
+                crops,
+                kpsList,
+                facesAtTs[j],
+                crop,
+                disk: false,
+              );
             }
           }
           if (yieldInterval > Duration.zero &&
@@ -677,33 +1107,20 @@ class GlintBackfill {
           /* non-fatal */
         }
       }
-      return decodedAny;
+      return (decoded: decodedAny, attempted: true);
     }
 
     final m = media;
-    if (m == null) return false;
-    Uint8List? sourceBytes;
-    try {
-      final w = sample.mediaW;
-      final h = sample.mediaH;
-      if (m is PhotoManagerLibrary &&
-          w != null &&
-          w > 0 &&
-          h != null &&
-          h > 0) {
-        sourceBytes = await m.viewerImageWithDimensions(
-          assetId,
-          width: w,
-          height: h,
-          maxSide: maxSide,
-        );
-      } else {
-        sourceBytes = await m.viewerImage(assetId, maxSide: maxSide);
-      }
-    } on Object {
-      sourceBytes = null;
+    if (m == null) return (decoded: false, attempted: false);
+    var sourceBytes = await _loadPhotoBytes(
+      m,
+      assetId,
+      width: sample.mediaW,
+      height: sample.mediaH,
+    );
+    if (sourceBytes == null || sourceBytes.isEmpty) {
+      return (decoded: false, attempted: true);
     }
-    if (sourceBytes == null || sourceBytes.isEmpty) return false;
 
     final boxes = [
       for (final r in missingRows)
@@ -720,9 +1137,18 @@ class GlintBackfill {
     for (var j = 0; j < missingRows.length && j < cutResults.length; j++) {
       final crop = cutResults[j];
       if (crop == null || crop.isEmpty) continue;
-      _addCrop(faceIds, crops, kpsList, missingRows[j], crop);
+      _addCrop(
+        faceIds,
+        batchRows,
+        fromDisk,
+        crops,
+        kpsList,
+        missingRows[j],
+        crop,
+        disk: false,
+      );
     }
-    return true;
+    return (decoded: true, attempted: true);
   }
 }
 

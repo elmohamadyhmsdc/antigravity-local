@@ -9932,6 +9932,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Upgrade bodies'**
   String get bodyUpgradeStart;
+
+  /// No description provided for @upgradeSkippedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} skipped (original file missing or unreadable)'**
+  String upgradeSkippedHint(int count);
+
+  /// No description provided for @upgradeRetrySkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry skipped'**
+  String get upgradeRetrySkipped;
 }
 
 class _AppLocalizationsDelegate

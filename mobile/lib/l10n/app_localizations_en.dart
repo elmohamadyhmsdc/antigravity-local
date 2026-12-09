@@ -6221,4 +6221,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bodyUpgradeStart => 'Upgrade bodies';
+
+  @override
+  String upgradeSkippedHint(int count) {
+    return '$count skipped (original file missing or unreadable)';
+  }
+
+  @override
+  String get upgradeRetrySkipped => 'Retry skipped';
 }

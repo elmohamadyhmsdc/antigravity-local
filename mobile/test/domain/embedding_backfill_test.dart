@@ -19,14 +19,16 @@ Float32List unit(int hot) => Float32List(384)..[hot] = 1;
 void main() {
   late AppDatabase db;
   late FakeMobileApi api;
+  late FakeMediaLibrary media;
   late EmbeddingBackfill backfill;
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     api = FakeMobileApi();
+    media = FakeMediaLibrary();
     backfill = EmbeddingBackfill(
       db: db,
-      media: FakeMediaLibrary(),
+      media: media,
       api: () => api,
       decodeDimensions: (_) async => (1000, 800),
     );
@@ -232,6 +234,106 @@ void main() {
       final after = await backfill.countUpgradeSummary();
       expect(after.upgraded, 1);
       expect(after.pending, 0);
+    },
+  );
+
+  test(
+    'runFullUpgrade marks permanently unreadable photos as skipped and resetSkipped restores them',
+    () async {
+      final goneId = await photo('gone', regionsVersion: 0, bodies: 1);
+      media.unreadable.add('gone');
+
+      final first = await backfill.runFullUpgrade();
+      expect(first.lastError, isNull);
+      expect(first.processed, 0);
+      expect(first.pending, 0);
+      expect(first.skipped, 1);
+
+      final summary = await backfill.countUpgradeSummary();
+      expect(summary.total, 1);
+      expect(summary.upgraded, 0);
+      expect(summary.pending, 0);
+      expect(summary.skipped, 1);
+
+      final row = await (db.select(db.media)..where((m) => m.id.equals(goneId)))
+          .getSingle();
+      expect(row.sensitiveVersion, bodyUpgradeUnavailableVersion);
+      expect(row.bodyEmbeddingVersion, bodyUpgradeUnavailableVersion);
+
+      expect(await backfill.resetSkipped(), 1);
+      final afterReset = await backfill.countUpgradeSummary();
+      expect(afterReset.pending, 1);
+      expect(afterReset.skipped, 0);
+
+      media.unreadable.remove('gone');
+      api.sensitiveResult = answer(1);
+      final second = await backfill.runFullUpgrade();
+      expect(second.lastError, isNull);
+      expect(second.processed, 1);
+      expect(second.pending, 0);
+      expect(second.skipped, 0);
+    },
+  );
+
+  test(
+    'falls back to viewerImage when downscaledJpeg returns null',
+    () async {
+      await photo('fallback', regionsVersion: 0, bodies: 1);
+      media.unreadable.add('fallback');
+      media.bytes['fallback'] = Uint8List.fromList([0xFF, 0xD8, 5, 0xFF, 0xD9]);
+      api.sensitiveResult = answer(1);
+
+      final progress = await backfill.runFullUpgrade();
+      expect(progress.lastError, isNull);
+      expect(progress.processed, 1);
+      expect(progress.pending, 0);
+      expect(progress.skipped, 0);
+      expect(api.sensitiveCalls, hasLength(1));
+    },
+  );
+
+  test(
+    'marks per-photo 400 bad_image unavailable without blocking remaining photos, but stops on auth error',
+    () async {
+      await photo('corrupt', regionsVersion: 0, bodies: 1);
+      await photo('valid', regionsVersion: 0, bodies: 1);
+      media.bytes['corrupt'] = Uint8List.fromList([0x00, 0x01]);
+      media.bytes['valid'] = Uint8List.fromList([0xFF, 0xD8, 2, 0xFF, 0xD9]);
+      api.sensitiveHandler = (bytes, bodies, embeddings) {
+        if (bytes.first == 0x00) {
+          throw const ApiException(
+            code: 'bad_image',
+            message: 'Corrupt JPEG',
+            statusCode: 400,
+          );
+        }
+        return answer(bodies.length);
+      };
+
+      final progress = await backfill.runFullUpgrade();
+      expect(progress.lastError, isNull);
+      expect(progress.processed, 1);
+      expect(progress.pending, 0);
+      expect(progress.skipped, 1);
+
+      final summary = await backfill.countUpgradeSummary();
+      expect(summary.upgraded, 1);
+      expect(summary.pending, 0);
+      expect(summary.skipped, 1);
+
+      // Non-per-photo errors (e.g. 401 unauthorized) must stop and leave the photo pending.
+      await photo('auth-blocked', regionsVersion: 0, bodies: 1);
+      api.sensitiveHandler = null;
+      api.sensitiveError = const ApiException(
+        code: 'unauthorized',
+        message: 'Unauthorized',
+        statusCode: 401,
+      );
+      final authProgress = await backfill.runFullUpgrade();
+      expect(authProgress.lastError, 'Unauthorized');
+      final afterAuth = await backfill.countUpgradeSummary();
+      expect(afterAuth.pending, 1);
+      expect(afterAuth.skipped, 1);
     },
   );
 }

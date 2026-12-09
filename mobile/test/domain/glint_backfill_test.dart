@@ -635,4 +635,254 @@ void main() {
       expect(fetchPlan, contains('faces_glint_pending'));
     },
   );
+
+  test(
+    'marks faces with permanently missing originals as unavailable and resetSkipped retries them',
+    () async {
+      final mediaId = await seedMedia(db, asset: 'deleted-photo', kind: 'photo');
+      final fid = await seedFace(db, mediaId: mediaId, seed: 1);
+      await (db.update(db.faces)..where((f) => f.id.equals(fid))).write(
+        FacesCompanion(cropPath: Value('faces/$fid.jpg')),
+      );
+
+      final media = _RecordingMediaLibrary()..unreadable.add('deleted-photo');
+      final worker = GlintBackfill(
+        db: db,
+        files: files,
+        api: () => activeApi,
+        media: media,
+        yieldInterval: Duration.zero,
+        cutBatch: (source, kind, boxes) async => [
+          for (var i = 0; i < boxes.length; i++)
+            Uint8List.fromList([0xFF, 0xD8, i + 1, 0xFF, 0xD9]),
+        ],
+      );
+      addTearDown(worker.dispose);
+
+      final first = await worker.run();
+      expect(first.lastError, isNull);
+      expect(first.upgraded, 0);
+      expect(first.skipped, 1);
+
+      final afterFirst = await worker.countSummary();
+      expect(afterFirst.total, 1);
+      expect(afterFirst.upgraded, 0);
+      expect(afterFirst.pending, 0);
+      expect(afterFirst.skipped, 1);
+
+      final row = await (db.select(db.faces)..where((f) => f.id.equals(fid)))
+          .getSingle();
+      expect(row.glintEmbedding, isNull);
+      expect(row.glintModelId, glintUnavailableModelId);
+
+      // Restoring the file + resetSkipped allows it to upgrade on retry.
+      media.unreadable.remove('deleted-photo');
+      media.bytes['deleted-photo'] = Uint8List.fromList([1, 2, 3, 4]);
+      expect(await worker.resetSkipped(), 1);
+      final afterReset = await worker.countSummary();
+      expect(afterReset.pending, 1);
+      expect(afterReset.skipped, 0);
+
+      final second = await worker.run();
+      expect(second.lastError, isNull);
+      expect(second.upgraded, 1);
+      expect(second.skipped, 0);
+      final afterSecond = await worker.countSummary();
+      expect(afterSecond.pending, 0);
+      expect(afterSecond.skipped, 0);
+      expect(afterSecond.upgraded, 1);
+    },
+  );
+
+  test(
+    'falls back to downscaledJpeg when viewerImage returns null and recovers 0-byte disk crops',
+    () async {
+      final mediaId = await seedMedia(
+        db,
+        asset: 'fallback-photo',
+        kind: 'photo',
+        width: 1000,
+        height: 800,
+      );
+      final fid = await seedFace(db, mediaId: mediaId, seed: 2);
+      // Write a 0-byte corrupt crop on disk so the worker must regenerate in memory.
+      final rel = await files.writeFaceCrop(fid, Uint8List(0));
+      await (db.update(db.faces)..where((f) => f.id.equals(fid))).write(
+        FacesCompanion(cropPath: Value(rel)),
+      );
+
+      // viewerImage returns null (not in media.bytes), downscaledJpeg returns default JPEG.
+      final media = _RecordingMediaLibrary();
+      final worker = GlintBackfill(
+        db: db,
+        files: files,
+        api: () => activeApi,
+        media: media,
+        yieldInterval: Duration.zero,
+        cutBatch: (source, kind, boxes) async => [
+          for (var i = 0; i < boxes.length; i++)
+            Uint8List.fromList([0xFF, 0xD8, i + 42, 0xFF, 0xD9]),
+        ],
+      );
+      addTearDown(worker.dispose);
+
+      final res = await worker.run();
+      expect(res.lastError, isNull);
+      expect(res.upgraded, 1);
+      expect(media.reads, contains('fallback-photo'));
+      final summary = await worker.countSummary();
+      expect(summary.upgraded, 1);
+      expect(summary.pending, 0);
+      expect(summary.skipped, 0);
+    },
+  );
+
+  test(
+    'recovers missing primary original from an alternate media_detections duplicate copy',
+    () async {
+      final primaryId = await seedMedia(db, asset: 'primary-gone', kind: 'photo');
+      final altId = await seedMedia(db, asset: 'alt-copy', kind: 'photo');
+      final kps = jsonEncode([
+        [0.15, 0.15],
+        [0.25, 0.15],
+        [0.20, 0.20],
+        [0.16, 0.25],
+        [0.24, 0.25],
+      ]);
+      final fid = await seedFace(db, mediaId: primaryId, seed: 3);
+      await (db.update(db.faces)..where((f) => f.id.equals(fid))).write(
+        FacesCompanion(cropPath: Value('faces/$fid.jpg'), kps: Value(kps)),
+      );
+      await db.into(db.mediaDetections).insert(
+            MediaDetectionsCompanion.insert(
+              mediaId: altId,
+              kind: 'f',
+              refId: fid,
+              x: 0.2,
+              y: 0.2,
+              w: 0.3,
+              h: 0.3,
+            ),
+          );
+
+      final media = _RecordingMediaLibrary()..unreadable.add('primary-gone');
+      media.bytes['alt-copy'] = Uint8List.fromList([9, 8, 7, 6]);
+      final worker = GlintBackfill(
+        db: db,
+        files: files,
+        api: () => activeApi,
+        media: media,
+        yieldInterval: Duration.zero,
+        cutBatch: (source, kind, boxes) async => [
+          Uint8List.fromList([0xFF, 0xD8, 77, 0xFF, 0xD9]),
+        ],
+      );
+      addTearDown(worker.dispose);
+
+      final res = await worker.run();
+      expect(res.lastError, isNull);
+      expect(res.upgraded, 1);
+      expect(api.glintBatchCalls.length, 1);
+      expect(
+        api.glintBatchCalls.single.kps.single,
+        isNull,
+        reason: 'primary frame kps must not be sent for an alternate media crop',
+      );
+      final summary = await worker.countSummary();
+      expect(summary.upgraded, 1);
+      expect(summary.pending, 0);
+      expect(summary.skipped, 0);
+    },
+  );
+
+  test(
+    'isolates 400 bad_image crops in a multi-crop batch and marks only unrecoverable faces unavailable',
+    () async {
+      final goodMedia = await seedMedia(db, asset: 'good-photo', kind: 'photo');
+      final badMedia = await seedMedia(db, asset: 'bad-photo', kind: 'photo');
+      final goodFace = await seedFace(db, mediaId: goodMedia, seed: 10);
+      final badFace = await seedFace(db, mediaId: badMedia, seed: 11);
+
+      final goodBytes = Uint8List.fromList([0xFF, 0xD8, 1, 0xFF, 0xD9]);
+      final badBytes = Uint8List.fromList([0x00, 0x01, 0x02, 0x03]);
+      final goodRel = await files.writeFaceCrop(goodFace, goodBytes);
+      final badRel = await files.writeFaceCrop(badFace, badBytes);
+      await (db.update(db.faces)..where((f) => f.id.equals(goodFace))).write(
+        FacesCompanion(cropPath: Value(goodRel)),
+      );
+      await (db.update(db.faces)..where((f) => f.id.equals(badFace))).write(
+        FacesCompanion(cropPath: Value(badRel)),
+      );
+
+      final media = _RecordingMediaLibrary()..unreadable.add('bad-photo');
+      api.glintHandler = (crops, kps) {
+        for (final c in crops) {
+          if (c.length >= 2 && c[0] == 0x00) {
+            throw const ApiException(
+              code: 'bad_image',
+              message: 'Corrupt crop',
+              statusCode: 400,
+            );
+          }
+        }
+        return FaceEmbeddingsV2Response(
+          modelV2Id: 'glintr100@1',
+          embeddings: [for (var i = 0; i < crops.length; i++) unitVec(900 + i)],
+        );
+      };
+
+      final worker = GlintBackfill(
+        db: db,
+        files: files,
+        api: () => activeApi,
+        media: media,
+        yieldInterval: Duration.zero,
+      );
+      addTearDown(worker.dispose);
+
+      final res = await worker.run();
+      expect(res.lastError, isNull);
+      expect(res.upgraded, 1);
+      expect(res.skipped, 1);
+
+      final summary = await worker.countSummary();
+      expect(summary.upgraded, 1);
+      expect(summary.pending, 0);
+      expect(summary.skipped, 1);
+
+      final badRow = await (db.select(db.faces)
+            ..where((f) => f.id.equals(badFace)))
+          .getSingle();
+      expect(badRow.glintEmbedding, isNull);
+      expect(badRow.glintModelId, glintUnavailableModelId);
+    },
+  );
+
+  test(
+    'marks a face unavailable when the server returns a null embedding for it',
+    () async {
+      final mediaId = await seedMedia(db, asset: 'null-emb-photo', kind: 'photo');
+      final fid = await seedFace(db, mediaId: mediaId, seed: 20);
+      final rel = await files.writeFaceCrop(
+        fid,
+        Uint8List.fromList([0xFF, 0xD8, 9, 0xFF, 0xD9]),
+      );
+      await (db.update(db.faces)..where((f) => f.id.equals(fid))).write(
+        FacesCompanion(cropPath: Value(rel)),
+      );
+
+      api.glintHandler = (crops, kps) => const FaceEmbeddingsV2Response(
+            modelV2Id: 'glintr100@1',
+            embeddings: [null],
+          );
+
+      final res = await backfill.run();
+      expect(res.lastError, isNull);
+      expect(res.upgraded, 0);
+      expect(res.skipped, 1);
+      final summary = await backfill.countSummary();
+      expect(summary.pending, 0);
+      expect(summary.skipped, 1);
+    },
+  );
 }

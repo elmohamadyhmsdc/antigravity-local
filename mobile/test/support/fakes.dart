@@ -268,6 +268,12 @@ class FakeMobileApi implements MobileApi {
   final sensitiveCalls = <List<SensitiveBodyTargetDto>>[];
   final sensitiveEmbeddingFlags = <bool>[];
   ApiException? sensitiveError;
+  FutureOr<AnalyzeSensitiveResponse> Function(
+    Uint8List jpegBytes,
+    List<SensitiveBodyTargetDto> bodies,
+    bool embeddings,
+  )?
+  sensitiveHandler;
   AnalyzeSensitiveResponse sensitiveResult = const AnalyzeSensitiveResponse(
     modelVersion: 1,
     regions: [],
@@ -283,6 +289,8 @@ class FakeMobileApi implements MobileApi {
     sensitiveCalls.add(bodies);
     sensitiveEmbeddingFlags.add(embeddings);
     if (sensitiveError != null) throw sensitiveError!;
+    final handler = sensitiveHandler;
+    if (handler != null) return await handler(jpegBytes, bodies, embeddings);
     return sensitiveResult;
   }
 

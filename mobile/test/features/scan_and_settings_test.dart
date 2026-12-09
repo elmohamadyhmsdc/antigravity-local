@@ -12,7 +12,9 @@ import 'package:antigravity_mobile/data/db/app_database.dart';
 import 'package:antigravity_mobile/data/repositories/app_settings.dart';
 import 'package:antigravity_mobile/data/media/media_library.dart';
 import 'package:antigravity_mobile/data/media/scan_scope.dart';
+import 'package:antigravity_mobile/domain/scan/glint_backfill.dart';
 import 'package:antigravity_mobile/domain/scan/scan_state.dart';
+import 'package:antigravity_mobile/domain/sensitive/embedding_backfill.dart';
 import 'package:antigravity_mobile/features/scan/scan_progress_card.dart';
 import 'package:antigravity_mobile/library_providers.dart';
 import 'package:drift/drift.dart' show Value;
@@ -1056,6 +1058,91 @@ void main() {
         );
         expect(
           find.byKey(const Key('settings-magic-organize')),
+          findsOneWidget,
+        );
+      },
+      session: testSession,
+    );
+
+    appTest(
+      'shows skipped hint and Retry skipped action when remaining items are permanently unavailable',
+      (tester, env) async {
+        final capsJson = Map<String, dynamic>.from(
+          fixture('Capabilities.idle'),
+        );
+        capsJson['engines'] = {
+          ...Map<String, dynamic>.from(capsJson['engines'] as Map),
+          'face_glint_v2': true,
+          'sensitive_detection': true,
+          'body_embeddings': true,
+        };
+        env.api.capabilities_ = Capabilities.fromJson(capsJson);
+
+        final mOk = await seedMedia(env.db, asset: 'photo-ok');
+        final mSkipped = await seedMedia(env.db, asset: 'photo-skipped');
+        await (env.db.update(env.db.media)..where((m) => m.id.equals(mOk)))
+            .write(
+              const MediaCompanion(
+                sensitiveVersion: Value(1),
+                bodyEmbeddingVersion: Value(bodyEmbeddingModelVersion),
+              ),
+            );
+        await (env.db.update(env.db.media)
+              ..where((m) => m.id.equals(mSkipped)))
+            .write(
+              const MediaCompanion(
+                sensitiveVersion: Value(bodyUpgradeUnavailableVersion),
+                bodyEmbeddingVersion: Value(bodyUpgradeUnavailableVersion),
+              ),
+            );
+
+        final fOk = await seedFace(env.db, mediaId: mOk, seed: 1);
+        final fSkipped = await seedFace(env.db, mediaId: mSkipped, seed: 2);
+        await (env.db.update(env.db.faces)..where((f) => f.id.equals(fOk)))
+            .write(
+              FacesCompanion(
+                cropPath: Value('faces/$fOk.jpg'),
+                glintEmbedding: Value(Uint8List(2048)),
+                glintModelId: const Value(glintModelId),
+              ),
+            );
+        await (env.db.update(env.db.faces)..where((f) => f.id.equals(fSkipped)))
+            .write(
+              FacesCompanion(
+                cropPath: Value('faces/$fSkipped.jpg'),
+                glintModelId: const Value(glintUnavailableModelId),
+              ),
+            );
+
+        await _open(tester, env, '/sources');
+        await _openSection(tester, 'library-matching-section');
+
+        final glintCard = find.byKey(const Key('settings-glint-upgrade'));
+        await revealForTap(tester, glintCard);
+        expect(find.text('1 / 2 upgraded'), findsOneWidget);
+        expect(find.byKey(const Key('settings-glint-skipped')), findsOneWidget);
+        expect(
+          find.byKey(const Key('settings-glint-retry-skipped')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('settings-glint-magic-organize')),
+          findsOneWidget,
+        );
+
+        final bodyCard = find.byKey(const Key('settings-body-upgrade'));
+        await revealForTap(tester, bodyCard);
+        expect(
+          find.text('1 of 2 photos upgraded (includes close-ups)'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('settings-body-skipped')), findsOneWidget);
+        expect(
+          find.byKey(const Key('settings-body-retry-skipped')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('settings-body-magic-organize')),
           findsOneWidget,
         );
       },

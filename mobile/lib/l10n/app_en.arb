@@ -3347,5 +3347,14 @@
   },
   "bodyUpgradeNeedsPc": "Connect to your PC to extract body & exposed-region fingerprints.",
   "bodyUpgradeModelMissing": "NudeNet or DINOv2 model is not installed on the PC.",
-  "bodyUpgradeStart": "Upgrade bodies"
+  "bodyUpgradeStart": "Upgrade bodies",
+  "upgradeSkippedHint": "{count} skipped (original file missing or unreadable)",
+  "@upgradeSkippedHint": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "upgradeRetrySkipped": "Retry skipped"
 }

@@ -3,6 +3,8 @@
 import 'package:antigravity_mobile/data/api/api_exception.dart';
 import 'package:antigravity_mobile/data/api/dtos/analyze.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
+import 'package:antigravity_mobile/domain/sensitive/embedding_backfill.dart'
+    show bodyUpgradeUnavailableVersion;
 import 'package:antigravity_mobile/domain/sensitive/sensitive_backfill.dart';
 import 'package:antigravity_mobile/domain/sensitive/sensitive_policy.dart';
 import 'package:drift/drift.dart' show Value;
@@ -159,6 +161,22 @@ void main() {
         1,
         reason: 'the unreadable one stays queued for a later run',
       );
+    },
+  );
+
+  test(
+    'photos marked unavailable (-1) are excluded from pending and run',
+    () async {
+      final unavailableId = await photo('unavailable');
+      await (db.update(db.media)..where((m) => m.id.equals(unavailableId)))
+          .write(
+            const MediaCompanion(
+              sensitiveVersion: Value(bodyUpgradeUnavailableVersion),
+            ),
+          );
+      expect(await backfill.pending(), 0);
+      expect(await backfill.run(), 0);
+      expect(api.sensitiveCalls, isEmpty);
     },
   );
 }

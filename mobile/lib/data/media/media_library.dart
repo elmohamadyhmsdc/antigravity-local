@@ -271,9 +271,10 @@ class PhotoManagerLibrary
     // asking for exactly the target size on both axes gives "long side <= maxSide" for any ratio.
     final w = entity.width > 0 ? entity.width : width;
     final h = entity.height > 0 ? entity.height : height;
-    final scale = math.min(1.0, maxSide / math.max(w, h));
-    final targetW = math.max(1, (w * scale).round());
-    final targetH = math.max(1, (h * scale).round());
+    final maxDim = math.max(w, h);
+    final scale = maxDim > 0 ? math.min(1.0, maxSide / maxDim) : 1.0;
+    final targetW = maxDim > 0 ? math.max(1, (w * scale).round()) : maxSide;
+    final targetH = maxDim > 0 ? math.max(1, (h * scale).round()) : maxSide;
     try {
       final file = await entity.originFile;
       if (file != null) {

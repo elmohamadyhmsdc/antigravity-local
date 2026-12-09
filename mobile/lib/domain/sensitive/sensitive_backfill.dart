@@ -58,7 +58,7 @@ class SensitiveBackfill {
       (await db
               .customSelect(
                 "SELECT COUNT(*) AS n FROM media WHERE kind = 'photo' AND scan_status = 'done' "
-                'AND sensitive_version < ?',
+                'AND sensitive_version >= 0 AND sensitive_version < ?',
                 variables: [Variable.withInt(sensitiveModelVersion)],
                 readsFrom: {db.media},
               )
@@ -87,6 +87,7 @@ class SensitiveBackfill {
                     (m) =>
                         m.kind.equals('photo') &
                         m.scanStatus.equals('done') &
+                        m.sensitiveVersion.isBiggerOrEqualValue(0) &
                         m.sensitiveVersion.isSmallerThanValue(
                           sensitiveModelVersion,
                         ) &

@@ -54,7 +54,9 @@ class _GlintUpgradeCard extends ConsumerWidget {
     final serverReady = serverStatus is ServerReady;
     final total = summary?.total ?? progress.total;
     final upgraded = summary?.upgraded ?? progress.upgraded;
-    final pending = summary?.pending ?? (total - upgraded).clamp(0, total);
+    final skipped = summary?.skipped ?? progress.skipped;
+    final pending =
+        summary?.pending ?? (total - upgraded - skipped).clamp(0, total);
     final canStart =
         !progress.running &&
         !scanning &&
@@ -64,7 +66,7 @@ class _GlintUpgradeCard extends ConsumerWidget {
 
     final statusLine = total == 0
         ? l10n.glintUpgradeNoFaces
-        : pending == 0
+        : pending == 0 && skipped == 0
         ? l10n.glintUpgradeAllDone(total)
         : l10n.glintUpgradeProgress(upgraded, total);
 
@@ -108,6 +110,14 @@ class _GlintUpgradeCard extends ConsumerWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
+            if (skipped > 0 && !progress.running) ...[
+              const SizedBox(height: 4),
+              Text(
+                l10n.upgradeSkippedHint(skipped),
+                key: const Key('settings-glint-skipped'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
             if (progress.lastError != null) ...[
               const SizedBox(height: 4),
               Text(
@@ -119,7 +129,9 @@ class _GlintUpgradeCard extends ConsumerWidget {
             ],
             if (progress.running && total > 0) ...[
               const SizedBox(height: 8),
-              LinearProgressIndicator(value: upgraded / total),
+              LinearProgressIndicator(
+                value: ((upgraded + skipped) / total).clamp(0.0, 1.0),
+              ),
             ],
             if (pending > 0 || progress.running) ...[
               const SizedBox(height: 8),
@@ -148,21 +160,38 @@ class _GlintUpgradeCard extends ConsumerWidget {
               ),
             ] else if (total > 0 && pending == 0) ...[
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  FilledButton.tonalIcon(
-                    key: const Key('settings-glint-magic-organize'),
-                    icon: const Icon(Icons.auto_fix_high, size: 18),
-                    label: Text(l10n.magicOrganizeAfterGlintCta),
-                    onPressed:
-                        ref.watch(manualSortRunningProvider) ||
-                            scanning ||
-                            !serverReady
-                        ? null
-                        : () => runMagicOrganize(context, ref),
-                  ),
-                ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (skipped > 0)
+                      TextButton(
+                        key: const Key('settings-glint-retry-skipped'),
+                        onPressed: scanning || !serverReady || !hasGlint
+                            ? null
+                            : () async {
+                                final worker = ref.read(glintBackfillProvider);
+                                await worker.resetSkipped();
+                                await worker.run();
+                              },
+                        child: Text(l10n.upgradeRetrySkipped),
+                      ),
+                    FilledButton.tonalIcon(
+                      key: const Key('settings-glint-magic-organize'),
+                      icon: const Icon(Icons.auto_fix_high, size: 18),
+                      label: Text(l10n.magicOrganizeAfterGlintCta),
+                      onPressed:
+                          ref.watch(manualSortRunningProvider) ||
+                              scanning ||
+                              !serverReady
+                          ? null
+                          : () => runMagicOrganize(context, ref),
+                    ),
+                  ],
+                ),
               ),
             ],
           ],
@@ -196,7 +225,9 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
     final serverReady = serverStatus is ServerReady;
     final total = summary?.total ?? progress.total;
     final upgraded = summary?.upgraded ?? progress.upgraded;
-    final pending = summary?.pending ?? (total - upgraded).clamp(0, total);
+    final skipped = summary?.skipped ?? progress.skipped;
+    final pending =
+        summary?.pending ?? (total - upgraded - skipped).clamp(0, total);
     final canStart =
         !progress.running &&
         !scanning &&
@@ -206,7 +237,7 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
 
     final statusLine = total == 0
         ? l10n.bodyUpgradeNoPhotos
-        : pending == 0
+        : pending == 0 && skipped == 0
         ? l10n.bodyUpgradeAllDone(total)
         : l10n.bodyUpgradeProgress(upgraded, total);
 
@@ -250,6 +281,14 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
+            if (skipped > 0 && !progress.running) ...[
+              const SizedBox(height: 4),
+              Text(
+                l10n.upgradeSkippedHint(skipped),
+                key: const Key('settings-body-skipped'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
             if (progress.lastError != null) ...[
               const SizedBox(height: 4),
               Text(
@@ -261,7 +300,9 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
             ],
             if (progress.running && total > 0) ...[
               const SizedBox(height: 8),
-              LinearProgressIndicator(value: upgraded / total),
+              LinearProgressIndicator(
+                value: ((upgraded + skipped) / total).clamp(0.0, 1.0),
+              ),
             ],
             if (pending > 0 || progress.running) ...[
               const SizedBox(height: 8),
@@ -293,21 +334,40 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
               ),
             ] else if (total > 0 && pending == 0) ...[
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  FilledButton.tonalIcon(
-                    key: const Key('settings-body-magic-organize'),
-                    icon: const Icon(Icons.auto_fix_high, size: 18),
-                    label: Text(l10n.magicOrganizeAfterGlintCta),
-                    onPressed:
-                        ref.watch(manualSortRunningProvider) ||
-                            scanning ||
-                            !serverReady
-                        ? null
-                        : () => runMagicOrganize(context, ref),
-                  ),
-                ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (skipped > 0)
+                      TextButton(
+                        key: const Key('settings-body-retry-skipped'),
+                        onPressed: scanning || !serverReady || !hasBodyModels
+                            ? null
+                            : () async {
+                                final worker = ref.read(
+                                  embeddingBackfillProvider,
+                                );
+                                await worker.resetSkipped();
+                                await worker.runFullUpgrade();
+                              },
+                        child: Text(l10n.upgradeRetrySkipped),
+                      ),
+                    FilledButton.tonalIcon(
+                      key: const Key('settings-body-magic-organize'),
+                      icon: const Icon(Icons.auto_fix_high, size: 18),
+                      label: Text(l10n.magicOrganizeAfterGlintCta),
+                      onPressed:
+                          ref.watch(manualSortRunningProvider) ||
+                              scanning ||
+                              !serverReady
+                          ? null
+                          : () => runMagicOrganize(context, ref),
+                    ),
+                  ],
+                ),
               ),
             ],
           ],
