@@ -2749,6 +2749,8 @@
     }
   },
   "smartCollectTitle": "Smart Collect",
+  "smartCollectSearchingFaces": "Searching your library for matching faces and related groups…",
+  "smartCollectSearchingBodies": "Looking for body matches using saved fingerprints…",
   "smartCollectEmpty": "No matching faces found",
   "smartCollectEmptyBody": "Scan more photos or confirm existing faces to improve discovery.",
   "smartCollectAlmostCertain": "Almost certain ({count})",
@@ -3167,9 +3169,15 @@
   "magicOrganizeTitle": "Magic Organize",
   "magicOrganizeHint": "Hide crowd background faces, focus Review on main people, and rebuild groups with dual-model precision.",
   "magicOrganizeRunningTitle": "Organizing your library…",
+  "magicOrganizeStepPrepare": "Checking what’s in Review…",
   "magicOrganizeStepClean": "Hiding tiny and crowd background faces…",
   "magicOrganizeStepFocus": "Focusing Review on main people…",
   "magicOrganizeStepOrganize": "Grouping faces, linking bodies, and auditing…",
+  "magicOrganizeStepWait": "Waiting for current library work to finish…",
+  "magicOrganizeStepPrepareGroups": "Preparing saved face groups for matching…",
+  "magicOrganizeStepGroupFaces": "Grouping similar faces with the PC…",
+  "magicOrganizeStepLinkBodies": "Matching body detections to people…",
+  "magicOrganizeStepUpdateReview": "Checking matches and updating Review…",
   "magicOrganizeStepFinish": "Summarizing changes…",
   "magicOrganizeStepCounter": "Step {step} of {total}",
   "@magicOrganizeStepCounter": {
@@ -3262,6 +3270,7 @@
       }
     }
   },
+  "smartCollectBodiesTab": "Bodies & Exposed",
   "smartCollectTabBodies": "Bodies & Exposed ({count})",
   "@smartCollectTabBodies": {
     "placeholders": {

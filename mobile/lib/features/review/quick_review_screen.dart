@@ -429,6 +429,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
         ),
         body: Column(
           children: [
+            const MagicOrganizeStatus(),
             const CascadeLearnedBanner(),
             Expanded(
               child: questions.when(

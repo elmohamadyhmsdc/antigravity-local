@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:antigravity_mobile/data/db/app_database.dart';
@@ -67,6 +68,40 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   group('encryption', () {
+    test('library reads stay available during a rebuild transaction', () async {
+      final file = File(p.join(dir.path, 'enc.db'));
+      final db = openEncryptedDatabase(file, _keyA);
+      final saved = await db
+          .into(db.persons)
+          .insert(
+            PersonsCompanion.insert(name: const Value('Saved'), createdAt: 1),
+          );
+      final changed = Completer<void>();
+      final commit = Completer<void>();
+      final rebuild = db.transaction(() async {
+        await (db.update(db.persons)..where((p) => p.id.equals(saved))).write(
+          const PersonsCompanion(name: Value('Rebuilt')),
+        );
+        changed.complete();
+        await commit.future;
+      });
+      try {
+        await changed.future;
+        final during = await db
+            .select(db.persons)
+            .getSingle()
+            .timeout(const Duration(seconds: 5));
+        expect(during.name, 'Saved');
+        commit.complete();
+        await rebuild;
+        expect((await db.select(db.persons).getSingle()).name, 'Rebuilt');
+      } finally {
+        if (!commit.isCompleted) commit.complete();
+        await rebuild;
+        await db.close();
+      }
+    });
+
     test(
       'this build is SQLCipher, and the file on disk is not readable as SQLite',
       () async {

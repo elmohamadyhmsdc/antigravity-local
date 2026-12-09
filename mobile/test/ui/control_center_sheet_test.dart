@@ -79,7 +79,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ControlCenterSheet), findsOneWidget);
       expect(find.text(label), findsOneWidget);
-      expect(find.text('Magic Organize · Step 3 of 4'), findsOneWidget);
+      expect(
+        find.text('Grouping faces, linking bodies, and auditing…'),
+        findsOneWidget,
+      );
 
       final settings = find.byKey(const Key('control-center-settings'));
       await tester.ensureVisible(settings);

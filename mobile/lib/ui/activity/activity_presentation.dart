@@ -1,6 +1,26 @@
+import '../../domain/grouping/grouping_runner.dart';
+import '../../domain/grouping/magic_organize.dart';
 import '../../features/jobs/jobs_screen.dart' show jobTypeLabel;
 import '../../l10n/app_localizations.dart';
 import 'activity_state_provider.dart';
+
+String magicOrganizeStageLabel(
+  AppLocalizations l10n,
+  MagicOrganizeProgress progress,
+) => switch (progress.stage) {
+  MagicOrganizeStage.preparing => l10n.magicOrganizeStepPrepare,
+  MagicOrganizeStage.cleaningBackground => l10n.magicOrganizeStepClean,
+  MagicOrganizeStage.focusingMain => l10n.magicOrganizeStepFocus,
+  MagicOrganizeStage.organizingLibrary => switch (progress.rebuildStage) {
+    GroupingRebuildStage.waiting => l10n.magicOrganizeStepWait,
+    GroupingRebuildStage.preparing => l10n.magicOrganizeStepPrepareGroups,
+    GroupingRebuildStage.faces => l10n.magicOrganizeStepGroupFaces,
+    GroupingRebuildStage.bodies => l10n.magicOrganizeStepLinkBodies,
+    GroupingRebuildStage.review => l10n.magicOrganizeStepUpdateReview,
+    null => l10n.magicOrganizeStepOrganize,
+  },
+  MagicOrganizeStage.finishing => l10n.magicOrganizeStepFinish,
+};
 
 String activityLabel(
   AppLocalizations l10n,
@@ -17,8 +37,10 @@ String activityLabel(
     },
     if (total > 0) '${(progress * 100).toInt()}%',
   ].join(' · '),
-  ActivityOrganizing(:final progress) =>
-    '${l10n.magicOrganizeTitle} · ${l10n.magicOrganizeStepCounter(progress.step, progress.totalSteps)}',
+  ActivityOrganizing(:final progress) => magicOrganizeStageLabel(
+    l10n,
+    progress,
+  ),
   ActivityMultiple(
     :final primaryDescription,
     :final primary,

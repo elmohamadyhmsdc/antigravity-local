@@ -28,10 +28,13 @@ class SmartCollectScreen extends ConsumerStatefulWidget {
 }
 
 class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
+  static const _searchTimeout = Duration(minutes: 2);
+
   CollectSnapshot? _snapshot;
   BodyCollectSnapshot? _bodySnapshot;
-  Object? _error;
   bool _loading = true;
+  bool _bodyLoading = false;
+  bool _bodyLoadFailed = false;
   bool _busy = false;
   bool _showBodies = false;
   CollectBand _band = CollectBand.almostCertain;
@@ -52,48 +55,63 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     final version = ++_generation;
     setState(() {
       _loading = true;
-      _error = null;
+      _snapshot = null;
+      _bodySnapshot = null;
+      _bodyLoading = false;
+      _bodyLoadFailed = false;
+      _selectedBodies.clear();
     });
     try {
       final snapshot = await ref
           .read(personCollectorServiceProvider)
-          .scanForPerson(widget.personId);
-      BodyCollectSnapshot? bodySnapshot;
-      if (snapshot.personKind == 'person') {
-        bodySnapshot = await ref
-            .read(verifiedBodyMatcherProvider)
-            .scanForPerson(widget.personId);
-      }
+          .scanForPerson(widget.personId)
+          .timeout(_searchTimeout);
       if (!mounted || version != _generation) return;
-      _applySnapshot(snapshot, bodySnapshot: bodySnapshot);
-    } catch (e) {
+      _applySnapshot(snapshot);
+    } catch (_) {
       if (!mounted || version != _generation) return;
-      setState(() {
-        _loading = false;
-        _error = e;
-      });
+      setState(() => _loading = false);
     }
   }
 
-  void _applySnapshot(
-    CollectSnapshot snapshot, {
-    BodyCollectSnapshot? bodySnapshot,
-  }) {
+  Future<void> _loadBodies() async {
+    if (_bodyLoading) return;
+    final version = _generation;
     setState(() {
-      _snapshot = snapshot;
-      if (bodySnapshot != null) {
+      _bodyLoading = true;
+      _bodyLoadFailed = false;
+      _bodySnapshot = null;
+      _selectedBodies.clear();
+    });
+    try {
+      final bodySnapshot = await ref
+          .read(verifiedBodyMatcherProvider)
+          .scanForPerson(widget.personId)
+          .timeout(_searchTimeout);
+      if (!mounted || version != _generation) return;
+      setState(() {
+        _bodyLoading = false;
         _bodySnapshot = bodySnapshot;
         if (_bodyBand == BodyCollectBand.sameSession &&
             bodySnapshot.sameSession.isEmpty &&
             bodySnapshot.strongMatch.isNotEmpty) {
           _bodyBand = BodyCollectBand.strongMatch;
         }
-        _selectedBodies
-          ..clear()
-          ..addAll(bodySnapshot.sameSession.map((c) => c.bodyId));
-      }
+        _selectedBodies.addAll(bodySnapshot.sameSession.map((c) => c.bodyId));
+      });
+    } catch (_) {
+      if (!mounted || version != _generation) return;
+      setState(() {
+        _bodyLoading = false;
+        _bodyLoadFailed = true;
+      });
+    }
+  }
+
+  void _applySnapshot(CollectSnapshot snapshot) {
+    setState(() {
+      _snapshot = snapshot;
       _loading = false;
-      _error = null;
       _selectedFaces
         ..clear()
         ..addAll(snapshot.almostCertain.map((c) => c.faceId));
@@ -422,14 +440,16 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
           IconButton(
             key: const Key('collect-refresh'),
             tooltip: l10n.retry,
-            onPressed: _busy || _loading ? null : _load,
+            onPressed: _busy || _loading || (_showBodies && _bodyLoading)
+                ? null
+                : (_showBodies ? _loadBodies : _load),
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: _loading
-          ? const LoadingBox()
-          : _error != null || snapshot == null
+          ? _CollectLoading(label: l10n.smartCollectSearchingFaces)
+          : snapshot == null
           ? RetryState(onRetry: _load)
           : CustomScrollView(
               slivers: [
@@ -479,8 +499,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                               ),
                             ),
                           ),
-                        if (snapshot.personKind == 'person' &&
-                            bodySnapshot != null) ...[
+                        if (snapshot.personKind == 'person') ...[
                           const SizedBox(height: 12),
                           SegmentedButton<bool>(
                             key: const Key('collect-mode-switch'),
@@ -501,16 +520,25 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                                   size: 18,
                                 ),
                                 label: Text(
-                                  l10n.smartCollectTabBodies(
-                                    bodySnapshot.totalCandidates,
-                                  ),
+                                  bodySnapshot == null
+                                      ? l10n.smartCollectBodiesTab
+                                      : l10n.smartCollectTabBodies(
+                                          bodySnapshot.totalCandidates,
+                                        ),
                                 ),
                               ),
                             ],
                             selected: {_showBodies},
                             onSelectionChanged: _busy
                                 ? null
-                                : (v) => setState(() => _showBodies = v.first),
+                                : (v) {
+                                    setState(() => _showBodies = v.first);
+                                    if (_showBodies &&
+                                        bodySnapshot == null &&
+                                        !_bodyLoadFailed) {
+                                      _loadBodies();
+                                    }
+                                  },
                           ),
                         ],
                         if (!_showBodies && snapshot.mergeRadar.isNotEmpty) ...[
@@ -806,13 +834,25 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                       },
                     ),
                   )
-                else if (bodySnapshot == null || currentBodyList.isEmpty)
+                else if (_bodyLoading)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _CollectLoading(
+                      label: l10n.smartCollectSearchingBodies,
+                    ),
+                  )
+                else if (bodySnapshot == null)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: RetryState(onRetry: _loadBodies),
+                  )
+                else if (currentBodyList.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: EmptyState(
                       icon: Icons.accessibility_new_outlined,
                       title: l10n.smartCollectBodiesEmpty,
-                      body: bodySnapshot?.hasBodyFingerprint == false
+                      body: !bodySnapshot.hasBodyFingerprint
                           ? l10n.smartCollectBodiesNoFingerprintBody
                           : l10n.smartCollectBodiesEmptyBody,
                     ),
@@ -850,7 +890,8 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                   ),
               ],
             ),
-      bottomNavigationBar: snapshot == null
+      bottomNavigationBar:
+          snapshot == null || (_showBodies && bodySnapshot == null)
           ? null
           : SafeArea(
               top: false,
@@ -955,6 +996,34 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
             ),
     );
   }
+}
+
+class _CollectLoading extends StatelessWidget {
+  const _CollectLoading({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Text(label, textAlign: TextAlign.center),
+            ),
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _MergeRadarTile extends StatelessWidget {

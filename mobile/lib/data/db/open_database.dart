@@ -69,7 +69,13 @@ AppDatabase openEncryptedDatabase(File file, String hexKey) {
   return AppDatabase(
     NativeDatabase.createInBackground(
       file,
-      setup: (db) => applyDatabaseKey(db, hexKey),
+      // Library screens can read the committed snapshot while a rebuild is
+      // waiting for a PC plan inside its write transaction.
+      readPool: 1,
+      setup: (db) {
+        applyDatabaseKey(db, hexKey);
+        db.execute('PRAGMA journal_mode = WAL');
+      },
     ),
   );
 }

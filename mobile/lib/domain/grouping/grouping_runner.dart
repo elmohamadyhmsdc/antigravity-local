@@ -63,6 +63,8 @@ class GroupingRun {
 
 enum _GroupingPass { incremental, full, repair, libraryRepair, rebuild }
 
+enum GroupingRebuildStage { waiting, preparing, faces, bodies, review }
+
 /// "Sort my gallery", phone edition. The PC decides (POST /v1/grouping/plan, stateless), the phone
 /// applies, in three rounds so that ids stay real:
 ///   1. apply [match, cluster]  -> confident matches + new people, in one transaction
@@ -124,12 +126,18 @@ class GroupingRunner {
   );
 
   /// Rebuild the automatically created groups and audit saved identities.
-  Future<GroupingRun> rebuild() => _schedule(_GroupingPass.rebuild);
+  Future<GroupingRun> rebuild({
+    void Function(GroupingRebuildStage)? onProgress,
+  }) => _schedule(_GroupingPass.rebuild, onRebuildProgress: onProgress);
 
   /// Reconcile all identities after their source media has been scanned again.
   Future<GroupingRun> repairLibrary() => _schedule(_GroupingPass.libraryRepair);
 
-  Future<GroupingRun> _schedule(_GroupingPass pass, {int? repairPersonId}) {
+  Future<GroupingRun> _schedule(
+    _GroupingPass pass, {
+    int? repairPersonId,
+    void Function(GroupingRebuildStage)? onRebuildProgress,
+  }) {
     final running = _running;
     if (running != null) {
       if (pass.index <= _runningPass!.index &&
@@ -137,14 +145,21 @@ class GroupingRunner {
           (repairPersonId == null || repairPersonId == _runningPersonId)) {
         return running;
       }
-      Future<GroupingRun> follow() =>
-          _schedule(pass, repairPersonId: repairPersonId);
+      Future<GroupingRun> follow() => _schedule(
+        pass,
+        repairPersonId: repairPersonId,
+        onRebuildProgress: onRebuildProgress,
+      );
       return running.then((_) => follow(), onError: (_) => follow());
     }
     _runningPass = pass;
     _runningPersonId = repairPersonId;
-    return _running = _runBoth(pass, repairPersonId: repairPersonId)
-        .whenComplete(() {
+    return _running =
+        _runBoth(
+          pass,
+          repairPersonId: repairPersonId,
+          onRebuildProgress: onRebuildProgress,
+        ).whenComplete(() {
           _running = null;
           _runningPass = null;
           _runningPersonId = null;
@@ -156,6 +171,7 @@ class GroupingRunner {
   Future<GroupingRun> _runBoth(
     _GroupingPass pass, {
     int? repairPersonId,
+    void Function(GroupingRebuildStage)? onRebuildProgress,
   }) async {
     if (pass == _GroupingPass.rebuild) {
       final api = _api();
@@ -164,8 +180,16 @@ class GroupingRunner {
       // closes between rounds. The PC planner has no writes of its own.
       return _db
           .transaction(() async {
-            final people = await _run(pass, rebuildApi: api);
-            final characters = await _then?._run(pass, rebuildApi: api);
+            final people = await _run(
+              pass,
+              rebuildApi: api,
+              onRebuildProgress: onRebuildProgress,
+            );
+            final characters = await _then?._run(
+              pass,
+              rebuildApi: api,
+              onRebuildProgress: onRebuildProgress,
+            );
             return people._combinedWith(characters);
           })
           .whenComplete(() {
@@ -221,7 +245,9 @@ class GroupingRunner {
     _GroupingPass pass, {
     int? repairPersonId,
     MobileApi? rebuildApi,
+    void Function(GroupingRebuildStage)? onRebuildProgress,
   }) async {
+    onRebuildProgress?.call(GroupingRebuildStage.preparing);
     final incremental = pass == _GroupingPass.incremental;
     final rebuilding = pass == _GroupingPass.rebuild;
     final libraryRepair = pass == _GroupingPass.libraryRepair;
@@ -312,6 +338,7 @@ class GroupingRunner {
       "SELECT COUNT(*) AS n FROM persons WHERE kind = '$kind'",
     );
     if (unsorted > 0 || (mergePeople && people > 1)) {
+      onRebuildProgress?.call(GroupingRebuildStage.faces);
       final maxPasses = incremental ? 1 : groupingMaxConvergencePasses;
       var runFacesStages = true;
       for (var passIdx = 0; passIdx < maxPasses; passIdx++) {
@@ -385,6 +412,7 @@ class GroupingRunner {
       );
     }
 
+    onRebuildProgress?.call(GroupingRebuildStage.bodies);
     final repairedBodies =
         (pass == _GroupingPass.repair && repairPersonId == null) ||
             rebuilding ||
@@ -408,6 +436,7 @@ class GroupingRunner {
       useBinaryF16: useBinaryF16,
     );
 
+    onRebuildProgress?.call(GroupingRebuildStage.review);
     var review = await buildReview();
     // New or repaired identities can make a match automatic after round 1.
     // Use the same thresholds and apply-time guards before asking the user.

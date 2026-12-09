@@ -7,6 +7,7 @@ import '../library_action.dart';
 import 'grouping_runner.dart';
 
 enum MagicOrganizeStage {
+  preparing,
   cleaningBackground,
   focusingMain,
   organizingLibrary,
@@ -18,11 +19,13 @@ class MagicOrganizeProgress {
     required this.stage,
     required this.step,
     this.totalSteps = 4,
+    this.rebuildStage,
   });
 
   final MagicOrganizeStage stage;
   final int step;
   final int totalSteps;
+  final GroupingRebuildStage? rebuildStage;
 
   double get fraction => totalSteps <= 0 ? 0 : (step / totalSteps).clamp(0, 1);
 }
@@ -95,6 +98,9 @@ class MagicOrganizeService {
   Future<MagicOrganizeResult> run({
     void Function(MagicOrganizeProgress progress)? onProgress,
   }) async {
+    onProgress?.call(
+      const MagicOrganizeProgress(stage: MagicOrganizeStage.preparing, step: 1),
+    );
     final beforeSettings = await _settings.load();
     final reviewBefore = (await _review.counts(
       focusMode: beforeSettings.peopleFocusMode,
@@ -122,13 +128,18 @@ class MagicOrganizeService {
       await _settings.setPeopleFocusMode(true);
     }
 
-    onProgress?.call(
-      const MagicOrganizeProgress(
+    void reportRebuild(GroupingRebuildStage stage) => onProgress?.call(
+      MagicOrganizeProgress(
         stage: MagicOrganizeStage.organizingLibrary,
         step: 3,
+        rebuildStage: stage,
       ),
     );
-    final groupingRun = await _exclusive(() => _grouping.rebuild());
+
+    reportRebuild(GroupingRebuildStage.waiting);
+    final groupingRun = await _exclusive(
+      () => _grouping.rebuild(onProgress: reportRebuild),
+    );
     if (!groupingRun.skipped) {
       await (_db.delete(_db.settings)
             ..where((s) => s.key.equals(PeopleRepository.feedbackRevisionKey)))

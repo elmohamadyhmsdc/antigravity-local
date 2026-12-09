@@ -7,6 +7,7 @@ import '../../domain/grouping/magic_organize.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
+import '../../ui/activity/activity_presentation.dart';
 import '../../ui/activity/activity_state_provider.dart';
 import 'review_screen.dart' show manualSortRunningProvider;
 
@@ -19,22 +20,19 @@ Future<MagicOrganizeResult?> runMagicOrganize(
   final l10n = AppLocalizations.of(context);
   final messenger = ScaffoldMessenger.of(context);
   final status = ref.read(manualSortRunningProvider.notifier);
+  final progress = ref.read(magicOrganizeProgressProvider.notifier);
   if (!status.begin()) return null;
 
-  final service = ref.read(magicOrganizeServiceProvider);
-  final progress = ref.read(magicOrganizeProgressProvider.notifier);
-  final cascade = ref.read(groupingCascadeNoticeProvider.notifier);
-  final db = ref.read(databaseProvider);
-  progress.update(
-    const MagicOrganizeProgress(
-      stage: MagicOrganizeStage.cleaningBackground,
-      step: 1,
-    ),
-  );
-
+  BackgroundFaces? background;
   MagicOrganizeResult? result;
   String? errorMessage;
   try {
+    progress.update(
+      const MagicOrganizeProgress(stage: MagicOrganizeStage.preparing, step: 1),
+    );
+    final service = ref.read(magicOrganizeServiceProvider);
+    final cascade = ref.read(groupingCascadeNoticeProvider.notifier);
+    background = BackgroundFaces(ref.read(databaseProvider));
     result = await service.run(onProgress: progress.update);
     if (!result.skipped) cascade.dismiss();
   } on ApiException catch (e) {
@@ -89,11 +87,62 @@ Future<MagicOrganizeResult?> runMagicOrganize(
             ? null
             : SnackBarAction(
                 label: l10n.peopleAction('undo'),
-                onPressed: () => BackgroundFaces(db).restore(hiddenIds),
+                onPressed: () => background?.restore(hiddenIds),
               ),
       ),
     );
   return result;
+}
+
+class MagicOrganizeStatus extends ConsumerWidget {
+  const MagicOrganizeStatus({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(magicOrganizeProgressProvider);
+    if (progress == null) return const SizedBox.shrink();
+
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        key: const Key('magic-organize-status'),
+        color: theme.colorScheme.surfaceContainerLow,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                Icons.auto_fix_high_rounded,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      magicOrganizeStageLabel(l10n, progress),
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    Text(
+                      l10n.magicOrganizeStepCounter(
+                        progress.step,
+                        progress.totalSteps,
+                      ),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Compact dismissible strip showing what the background active-learning cascade

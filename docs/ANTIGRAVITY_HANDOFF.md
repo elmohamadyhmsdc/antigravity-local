@@ -1,5 +1,15 @@
 # Antigravity handoff — 2026-10-19
 
+## Detailed Body Positions, Auto Sub-Clustering & PC Semantic Upgrade Plan (Docs Only) — 2026-12-09
+
+- Created [docs/plans/2026-12-09-detailed-body-positions-46k-plan.md](plans/2026-12-09-detailed-body-positions-46k-plan.md): a 4-phase implementation plan for scaling Body Positions to 46,000+ bodies with ultra-detailed categorization, visual auto sub-clustering with user naming for unnamed groups, and an optional PC `Florence-2` semantic position upgrade:
+  - **Phase 1:** Expand single-body rules via `detailedPoseTags()` (~51 tags across Posture/Sub-Posture, Orientation, Legs, Arms, Framing; keeping `tierATags()` backward-compatible + Python parity in `the app/pose_filters.py`) and multi-person rules in `group_poses.dart` (+6 interaction tags); add idempotent indexed SQLite tables (`body_pose_tags`, `pose_auto_clusters`, `pose_auto_cluster_members`, `body_pose_semantics`, keeping Drift schema v24 and backing up `body_pose_semantics` in `.agbackup`) + fast AND multi-filter & paginated `PoseIndex` queries.
+  - **Phase 2:** `PoseAutoClusterer` running 2-stage `O(N × K)` Leader/Medoid visual sub-clustering per major position bucket (`standing`, `sitting`, `lying`, `low_bending`, `other`, `upper_only`) inside a Dart Isolate, persisting unnamed clusters (`Pose #1`, `Pose #2`, …) with 4-crop previews, 1-tap `promoteToNamedPose()` into `pose_categories`, `dismissCluster()`, and `mergeClusters()`.
+  - **Phase 3:** New `PoseFamilyScreen`, `PoseClusterScreen`, and faceted `PoseFilterBar`, removing the 400-body cap across `BodiesScreen` / `BodyCategoryScreen` with 60/page infinite pagination and surfacing unnamed auto-clusters + all 5 families in `BodiesScreen` and `ExploreScreen`.
+  - **Phase 4:** Persistent `venv_ai` `Florence-2` worker (`the app/pose_semantics.py`, reusing already-installed `models/florence-2-base-nsfw-v2-ext`), stateless batched `POST /v1/analyze/pose_semantics` (1–16 crops), OpenAPI capability `engines.pose_semantics`, mobile `PoseSemanticsBackfill` (with pause/resume/skip `-1`/foreground keep-alive), and Settings → AI Accuracy Upgrades card.
+- **Verification / State:** Docs-only planning session. Zero source code, schema, backend, test, APK, PC server, or real library/workspace files were modified or executed. All previously recorded baseline failures (`the app/test_undress.py` 7 CPU failures, `mobile/test/domain/scan_engine_test.dart` 2 timing failures) and server/phone states remain untouched.
+- **Remaining work:** User review/approval of the plan, execution across Phases 1–4, automated verification (Python + Flutter), APK rebuild/install, PC server restart, and real-device acceptance on the 46k-body library.
+
 ## AI Accuracy Upgrades Stuck on Final Remaining Items (Face & Body Backfill) — 2026-12-09
 
 - **Root causes identified from user screenshot (`25014 / 25081` faces with `Resume`, `15877 of 15882` photos with `Upgrade bodies`, both `Ready` with no error):**

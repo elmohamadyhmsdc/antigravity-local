@@ -174,8 +174,7 @@ void main() {
                       onPressed: () => otherActionTapped = true,
                       child: const Text('Browse'),
                     ),
-                    if (ref.watch(magicOrganizeProgressProvider) != null)
-                      const Text('Working'),
+                    const MagicOrganizeStatus(),
                   ],
                 );
               },
@@ -187,7 +186,11 @@ void main() {
     await tester.tap(find.text('Organize'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('Working'), findsOneWidget);
+    expect(
+      find.text('Grouping faces, linking bodies, and auditing…'),
+      findsOneWidget,
+    );
+    expect(find.text('Step 3 of 4'), findsOneWidget);
     await tester.tap(find.text('Browse'));
     expect(otherActionTapped, isTrue);
 
@@ -195,7 +198,7 @@ void main() {
       const MagicOrganizeResult(backgroundHidden: 1, hiddenFaceIds: [42]),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Working'), findsNothing);
+    expect(find.byKey(const Key('magic-organize-status')), findsNothing);
     final summary = find.byKey(const Key('magic-organize-summary'));
     expect(summary, findsOneWidget);
     expect(tester.widget<SnackBar>(summary).action?.label, 'Undo');

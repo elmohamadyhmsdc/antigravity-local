@@ -5265,6 +5265,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get smartCollectTitle => 'Smart Collect';
 
   @override
+  String get smartCollectSearchingFaces =>
+      'Searching your library for matching faces and related groups…';
+
+  @override
+  String get smartCollectSearchingBodies =>
+      'Looking for body matches using saved fingerprints…';
+
+  @override
   String get smartCollectEmpty => 'No matching faces found';
 
   @override
@@ -6054,6 +6062,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get magicOrganizeRunningTitle => 'Organizing your library…';
 
   @override
+  String get magicOrganizeStepPrepare => 'Checking what’s in Review…';
+
+  @override
   String get magicOrganizeStepClean =>
       'Hiding tiny and crowd background faces…';
 
@@ -6063,6 +6074,26 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get magicOrganizeStepOrganize =>
       'Grouping faces, linking bodies, and auditing…';
+
+  @override
+  String get magicOrganizeStepWait =>
+      'Waiting for current library work to finish…';
+
+  @override
+  String get magicOrganizeStepPrepareGroups =>
+      'Preparing saved face groups for matching…';
+
+  @override
+  String get magicOrganizeStepGroupFaces =>
+      'Grouping similar faces with the PC…';
+
+  @override
+  String get magicOrganizeStepLinkBodies =>
+      'Matching body detections to people…';
+
+  @override
+  String get magicOrganizeStepUpdateReview =>
+      'Checking matches and updating Review…';
 
   @override
   String get magicOrganizeStepFinish => 'Summarizing changes…';
@@ -6129,6 +6160,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String smartCollectTabFaces(int count) {
     return 'Faces ($count)';
   }
+
+  @override
+  String get smartCollectBodiesTab => 'Bodies & Exposed';
 
   @override
   String smartCollectTabBodies(int count) {

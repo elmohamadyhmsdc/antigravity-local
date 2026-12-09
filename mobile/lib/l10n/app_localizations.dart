@@ -8368,6 +8368,18 @@ abstract class AppLocalizations {
   /// **'Smart Collect'**
   String get smartCollectTitle;
 
+  /// No description provided for @smartCollectSearchingFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching your library for matching faces and related groups…'**
+  String get smartCollectSearchingFaces;
+
+  /// No description provided for @smartCollectSearchingBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for body matches using saved fingerprints…'**
+  String get smartCollectSearchingBodies;
+
   /// No description provided for @smartCollectEmpty.
   ///
   /// In en, this message translates to:
@@ -9682,6 +9694,12 @@ abstract class AppLocalizations {
   /// **'Organizing your library…'**
   String get magicOrganizeRunningTitle;
 
+  /// No description provided for @magicOrganizeStepPrepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking what’s in Review…'**
+  String get magicOrganizeStepPrepare;
+
   /// No description provided for @magicOrganizeStepClean.
   ///
   /// In en, this message translates to:
@@ -9699,6 +9717,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Grouping faces, linking bodies, and auditing…'**
   String get magicOrganizeStepOrganize;
+
+  /// No description provided for @magicOrganizeStepWait.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for current library work to finish…'**
+  String get magicOrganizeStepWait;
+
+  /// No description provided for @magicOrganizeStepPrepareGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing saved face groups for matching…'**
+  String get magicOrganizeStepPrepareGroups;
+
+  /// No description provided for @magicOrganizeStepGroupFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Grouping similar faces with the PC…'**
+  String get magicOrganizeStepGroupFaces;
+
+  /// No description provided for @magicOrganizeStepLinkBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Matching body detections to people…'**
+  String get magicOrganizeStepLinkBodies;
+
+  /// No description provided for @magicOrganizeStepUpdateReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking matches and updating Review…'**
+  String get magicOrganizeStepUpdateReview;
 
   /// No description provided for @magicOrganizeStepFinish.
   ///
@@ -9788,6 +9836,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Faces ({count})'**
   String smartCollectTabFaces(int count);
+
+  /// No description provided for @smartCollectBodiesTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Bodies & Exposed'**
+  String get smartCollectBodiesTab;
 
   /// No description provided for @smartCollectTabBodies.
   ///

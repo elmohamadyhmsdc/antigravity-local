@@ -204,7 +204,7 @@ void main() {
         return GroupingPlanResponse(mode: req.mode);
       };
 
-      final stages = <MagicOrganizeStage>[];
+      final progress = <MagicOrganizeProgress>[];
       final service = MagicOrganizeService(
         db: db,
         settings: settings,
@@ -212,14 +212,22 @@ void main() {
         grouping: runner,
       );
 
-      final result = await service.run(onProgress: (p) => stages.add(p.stage));
+      final result = await service.run(onProgress: progress.add);
 
       expect(result.skipped, isFalse);
-      expect(stages, [
+      expect(progress.map((p) => p.stage).toSet(), {
+        MagicOrganizeStage.preparing,
         MagicOrganizeStage.cleaningBackground,
         MagicOrganizeStage.focusingMain,
         MagicOrganizeStage.organizingLibrary,
         MagicOrganizeStage.finishing,
+      });
+      expect(progress.map((p) => p.rebuildStage).nonNulls, [
+        GroupingRebuildStage.waiting,
+        GroupingRebuildStage.preparing,
+        GroupingRebuildStage.faces,
+        GroupingRebuildStage.bodies,
+        GroupingRebuildStage.review,
       ]);
       expect(result.backgroundHidden, 1);
       expect(result.hiddenFaceIds, [tiny]);

@@ -561,20 +561,6 @@ class _ScoredCandidateData {
   final CollectBand band;
 }
 
-class _RadarInput {
-  const _RadarInput({
-    required this.personId,
-    required this.model,
-    required this.memberUnits,
-    this.memberV2Units,
-  });
-
-  final int personId;
-  final _IdentityModelData model;
-  final List<Float32List> memberUnits;
-  final List<Float32List?>? memberV2Units;
-}
-
 class _PurityFaceInput {
   const _PurityFaceInput({
     required this.id,
@@ -767,7 +753,11 @@ class PersonCollectorService {
       final fid = r.read<int>('id');
       targetFaceIds.add(fid);
       final q = r.read<double>('quality_score');
-      final u = _parseVector(r.read<Uint8List>('embedding'), thresholds.dim, kind);
+      final u = _parseVector(
+        r.read<Uint8List>('embedding'),
+        thresholds.dim,
+        kind,
+      );
       if (u == null || !q.isFinite) continue;
       targetUnits.add(u);
       targetQualities.add(q.clamp(0.05, 1.0).toDouble());
@@ -787,13 +777,16 @@ class PersonCollectorService {
       );
     }
 
-    final targetModel = _buildModelData(
+    _IdentityModelData buildTargetModel() => _buildModelData(
       targetUnits,
       targetQualities,
       targetConfirmed,
       thresholds.dim,
       sortedV2: targetV2,
     );
+    final targetModel = targetUnits.length > 100
+        ? await Isolate.run(buildTargetModel)
+        : buildTargetModel();
 
     final occupiedFrames = await _occupiedFramesForPerson(personId);
 
@@ -845,7 +838,11 @@ class PersonCollectorService {
       final name = r.readNullable<String>('pname')?.trim();
       if (name == null || name.isEmpty) continue;
       final q = r.read<double>('quality_score');
-      final u = _parseVector(r.read<Uint8List>('embedding'), thresholds.dim, kind);
+      final u = _parseVector(
+        r.read<Uint8List>('embedding'),
+        thresholds.dim,
+        kind,
+      );
       if (u == null || !q.isFinite) continue;
       rivalNames[pid] = name;
       rivalUnits.putIfAbsent(pid, () => []).add(u);
@@ -856,7 +853,7 @@ class PersonCollectorService {
           .add(_resolveV2(r.read<int>('fid'), r, kind, v2VectorsByFaceId));
     }
 
-    final rivalModels = <_IdentityModelData>[
+    List<_IdentityModelData> buildRivalModels() => [
       for (final pid in rivalUnits.keys)
         _buildModelData(
           rivalUnits[pid]!,
@@ -867,6 +864,9 @@ class PersonCollectorService {
           memberCap: 50,
         ),
     ];
+    final rivalModels = rivalRows.length > 100
+        ? await Isolate.run(buildRivalModels)
+        : buildRivalModels();
 
     // Fast prefilter via EmbeddingIndex.topK when available & populated for 'person'.
     // Pre-filter to eligible unassigned IDs (ID-only query, no embedding blobs)
@@ -874,7 +874,7 @@ class PersonCollectorService {
     // saturate the top-K limit before eligible candidates are considered.
     Set<int>? shortlistIds;
     final idx = index;
-    if (idx != null && kind == 'person' && await idx.size() > 0) {
+    if (idx != null && kind == 'person') {
       final eligibleIds = await _loadEligibleUnassignedIds(
         personId: personId,
         kind: kind,
@@ -883,7 +883,7 @@ class PersonCollectorService {
       );
       if (eligibleIds.isEmpty) {
         shortlistIds = const {};
-      } else {
+      } else if (await idx.size() > 0) {
         final queries = <Float32List>[
           targetModel.proto,
           if (targetModel.subPrototypes.isNotEmpty)
@@ -1193,9 +1193,36 @@ class PersonCollectorService {
     required _IdentityModelData targetModel,
     required Map<int, Float32List>? v2VectorsByFaceId,
   }) async {
+    // Find conflicts once per search instead of rebuilding both sides of the
+    // shared-frame query for every face in each unnamed group.
     final rows = await _db
         .customSelect(
           '''
+          WITH target_frames AS (
+            SELECT media_id, frame_number FROM faces
+            WHERE person_id = ?2 AND hidden = 0 AND media_id IS NOT NULL
+            UNION
+            SELECT d.media_id, d.frame_number FROM faces tf
+            JOIN media_detections d ON d.kind = 'f' AND d.ref_id = tf.id
+            JOIN media m ON m.id = d.media_id
+            WHERE tf.person_id = ?2 AND tf.hidden = 0
+              AND (m.kind = 'photo' OR d.frame_number IS NOT NULL)
+          ),
+          conflicting_people AS (
+            SELECT cf.person_id FROM target_frames t
+            JOIN faces cf
+              ON cf.media_id = t.media_id AND cf.frame_number IS t.frame_number
+            WHERE cf.hidden = 0 AND cf.person_id IS NOT NULL
+            UNION
+            SELECT cf.person_id FROM target_frames t
+            JOIN media_detections d
+              ON d.media_id = t.media_id AND d.frame_number IS t.frame_number
+             AND d.kind = 'f'
+            JOIN media m ON m.id = d.media_id
+            JOIN faces cf ON cf.id = d.ref_id
+            WHERE cf.hidden = 0 AND cf.person_id IS NOT NULL
+              AND (m.kind = 'photo' OR d.frame_number IS NOT NULL)
+          )
           SELECT p.id AS pid, f.id AS fid, f.quality_score, f.embedding, f.glint_embedding, f.glint_model_id, f.crop_path,
                  EXISTS (
                    SELECT 1 FROM face_confirmations c
@@ -1213,29 +1240,7 @@ class PersonCollectorService {
               WHERE (d.person_a = ?2 AND d.person_b = p.id)
                  OR (d.person_b = ?2 AND d.person_a = p.id)
             )
-            AND NOT EXISTS (
-              SELECT 1 FROM (
-                SELECT media_id, frame_number FROM faces
-                WHERE person_id = ?2 AND hidden = 0 AND media_id IS NOT NULL
-                UNION
-                SELECT d.media_id, d.frame_number FROM faces tf
-                JOIN media_detections d ON d.kind = 'f' AND d.ref_id = tf.id
-                JOIN media m ON m.id = d.media_id
-                WHERE tf.person_id = ?2 AND tf.hidden = 0
-                  AND (m.kind = 'photo' OR d.frame_number IS NOT NULL)
-              ) mine
-              JOIN (
-                SELECT media_id, frame_number FROM faces
-                WHERE person_id = p.id AND hidden = 0 AND media_id IS NOT NULL
-                UNION
-                SELECT d.media_id, d.frame_number FROM faces cf
-                JOIN media_detections d ON d.kind = 'f' AND d.ref_id = cf.id
-                JOIN media m ON m.id = d.media_id
-                WHERE cf.person_id = p.id AND cf.hidden = 0
-                  AND (m.kind = 'photo' OR d.frame_number IS NOT NULL)
-              ) theirs
-              ON theirs.media_id = mine.media_id AND theirs.frame_number IS mine.frame_number
-            )
+            AND p.id NOT IN (SELECT person_id FROM conflicting_people)
           ORDER BY p.id ASC, confirmed DESC, f.quality_score DESC, f.id ASC
           ''',
           variables: [
@@ -1264,7 +1269,11 @@ class PersonCollectorService {
     for (final r in rows) {
       final pid = r.read<int>('pid');
       final q = r.read<double>('quality_score');
-      final u = _parseVector(r.read<Uint8List>('embedding'), thresholds.dim, kind);
+      final u = _parseVector(
+        r.read<Uint8List>('embedding'),
+        thresholds.dim,
+        kind,
+      );
       if (u == null || !q.isFinite) continue;
       byPidUnits.putIfAbsent(pid, () => []).add(u);
       byPidQuals.putIfAbsent(pid, () => []).add(q.clamp(0.05, 1.0).toDouble());
@@ -1280,37 +1289,29 @@ class PersonCollectorService {
     }
     if (byPidUnits.isEmpty) return const [];
 
-    final radarInputs = [
-      for (final pid in byPidUnits.keys)
-        _RadarInput(
-          personId: pid,
-          model: _buildModelData(
-            byPidUnits[pid]!,
-            byPidQuals[pid]!,
-            byPidConf[pid]!,
-            thresholds.dim,
-            sortedV2: byPidV2[pid],
-            memberCap: 50,
-          ),
-          memberUnits: byPidUnits[pid]!.take(50).toList(),
-          memberV2Units: byPidV2[pid]?.take(50).toList(),
-        ),
-    ];
-
     List<({int personId, double score})> scoreRadar() {
       final hits = <({int personId, double score})>[];
-      for (final cand in radarInputs) {
+      for (final MapEntry(key: pid, value: units) in byPidUnits.entries) {
+        final v2 = byPidV2[pid]!;
+        final model = _buildModelData(
+          units,
+          byPidQuals[pid]!,
+          byPidConf[pid]!,
+          thresholds.dim,
+          sortedV2: v2,
+          memberCap: 50,
+        );
         final protoScore = _scoreWithOptionalV2(
-          cand.model.proto,
-          cand.model.protoV2,
+          model.proto,
+          model.protoV2,
           targetModel,
           vetoFloor: thresholds.v2VetoFloor,
         );
         final memberScores = <double>[
-          for (var i = 0; i < cand.memberUnits.length; i++)
+          for (var i = 0; i < math.min(50, units.length); i++)
             _scoreWithOptionalV2(
-              cand.memberUnits[i],
-              cand.memberV2Units == null ? null : cand.memberV2Units![i],
+              units[i],
+              v2[i],
               targetModel,
               vetoFloor: thresholds.v2VetoFloor,
             ),
@@ -1321,7 +1322,7 @@ class PersonCollectorService {
             : memberScores.take(topCount).reduce((a, b) => a + b) / topCount;
         final score = 0.5 * protoScore + 0.5 * topMemberMean;
         if (score >= thresholds.mergeRadarScore) {
-          hits.add((personId: cand.personId, score: score));
+          hits.add((personId: pid, score: score));
         }
       }
       hits.sort((a, b) {
@@ -1331,7 +1332,7 @@ class PersonCollectorService {
       return hits;
     }
 
-    final scored = radarInputs.length > 50
+    final scored = rows.length > 100 || byPidUnits.length > 50
         ? await Isolate.run(scoreRadar)
         : scoreRadar();
 

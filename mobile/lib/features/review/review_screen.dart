@@ -162,6 +162,7 @@ class ReviewScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+                const MagicOrganizeStatus(),
                 const CascadeLearnedBanner(),
                 if (kind == 'person') const _CompactVideosBanner(),
                 Expanded(

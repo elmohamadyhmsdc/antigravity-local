@@ -932,6 +932,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
                                 ),
                                 child: reviewStrip,
                               ),
+                            const MagicOrganizeStatus(),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
                               child: TextField(

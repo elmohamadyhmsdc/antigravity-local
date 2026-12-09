@@ -12,6 +12,8 @@ import '../../../domain/cleanup/background_faces.dart';
 import '../../../domain/scan/scan_state.dart';
 import '../../../providers.dart';
 import '../../../ui/actions/action_section.dart';
+import '../../../ui/activity/activity_presentation.dart';
+import '../../../ui/activity/activity_state_provider.dart';
 import '../../../ui/scaffolds/sheet_scaffold.dart';
 import '../../review/magic_organize_flow.dart';
 import '../../review/review_screen.dart';
@@ -181,6 +183,7 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
     final settingsStore = ref.read(appSettingsProvider);
     final insightsAsync = ref.watch(insightsProvider);
     final sorting = ref.watch(manualSortRunningProvider);
+    final organizeProgress = ref.watch(magicOrganizeProgressProvider);
     final repairRequested =
         ref.watch(_libraryRepairRequestedProvider).value ?? false;
     final faceRefreshRequested =
@@ -200,7 +203,13 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.auto_fix_high),
               title: Text(l10n.magicOrganizeTitle),
-              subtitle: Text(sorting ? l10n.sorting : l10n.magicOrganizeHint),
+              subtitle: Text(
+                organizeProgress != null
+                    ? magicOrganizeStageLabel(l10n, organizeProgress)
+                    : sorting
+                    ? l10n.sorting
+                    : l10n.magicOrganizeHint,
+              ),
               onTap: sorting || progress.isActive
                   ? null
                   : () => runMagicOrganize(context, ref),

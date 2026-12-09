@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/api/dtos/embedding.dart';
 import 'package:antigravity_mobile/data/repositories/app_settings.dart';
+import 'package:antigravity_mobile/domain/grouping/verified_body_matcher.dart';
 import 'package:antigravity_mobile/features/people/organize_media_screen.dart';
 import 'package:antigravity_mobile/library_providers.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +15,21 @@ import '../support/fake_media_organizer.dart';
 import '../support/fakes.dart';
 import '../support/harness.dart';
 import '../support/seed.dart';
+
+class _HeldBodyMatcher extends VerifiedBodyMatcher {
+  _HeldBodyMatcher(super.db);
+
+  Completer<BodyCollectSnapshot>? pending;
+
+  @override
+  Future<BodyCollectSnapshot> scanForPerson(
+    int personId, {
+    int maxCandidates = 300,
+  }) {
+    pending = Completer<BodyCollectSnapshot>();
+    return pending!.future;
+  }
+}
 
 Float32List _ortho(Float32List basis, int seed) {
   final raw = unitVec(seed);
@@ -52,6 +69,58 @@ Future<void> _settle(WidgetTester tester) async {
 
 void main() {
   group('SmartCollectScreen', () {
+    appTest(
+      'shows faces while the optional body search loads and can be retried',
+      (tester, env) async {
+        final sara = await seedPerson(env.db, name: 'Sara');
+        final matching = unitVec(25);
+        await seedFace(env.db, personId: sara, embedding: matching);
+        final face = await seedFace(env.db, embedding: matching);
+        final bodies = _HeldBodyMatcher(env.db);
+        await env.pump(
+          tester,
+          extra: [
+            initialLocationProvider.overrideWithValue('/people/$sara/collect'),
+            verifiedBodyMatcherProvider.overrideWithValue(bodies),
+          ],
+        );
+        await _settle(tester);
+
+        expect(find.byKey(Key('collect-face-$face')), findsOneWidget);
+        expect(bodies.pending, isNull);
+        await tester.tap(find.text('Bodies & Exposed'));
+        await tester.pump();
+        expect(
+          find.text('Looking for body matches using saved fingerprints…'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Faces (1)'));
+        await _settle(tester);
+        expect(find.byKey(Key('collect-face-$face')), findsOneWidget);
+        bodies.pending!.completeError(StateError('body search failed'));
+        await tester.pump();
+
+        await tester.tap(find.text('Bodies & Exposed'));
+        await _settle(tester);
+        await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
+        await tester.pump();
+        bodies.pending!.complete(
+          BodyCollectSnapshot(
+            personId: sara,
+            confirmedBodyCount: 1,
+            hasBodyFingerprint: true,
+            sameSession: const [],
+            strongMatch: const [],
+            possible: const [],
+          ),
+        );
+        await _settle(tester);
+        expect(find.text('Bodies & Exposed (0)'), findsOneWidget);
+        expect(find.text('No matching faceless bodies here'), findsOneWidget);
+      },
+      session: testSession,
+    );
+
     appTest(
       'navigates from PersonDetailScreen, switches Confidence Bands, and commits Active Learning batch',
       (tester, env) async {
