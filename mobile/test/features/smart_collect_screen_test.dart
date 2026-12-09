@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/api/dtos/embedding.dart';
 import 'package:antigravity_mobile/data/repositories/app_settings.dart';
+import 'package:antigravity_mobile/domain/grouping/person_collector_service.dart';
 import 'package:antigravity_mobile/domain/grouping/verified_body_matcher.dart';
 import 'package:antigravity_mobile/features/people/organize_media_screen.dart';
 import 'package:antigravity_mobile/library_providers.dart';
@@ -15,6 +16,31 @@ import '../support/fake_media_organizer.dart';
 import '../support/fakes.dart';
 import '../support/harness.dart';
 import '../support/seed.dart';
+
+class _HeldFaceRefresh extends PersonCollectorService {
+  _HeldFaceRefresh(super.db);
+
+  final resume = Completer<void>();
+  var _firstSearch = true;
+
+  @override
+  Future<CollectSnapshot> scanForPerson(
+    int personId, {
+    int maxCandidates = 500,
+    Map<int, Float32List>? v2VectorsByFaceId,
+  }) async {
+    if (_firstSearch) {
+      _firstSearch = false;
+    } else {
+      await resume.future;
+    }
+    return super.scanForPerson(
+      personId,
+      maxCandidates: maxCandidates,
+      v2VectorsByFaceId: v2VectorsByFaceId,
+    );
+  }
+}
 
 class _HeldBodyMatcher extends VerifiedBodyMatcher {
   _HeldBodyMatcher(super.db);
@@ -203,7 +229,7 @@ void main() {
     );
 
     appTest(
-      'Merge Radar displays matching unnamed cluster and merges with 1 tap',
+      'Merge Radar reports success before folder moves and face refresh finish',
       (tester, env) async {
         final base = unitVec(50);
         final ortho = _ortho(base, 51);
@@ -211,9 +237,11 @@ void main() {
         await seedFace(env.db, personId: sara, embedding: base);
 
         final cluster = await seedPerson(env.db, name: null);
+        final sourceMedia = await seedMedia(env.db, asset: 'merge_source');
         final cf1 = await seedFace(
           env.db,
           personId: cluster,
+          mediaId: sourceMedia,
           embedding: _withCosine(base, ortho, 0.72),
         );
         final cf2 = await seedFace(
@@ -221,11 +249,18 @@ void main() {
           personId: cluster,
           embedding: _withCosine(base, ortho, 0.70),
         );
+        final collector = _HeldFaceRefresh(env.db);
+        final resumeMove = Completer<void>();
+        final organizer = FakeMediaOrganizer()
+          ..seed('merge_source')
+          ..beforeWrite = () => resumeMove.future;
 
         await env.pump(
           tester,
           extra: [
             initialLocationProvider.overrideWithValue('/people/$sara/collect'),
+            personCollectorServiceProvider.overrideWithValue(collector),
+            mediaOrganizerBridgeProvider.overrideWithValue(organizer),
           ],
         );
         await _settle(tester);
@@ -238,7 +273,13 @@ void main() {
         expect(find.text('Merge selected (1)'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('collect-merge-btn')));
-        await _settle(tester);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text('Merged 1 cluster'), findsOneWidget);
+        expect(find.text('Refreshing face suggestions…'), findsOneWidget);
+        expect(find.byKey(Key('radar-item-$cluster')), findsNothing);
+        expect(organizer.moves, hasLength(1));
 
         final people = await env.db.select(env.db.persons).get();
         expect(people.map((p) => p.id), [sara]);
@@ -249,6 +290,14 @@ void main() {
         expect(faces[cf1], sara);
         expect(faces[cf2], sara);
         expect(find.byKey(const Key('collect-merge-radar')), findsNothing);
+
+        collector.resume.complete();
+        await _settle(tester);
+        expect(find.text('Refreshing face suggestions…'), findsNothing);
+        expect(find.byKey(const Key('collect-merge-radar')), findsNothing);
+        expect(resumeMove.isCompleted, isFalse);
+        resumeMove.complete();
+        await _settle(tester);
       },
       session: testSession,
     );

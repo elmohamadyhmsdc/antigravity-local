@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 
@@ -130,6 +131,7 @@ class PeopleRepository {
   final EmbeddingIndex? _index;
   final DynamicAutoOrganizer? autoOrganizer;
   final DateTime Function() _clock;
+  Future<void> _mergeFolderSync = Future<void>.value();
 
   /// 'person' (real faces, buffalo_l) or 'character' (drawn faces, CCIP). Lists, the unsorted
   /// pool, and new people are scoped to it; everything done to a given id works for both.
@@ -214,16 +216,21 @@ class PeopleRepository {
       .watch()
       .map((rows) => rows.isEmpty ? null : _person(rows.first));
 
-  Stream<Map<int, PersonSummary>> watchPeopleByIds(Iterable<int> ids) => _db
-      .customSelect(
-        '$_personSql WHERE p.id IN (SELECT value FROM json_each(?))',
-        variables: [Variable.withString(jsonEncode(ids.toList()))],
-        readsFrom: {_db.persons, _db.faces, _db.identityGroups},
-      )
-      .watch()
-      .map(
+  Selectable<QueryRow> _peopleByIdsQuery(Iterable<int> ids) => _db.customSelect(
+    '$_personSql WHERE p.id IN (SELECT value FROM json_each(?))',
+    variables: [Variable.withString(jsonEncode(ids.toList()))],
+    readsFrom: {_db.persons, _db.faces, _db.identityGroups},
+  );
+
+  Stream<Map<int, PersonSummary>> watchPeopleByIds(Iterable<int> ids) =>
+      _peopleByIdsQuery(ids).watch().map(
         (rows) => {for (final row in rows) row.read<int>('id'): _person(row)},
       );
+
+  Future<Map<int, PersonSummary>> peopleByIds(Iterable<int> ids) async => {
+    for (final row in await _peopleByIdsQuery(ids).get())
+      row.read<int>('id'): _person(row),
+  };
 
   Future<PersonSummary?> person(int id) async {
     final rows = await _db
@@ -932,36 +939,48 @@ class PeopleRepository {
     }
   }
 
-  Future<void> mergePeople({
+  Future<bool> mergePeople({
     required int sourceId,
     required int targetId,
     bool allowSharedFrames = false,
     bool requestFeedback = true,
+    bool syncFolders = true,
   }) async {
-    if (sourceId == targetId) return;
-    await _mergePeople(
+    if (sourceId == targetId) return false;
+    final merged = await _mergePeople(
       sourceId: sourceId,
       targetId: targetId,
       allowSharedFrames: allowSharedFrames,
       requestFeedback: requestFeedback,
     );
-    await autoOrganizer?.syncPersonGroup(targetId);
+    if (merged && syncFolders) await autoOrganizer?.syncPersonGroup(targetId);
+    return merged;
   }
 
-  Future<void> _mergePeople({
+  /// Schedules one folder sync after a batch of already committed merges.
+  void syncMergedPersonFolders(int personId) {
+    final organizer = autoOrganizer;
+    if (organizer == null) return;
+    _mergeFolderSync = _mergeFolderSync.then((_) async {
+      await organizer.syncPersonGroup(personId);
+    });
+    unawaited(_mergeFolderSync);
+  }
+
+  Future<bool> _mergePeople({
     required int sourceId,
     required int targetId,
     bool allowSharedFrames = false,
     bool requestFeedback = false,
-  }) async {
-    await _db.transaction(() async {
+  }) {
+    return _db.transaction(() async {
       final source = await (_db.select(
         _db.persons,
       )..where((p) => p.id.equals(sourceId))).getSingleOrNull();
       final target = await (_db.select(
         _db.persons,
       )..where((p) => p.id.equals(targetId))).getSingleOrNull();
-      if (source == null || target == null) return;
+      if (source == null || target == null) return false;
       await _checkMergeable(
         source,
         target,
@@ -1146,6 +1165,7 @@ class PeopleRepository {
       )..where((p) => p.id.equals(targetId))).write(updates);
       await (_db.delete(_db.persons)..where((p) => p.id.equals(sourceId))).go();
       if (requestFeedback) await _requestGrouping();
+      return true;
     });
   }
 

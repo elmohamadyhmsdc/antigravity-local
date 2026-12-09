@@ -185,29 +185,35 @@ class ReviewRepository {
   /// 'person' or 'character': each kind has its own review plan, stored side by side.
   String get kind => _people.kind;
 
-  Stream<void> _changes() => _db
+  Stream<void> _changes(Iterable<ResultSetImplementation>? tables) => _db
       .tableUpdates(
-        TableUpdateQuery.onAllTables([
-          _db.reviewMatches,
-          _db.reviewGroups,
-          _db.reviewDuplicates,
-          _db.reviewBodyLinks,
-          _db.reviewDoubtful,
-          _db.faceConfirmations,
-          _db.faces,
-          _db.persons,
-          _db.bodies,
-          _db.faceRejections,
-          _db.bodyRejections,
-          _db.personDistinct,
-          _db.reviewSnoozes,
-        ]),
+        TableUpdateQuery.onAllTables(
+          tables ??
+              [
+                _db.reviewMatches,
+                _db.reviewGroups,
+                _db.reviewDuplicates,
+                _db.reviewBodyLinks,
+                _db.reviewDoubtful,
+                _db.faceConfirmations,
+                _db.faces,
+                _db.persons,
+                _db.bodies,
+                _db.faceRejections,
+                _db.bodyRejections,
+                _db.personDistinct,
+                _db.reviewSnoozes,
+              ],
+        ),
       )
       .map((_) {});
 
   // Subscribe before the first read. Updates arriving during a read collapse into
   // one fresh read, instead of queuing a full backlog reload for every event.
-  Stream<T> _watch<T>(Future<T> Function() read) => Stream<T>.multi((sink) {
+  Stream<T> _watch<T>(
+    Future<T> Function() read, {
+    Iterable<ResultSetImplementation>? tables,
+  }) => Stream<T>.multi((sink) {
     var active = true;
     var reading = false;
     var dirty = true;
@@ -229,7 +235,7 @@ class ReviewRepository {
       }
     }
 
-    final subscription = _changes().listen((_) {
+    final subscription = _changes(tables).listen((_) {
       dirty = true;
       unawaited(refresh());
     });
@@ -394,7 +400,8 @@ class ReviewRepository {
   Stream<ReviewCounts> watchCounts({
     bool focusMode = false,
     int focusMinFaces = 5,
-  }) => _watch(() => counts(focusMode: focusMode, focusMinFaces: focusMinFaces));
+  }) =>
+      _watch(() => counts(focusMode: focusMode, focusMinFaces: focusMinFaces));
 
   Stream<List<ReviewMatchGroup>> watchMatches() => _watch(() => matches());
 
@@ -513,27 +520,52 @@ class ReviewRepository {
   Stream<List<ReviewDuplicateItem>> watchDuplicates() =>
       _watch(() => duplicates());
 
+  Stream<List<ReviewDuplicateItem>> watchDuplicatesFor(int personId) => _watch(
+    () => duplicates(personId: personId),
+    tables: [
+      _db.reviewDuplicates,
+      _db.personDistinct,
+      _db.persons,
+      _db.faces,
+      _db.identityGroups,
+    ],
+  );
+
   Future<List<ReviewDuplicateItem>> duplicates({
     Map<int, PersonSummary>? peopleById,
+    int? personId,
   }) async {
-    final people =
-        peopleById ?? {for (final p in await _people.people()) p.id: p};
-    final distinct = {
-      for (final row in await _db.select(_db.personDistinct).get())
-        (row.personA, row.personB),
+    final rows = await _db
+        .customSelect(
+          '''
+      SELECT d.person_a, d.person_b, d.score FROM review_duplicates d
+      WHERE NOT EXISTS (
+        SELECT 1 FROM person_distinct x
+        WHERE x.person_a = d.person_a AND x.person_b = d.person_b
+      )
+      ${personId == null ? '' : 'AND (d.person_a = ?1 OR d.person_b = ?1)'}
+      ORDER BY d.score DESC
+      ''',
+          variables: [if (personId != null) Variable.withInt(personId)],
+          readsFrom: {_db.reviewDuplicates, _db.personDistinct},
+        )
+        .get();
+    if (rows.isEmpty) return const [];
+    final ids = {
+      for (final row in rows) ...[
+        row.read<int>('person_a'),
+        row.read<int>('person_b'),
+      ],
     };
-    final rows = await (_db.select(
-      _db.reviewDuplicates,
-    )..orderBy([(d) => OrderingTerm.desc(d.score)])).get();
+    final people = peopleById ?? await _people.peopleByIds(ids);
     return [
       for (final r in rows)
-        if (people[r.personA] != null &&
-            people[r.personB] != null &&
-            !distinct.contains((r.personA, r.personB)))
+        if (people[r.read<int>('person_a')]?.kind == kind &&
+            people[r.read<int>('person_b')]?.kind == kind)
           ReviewDuplicateItem(
-            a: people[r.personA]!,
-            b: people[r.personB]!,
-            score: r.score,
+            a: people[r.read<int>('person_a')]!,
+            b: people[r.read<int>('person_b')]!,
+            score: r.read<double>('score'),
           ),
     ];
   }
@@ -616,16 +648,36 @@ class ReviewRepository {
     return groups.isEmpty ? const [] : groups.single.faces;
   }
 
-  Stream<List<ReviewMatchFace>> watchMatchesFor(int personId) =>
-      _watch(() => matchesFor(personId));
+  Stream<List<ReviewMatchFace>> watchMatchesFor(int personId) => _watch(
+    () => matchesFor(personId),
+    tables: [_db.reviewMatches, _db.faces, _db.persons, _db.faceRejections],
+  );
+
+  String get _matchCountForPersonSql =>
+      'SELECT COUNT(*) - COUNT(f.track_id) + COUNT(DISTINCT f.track_id) AS n '
+      '${_matchCandidates(forPerson: true)}';
+
+  Stream<int> watchMatchCountFor(int personId) => _db
+      .customSelect(
+        _matchCountForPersonSql,
+        variables: [Variable.withString(kind), Variable.withInt(personId)],
+        readsFrom: {
+          _db.reviewMatches,
+          _db.faces,
+          _db.persons,
+          _db.faceRejections,
+        },
+      )
+      .watchSingle()
+      .map((row) => row.read<int>('n'))
+      .distinct();
 
   /// Count the same eligible items as album review, once per video track.
   Stream<int> watchAlbumCount(int personId) => _db
       .customSelect(
         '''
         SELECT
-          (SELECT COUNT(*) - COUNT(f.track_id) + COUNT(DISTINCT f.track_id)
-           ${_matchCandidates(forPerson: true)}) +
+          ($_matchCountForPersonSql) +
           (SELECT COUNT(*) - COUNT(b.track_id) + COUNT(DISTINCT b.track_id)
            ${_bodyLinkCandidates(forPerson: true)}) AS n
         ''',
@@ -658,6 +710,16 @@ class ReviewRepository {
       if (person == null || person.kind != kind) return <ReviewBodyLinkItem>[];
       return bodyLinks(peopleById: {personId: person}, personId: personId);
     },
+    tables: [
+      _db.reviewBodyLinks,
+      _db.bodies,
+      _db.faces,
+      _db.persons,
+      _db.bodyRejections,
+      _db.bodyDistinct,
+      _db.media,
+      _db.mediaDetections,
+    ],
   );
 
   // ---- "are you sure?" ------------------------------------------------------------

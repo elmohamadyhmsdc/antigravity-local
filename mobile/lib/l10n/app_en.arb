@@ -936,6 +936,8 @@
   "noPhotosOfPerson": "No photos of this person yet",
   "noSuggestionsBody": "Nothing needs your decision for this person right now.",
   "noSuggestionsTitle": "No suggestions",
+  "profileLoadingSavedSuggestions": "Loading saved suggestions…",
+  "profileSuggestionsLoadFailed": "Could not load some suggestions.",
   "noUnsortedFaces": "No unsorted faces",
   "notAPerson": "Not a person",
   "notPaired": "Not paired",
@@ -2751,6 +2753,8 @@
   "smartCollectTitle": "Smart Collect",
   "smartCollectSearchingFaces": "Searching your library for matching faces and related groups…",
   "smartCollectSearchingBodies": "Looking for body matches using saved fingerprints…",
+  "smartCollectRefreshingFaces": "Refreshing face suggestions…",
+  "smartCollectRefreshFailed": "Could not refresh face suggestions.",
   "smartCollectEmpty": "No matching faces found",
   "smartCollectEmptyBody": "Scan more photos or confirm existing faces to improve discovery.",
   "smartCollectAlmostCertain": "Almost certain ({count})",
@@ -2808,6 +2812,9 @@
   "smartCollectMoveToFolder": "Move to Folder",
   "mergeRadarTitle": "Merge Radar",
   "mergeRadarSubtitle": "Unnamed clusters that look like this person",
+  "mergeRadarSaving": "Saving merge…",
+  "mergeRadarFailed": "Could not save the remaining merges. Try again.",
+  "mergeRadarUnavailable": "The selected clusters are no longer available.",
   "mergeRadarButton": "Merge selected ({count})",
   "@mergeRadarButton": {
     "placeholders": {

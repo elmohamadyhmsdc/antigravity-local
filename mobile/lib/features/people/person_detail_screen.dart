@@ -81,24 +81,39 @@ final personBodiesProvider = StreamProvider.autoDispose
     });
 
 final personMatchesProvider = StreamProvider.autoDispose
-    .family<List<ReviewMatchFace>, int>((ref, id) {
+    .family<List<ReviewMatchFace>, (int, String)>((ref, profile) {
       _retainFor(ref);
-      final kind = ref.watch(personProvider(id).select((p) => p.value?.kind));
-      if (kind == null) return const Stream.empty();
+      final (id, kind) = profile;
       return ref
           .watch(reviewRepositoryByKindProvider(kind))
           .watchMatchesFor(id);
     });
 
-/// Possible duplicate people / outfit links of one kind ('person' | 'character').
 final personBodyLinksProvider = StreamProvider.autoDispose
-    .family<List<ReviewBodyLinkItem>, int>((ref, id) {
+    .family<List<ReviewBodyLinkItem>, (int, String)>((ref, profile) {
       _retainFor(ref);
-      final kind = ref.watch(personProvider(id).select((p) => p.value?.kind));
-      if (kind == null) return const Stream.empty();
+      final (id, kind) = profile;
       return ref
           .watch(reviewRepositoryByKindProvider(kind))
           .watchBodyLinksFor(id);
+    });
+
+final personDuplicatesProvider = StreamProvider.autoDispose
+    .family<List<ReviewDuplicateItem>, (int, String)>((ref, profile) {
+      _retainFor(ref);
+      final (id, kind) = profile;
+      return ref
+          .watch(reviewRepositoryByKindProvider(kind))
+          .watchDuplicatesFor(id);
+    });
+
+final _personMatchCountProvider = StreamProvider.autoDispose
+    .family<int, (int, String)>((ref, profile) {
+      _retainFor(ref);
+      final (id, kind) = profile;
+      return ref
+          .watch(reviewRepositoryByKindProvider(kind))
+          .watchMatchCountFor(id);
     });
 
 final _albumReviewCountProvider = StreamProvider.autoDispose
@@ -862,33 +877,21 @@ class _SuggestionsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final p = person;
-    final matchState = ref.watch(personMatchesProvider(p.id));
-    final duplicateState = ref.watch(reviewDuplicatesProvider(p.kind));
-    final bodyState = ref.watch(personBodyLinksProvider(p.id));
-    if (matchState.isLoading ||
-        duplicateState.isLoading ||
-        bodyState.isLoading) {
-      return const TonalSkeleton.list(count: 2);
-    }
-    if (matchState.hasError || duplicateState.hasError || bodyState.hasError) {
-      return RetryState(
-        onRetry: () {
-          ref.invalidate(personMatchesProvider(p.id));
-          ref.invalidate(reviewDuplicatesProvider(p.kind));
-          ref.invalidate(personBodyLinksProvider(p.id));
-        },
-      );
-    }
-    final matches = matchState.value ?? const <ReviewMatchFace>[];
-    final duplicates = [
-      for (final d in duplicateState.value ?? const <ReviewDuplicateItem>[])
-        if (d.a.id == p.id || d.b.id == p.id) d,
-    ];
-    final links = [
-      for (final l in bodyState.value ?? const <ReviewBodyLinkItem>[])
-        if (l.person.id == p.id) l,
-    ];
-    if (matches.isEmpty && duplicates.isEmpty && links.isEmpty) {
+    final profile = (p.id, p.kind);
+    final matchState = ref.watch(_personMatchCountProvider(profile));
+    final duplicateState = ref.watch(personDuplicatesProvider(profile));
+    final bodyState = ref.watch(personBodyLinksProvider(profile));
+    final states = [matchState, duplicateState, bodyState];
+    final loading = states.any((state) => state.isLoading && !state.hasValue);
+    final failed = states.any((state) => state.hasError && !state.isLoading);
+    final matchCount = matchState.value ?? 0;
+    final duplicates = duplicateState.value ?? const <ReviewDuplicateItem>[];
+    final links = bodyState.value ?? const <ReviewBodyLinkItem>[];
+    if (!loading &&
+        !failed &&
+        matchCount == 0 &&
+        duplicates.isEmpty &&
+        links.isEmpty) {
       return EmptyState(
         icon: Icons.task_alt,
         title: l10n.noSuggestionsTitle,
@@ -904,13 +907,13 @@ class _SuggestionsTab extends ConsumerWidget {
           physics: const NeverScrollableScrollPhysics(),
           padding: const EdgeInsets.all(12),
           children: [
-            if (matches.isNotEmpty)
+            if (matchCount > 0)
               ListTile(
                 key: const Key('suggestions-open-album'),
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.face_retouching_natural_outlined),
                 title: Text(
-                  l10n.suggestedFacesTitle(personName(l10n, p), matches.length),
+                  l10n.suggestedFacesTitle(personName(l10n, p), matchCount),
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => openAlbumReview(context, p),
@@ -951,6 +954,29 @@ class _SuggestionsTab extends ConsumerWidget {
               ),
               for (final l in links) _BodyLinkTile(link: l),
             ],
+            if (loading)
+              ReviewLoadingIndicator(
+                label: l10n.profileLoadingSavedSuggestions,
+              ),
+            if (failed)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.profileSuggestionsLoadFailed),
+                trailing: TextButton(
+                  onPressed: () {
+                    if (matchState.hasError) {
+                      ref.invalidate(_personMatchCountProvider(profile));
+                    }
+                    if (duplicateState.hasError) {
+                      ref.invalidate(personDuplicatesProvider(profile));
+                    }
+                    if (bodyState.hasError) {
+                      ref.invalidate(personBodyLinksProvider(profile));
+                    }
+                  },
+                  child: Text(l10n.retry),
+                ),
+              ),
           ],
         ),
       ),

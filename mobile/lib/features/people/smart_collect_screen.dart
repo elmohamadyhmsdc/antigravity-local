@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Variable;
@@ -33,17 +34,23 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
   CollectSnapshot? _snapshot;
   BodyCollectSnapshot? _bodySnapshot;
   bool _loading = true;
+  bool _faceLoadFailed = false;
   bool _bodyLoading = false;
   bool _bodyLoadFailed = false;
-  bool _busy = false;
+  bool _saving = false;
+  bool _merging = false;
   bool _showBodies = false;
   CollectBand _band = CollectBand.almostCertain;
   BodyCollectBand _bodyBand = BodyCollectBand.sameSession;
   final Set<int> _selectedFaces = {};
   final Set<int> _selectedBodies = {};
   final Set<int> _selectedRadarIds = {};
+  final Set<int> _mergedRadarIds = {};
   bool _rejectUncheckedAlmostCertain = true;
   int _generation = 0;
+
+  bool get _busy => _saving || _merging;
+  bool get _canEditFaces => !_busy && !_loading && !_faceLoadFailed;
 
   @override
   void initState() {
@@ -55,7 +62,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     final version = ++_generation;
     setState(() {
       _loading = true;
-      _snapshot = null;
+      _faceLoadFailed = false;
       _bodySnapshot = null;
       _bodyLoading = false;
       _bodyLoadFailed = false;
@@ -70,7 +77,10 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
       _applySnapshot(snapshot);
     } catch (_) {
       if (!mounted || version != _generation) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _faceLoadFailed = true;
+      });
     }
   }
 
@@ -116,6 +126,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         ..clear()
         ..addAll(snapshot.almostCertain.map((c) => c.faceId));
       _selectedRadarIds.clear();
+      _mergedRadarIds.clear();
     });
   }
 
@@ -135,7 +146,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     final acceptIds = _selectedBodies.toList();
     if (acceptIds.isEmpty) return;
 
-    setState(() => _busy = true);
+    setState(() => _saving = true);
     final l10n = AppLocalizations.of(context);
     try {
       final result = await ref
@@ -171,7 +182,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('$e')));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -185,7 +196,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         .toList();
     if (inBand.isEmpty) return;
 
-    setState(() => _busy = true);
+    setState(() => _saving = true);
     try {
       final result = await ref
           .read(verifiedBodyMatcherProvider)
@@ -206,7 +217,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('$e')));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -249,14 +260,14 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
 
   Future<void> _commitBatch() async {
     final snapshot = _snapshot;
-    if (snapshot == null || _busy) return;
+    if (snapshot == null || !_canEditFaces) return;
     final rejectIds = _rejectUncheckedAlmostCertain
         ? _uncheckedAlmostCertain(snapshot)
         : const <int>[];
     final acceptIds = _selectedFaces.toList();
     if (acceptIds.isEmpty && rejectIds.isEmpty) return;
 
-    setState(() => _busy = true);
+    setState(() => _saving = true);
     final l10n = AppLocalizations.of(context);
     try {
       final result = await ref
@@ -287,7 +298,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('$e')));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -300,7 +311,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         .toList();
     if (inBand.isEmpty) return;
 
-    setState(() => _busy = true);
+    setState(() => _saving = true);
     try {
       final result = await ref
           .read(personCollectorServiceProvider)
@@ -318,52 +329,58 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('$e')));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _mergeSelectedRadar() async {
     final snapshot = _snapshot;
-    if (snapshot == null || _selectedRadarIds.isEmpty || _busy) return;
-    setState(() => _busy = true);
+    if (snapshot == null || _selectedRadarIds.isEmpty || !_canEditFaces) return;
     final l10n = AppLocalizations.of(context);
     final repo = peopleRepositoryFor(ref, snapshot.personKind);
-    var merged = 0;
+    final targetId = widget.personId;
+    final merged = <int>{};
     String? blockedMessage;
+    String? failureMessage;
+    setState(() => _merging = true);
     try {
       for (final sourceId in _selectedRadarIds.toList()) {
         try {
-          await repo.mergePeople(
+          final saved = await repo.mergePeople(
             sourceId: sourceId,
-            targetId: widget.personId,
-            allowSharedFrames: false,
+            targetId: targetId,
+            syncFolders: false,
           );
-          merged++;
+          if (saved) merged.add(sourceId);
         } on MergeBlockedException catch (e) {
           blockedMessage ??= e.message;
         }
       }
-      final updated = await ref
-          .read(personCollectorServiceProvider)
-          .scanForPerson(widget.personId);
-      if (!mounted) return;
-      _applySnapshot(updated);
-      final msg = blockedMessage != null && merged == 0
-          ? blockedMessage
-          : blockedMessage != null
-          ? '${l10n.mergeRadarMerged(merged)} · $blockedMessage'
-          : l10n.mergeRadarMerged(merged);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(msg)));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } catch (error) {
+      debugPrint('Merge Radar failed (${error.runtimeType}).');
+      failureMessage = l10n.mergeRadarFailed;
     }
+    if (merged.isNotEmpty) {
+      // Folder sync can inspect thousands of originals or wait for Android.
+      repo.syncMergedPersonFolders(targetId);
+    }
+    if (!mounted) return;
+    setState(() {
+      _merging = false;
+      _mergedRadarIds.addAll(merged);
+      _selectedRadarIds.removeAll(merged);
+    });
+    final message = [
+      if (merged.isNotEmpty) l10n.mergeRadarMerged(merged.length),
+      ?blockedMessage,
+      ?failureMessage,
+      if (merged.isEmpty && blockedMessage == null && failureMessage == null)
+        l10n.mergeRadarUnavailable,
+    ].join('\n');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+    if (merged.isNotEmpty || failureMessage == null) unawaited(_load());
   }
 
   Future<void> _inspectCandidate(CollectCandidate c) async {
@@ -400,6 +417,11 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     final personAsync = ref.watch(personProvider(widget.personId));
     final person = personAsync.value;
     final snapshot = _snapshot;
+    final radar =
+        snapshot?.mergeRadar.where(
+          (candidate) => !_mergedRadarIds.contains(candidate.person.id),
+        ) ??
+        const <MergeRadarCandidate>[];
 
     final currentList = snapshot == null
         ? const <CollectCandidate>[]
@@ -411,7 +433,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         ? const <int>[]
         : _uncheckedAlmostCertain(snapshot);
     final canCommit =
-        !_busy &&
+        _canEditFaces &&
         snapshot != null &&
         (_selectedFaces.isNotEmpty ||
             (_rejectUncheckedAlmostCertain && uncheckedAlmost.isNotEmpty));
@@ -447,10 +469,10 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
           ),
         ],
       ),
-      body: _loading
-          ? _CollectLoading(label: l10n.smartCollectSearchingFaces)
-          : snapshot == null
-          ? RetryState(onRetry: _load)
+      body: snapshot == null
+          ? _loading
+                ? _CollectLoading(label: l10n.smartCollectSearchingFaces)
+                : RetryState(onRetry: _load)
           : CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
@@ -541,7 +563,30 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                                   },
                           ),
                         ],
-                        if (!_showBodies && snapshot.mergeRadar.isNotEmpty) ...[
+                        if (!_showBodies && _loading) ...[
+                          const SizedBox(height: 12),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(l10n.smartCollectRefreshingFaces),
+                          ),
+                          const SizedBox(height: 6),
+                          const LinearProgressIndicator(),
+                        ],
+                        if (!_showBodies && _faceLoadFailed) ...[
+                          const SizedBox(height: 12),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(l10n.smartCollectRefreshFailed),
+                          ),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton(
+                              onPressed: _busy ? null : _load,
+                              child: Text(l10n.retry),
+                            ),
+                          ),
+                        ],
+                        if (!_showBodies && radar.isNotEmpty) ...[
                           const SizedBox(height: 12),
                           Card(
                             key: const Key('collect-merge-radar'),
@@ -575,15 +620,14 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: 8),
-                                  for (final cand in snapshot.mergeRadar)
+                                  for (final cand in radar)
                                     _MergeRadarTile(
                                       candidate: cand,
                                       selected: _selectedRadarIds.contains(
                                         cand.person.id,
                                       ),
-                                      onToggle: _busy
-                                          ? null
-                                          : () => setState(() {
+                                      onToggle: _canEditFaces
+                                          ? () => setState(() {
                                               if (!_selectedRadarIds.remove(
                                                 cand.person.id,
                                               )) {
@@ -591,18 +635,26 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                                                   cand.person.id,
                                                 );
                                               }
-                                            }),
+                                            })
+                                          : null,
                                     ),
                                   const SizedBox(height: 8),
                                   FilledButton.tonalIcon(
                                     key: const Key('collect-merge-btn'),
-                                    onPressed: _selectedRadarIds.isEmpty || _busy
-                                        ? null
-                                        : _mergeSelectedRadar,
+                                    onPressed:
+                                        _canEditFaces &&
+                                            _selectedRadarIds.isNotEmpty
+                                        ? _mergeSelectedRadar
+                                        : null,
                                     icon: const Icon(Icons.merge),
-                                    label: Text(
-                                      l10n.mergeRadarButton(
-                                        _selectedRadarIds.length,
+                                    label: Semantics(
+                                      liveRegion: _merging,
+                                      child: Text(
+                                        _merging
+                                            ? l10n.mergeRadarSaving
+                                            : l10n.mergeRadarButton(
+                                                _selectedRadarIds.length,
+                                              ),
                                       ),
                                     ),
                                   ),
@@ -665,24 +717,24 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                               children: [
                                 TextButton(
                                   key: const Key('collect-select-all'),
-                                  onPressed: _busy
-                                      ? null
-                                      : () => setState(() {
+                                  onPressed: _canEditFaces
+                                      ? () => setState(() {
                                           _selectedFaces.addAll(
                                             currentList.map((c) => c.faceId),
                                           );
-                                        }),
+                                        })
+                                      : null,
                                   child: Text(l10n.selectAll),
                                 ),
                                 TextButton(
                                   key: const Key('collect-clear'),
-                                  onPressed: _busy
-                                      ? null
-                                      : () => setState(() {
+                                  onPressed: _canEditFaces
+                                      ? () => setState(() {
                                           _selectedFaces.removeAll(
                                             currentList.map((c) => c.faceId),
                                           );
-                                        }),
+                                        })
+                                      : null,
                                   child: Text(l10n.collectClearSelection),
                                 ),
                                 if (_band == CollectBand.almostCertain &&
@@ -695,13 +747,13 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                                       l10n.smartCollectRejectUnchecked,
                                     ),
                                     selected: _rejectUncheckedAlmostCertain,
-                                    onSelected: _busy
-                                        ? null
-                                        : (v) => setState(
+                                    onSelected: _canEditFaces
+                                        ? (v) => setState(
                                             () =>
                                                 _rejectUncheckedAlmostCertain =
                                                     v,
-                                          ),
+                                          )
+                                        : null,
                                   ),
                               ],
                             ),
@@ -822,13 +874,13 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                         return _CollectCandidateTile(
                           candidate: c,
                           selected: checked,
-                          onToggle: _busy
-                              ? null
-                              : () => setState(() {
+                          onToggle: _canEditFaces
+                              ? () => setState(() {
                                   if (!_selectedFaces.remove(c.faceId)) {
                                     _selectedFaces.add(c.faceId);
                                   }
-                                }),
+                                })
+                              : null,
                           onInspect: () => _inspectCandidate(c),
                         );
                       },
@@ -932,7 +984,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                               onPressed: canCommitBodies
                                   ? _commitBodyBatch
                                   : null,
-                              icon: _busy
+                              icon: _saving
                                   ? const SizedBox.square(
                                       dimension: 18,
                                       child: CircularProgressIndicator(
@@ -957,7 +1009,9 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                             Flexible(
                               child: OutlinedButton(
                                 key: const Key('collect-reject-btn'),
-                                onPressed: _busy ? null : _rejectSelectedInBand,
+                                onPressed: _canEditFaces
+                                    ? _rejectSelectedInBand
+                                    : null,
                                 child: Text(
                                   l10n.smartCollectRejectSelected(
                                     bandSelectedCount,
@@ -973,7 +1027,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                             child: FilledButton.icon(
                               key: const Key('collect-commit-btn'),
                               onPressed: canCommit ? _commitBatch : null,
-                              icon: _busy
+                              icon: _saving
                                   ? const SizedBox.square(
                                       dimension: 18,
                                       child: CircularProgressIndicator(

@@ -2632,6 +2632,18 @@ abstract class AppLocalizations {
   /// **'No suggestions'**
   String get noSuggestionsTitle;
 
+  /// No description provided for @profileLoadingSavedSuggestions.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading saved suggestions…'**
+  String get profileLoadingSavedSuggestions;
+
+  /// No description provided for @profileSuggestionsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load some suggestions.'**
+  String get profileSuggestionsLoadFailed;
+
   /// No description provided for @noUnsortedFaces.
   ///
   /// In en, this message translates to:
@@ -8380,6 +8392,18 @@ abstract class AppLocalizations {
   /// **'Looking for body matches using saved fingerprints…'**
   String get smartCollectSearchingBodies;
 
+  /// No description provided for @smartCollectRefreshingFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Refreshing face suggestions…'**
+  String get smartCollectRefreshingFaces;
+
+  /// No description provided for @smartCollectRefreshFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not refresh face suggestions.'**
+  String get smartCollectRefreshFailed;
+
   /// No description provided for @smartCollectEmpty.
   ///
   /// In en, this message translates to:
@@ -8451,6 +8475,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unnamed clusters that look like this person'**
   String get mergeRadarSubtitle;
+
+  /// No description provided for @mergeRadarSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving merge…'**
+  String get mergeRadarSaving;
+
+  /// No description provided for @mergeRadarFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the remaining merges. Try again.'**
+  String get mergeRadarFailed;
+
+  /// No description provided for @mergeRadarUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The selected clusters are no longer available.'**
+  String get mergeRadarUnavailable;
 
   /// No description provided for @mergeRadarButton.
   ///

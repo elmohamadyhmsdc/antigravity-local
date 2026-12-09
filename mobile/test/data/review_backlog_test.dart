@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'package:antigravity_mobile/data/api/dtos/grouping.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
+import 'package:antigravity_mobile/data/db/open_database.dart';
 import 'package:antigravity_mobile/data/files/file_store.dart';
 import 'package:antigravity_mobile/data/index/embedding_index.dart';
 import 'package:antigravity_mobile/data/repositories/people_repository.dart';
@@ -104,6 +106,148 @@ void main() {
         outfits: [],
       );
       expect(q.single.matchFaces.single.faceId, 3);
+    },
+  );
+
+  test(
+    'profile suggestions and decisions survive reopening the database',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('ag_saved_suggestions_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/library.db');
+      final key = List.filled(64, 'a').join();
+      final files = FileStore(dir);
+      final profiles =
+          <
+            ({
+              String kind,
+              int person,
+              int peer,
+              List<int> faces,
+              int body,
+              GroupingPlanResponse plan,
+            })
+          >[];
+
+      Future<void> withDatabase(Future<void> Function(AppDatabase) work) async {
+        final db = openEncryptedDatabase(file, key);
+        try {
+          await work(db);
+        } finally {
+          await db.close();
+        }
+      }
+
+      await withDatabase((db) async {
+        for (final kind in ['person', 'character']) {
+          final peer = await seedPerson(db, name: '$kind peer');
+          final person = await seedPerson(db, name: '$kind owner');
+          final faces = [
+            for (var i = 0; i < 3; i++) await seedFace(db, seed: i),
+          ];
+          final media = await seedMedia(db, asset: '$kind body asset');
+          final body = await seedBody(db, mediaId: media);
+          await (db.update(db.persons)..where((p) => p.id.isIn([person, peer])))
+              .write(PersonsCompanion(kind: Value(kind)));
+          await (db.update(db.faces)..where((f) => f.id.isIn(faces))).write(
+            FacesCompanion(kind: Value(kind)),
+          );
+          await (db.update(db.bodies)..where((b) => b.id.equals(body))).write(
+            BodiesCompanion(kind: Value(kind)),
+          );
+          final plan = GroupingPlanResponse(
+            mode: 'review',
+            assignments: [
+              for (final id in faces)
+                FaceAssignment(
+                  faceId: id,
+                  personId: person,
+                  score: .55,
+                  margin: .18,
+                  decision: 'suggest',
+                ),
+            ],
+            duplicates: [
+              DuplicatePeople(personA: peer, personB: person, score: .7),
+            ],
+            bodyLinks: [
+              BodyLinkPlan(
+                bodyId: body,
+                personId: person,
+                method: 'body_reid',
+                confidence: .83,
+                decision: 'suggest',
+              ),
+            ],
+          );
+          await ReviewRepository(
+            db,
+            PeopleRepository(db, files, kind: kind),
+          ).replaceAll(plan);
+          profiles.add((
+            kind: kind,
+            person: person,
+            peer: peer,
+            faces: faces,
+            body: body,
+            plan: plan,
+          ));
+        }
+      });
+
+      await withDatabase((db) async {
+        for (final p in profiles) {
+          final review = ReviewRepository(
+            db,
+            PeopleRepository(db, files, kind: p.kind),
+          );
+          expect(await review.watchMatchCountFor(p.person).first, 3);
+          final duplicates = await review.watchDuplicatesFor(p.person).first;
+          expect(
+            (duplicates.single.a.id, duplicates.single.b.id),
+            (p.peer, p.person),
+          );
+          expect(
+            (await review.watchBodyLinksFor(p.person).first).single.bodyId,
+            p.body,
+          );
+          final result = await review.answerAlbum(
+            personId: p.person,
+            faceIds: p.faces.take(2).toList(),
+            excludedFaces: {p.faces[1]},
+            bodyIds: [p.body],
+            excludedBodies: {p.body},
+          );
+          expect(result, (added: 1, rejected: 2));
+        }
+      });
+
+      await withDatabase((db) async {
+        for (final p in profiles) {
+          final review = ReviewRepository(
+            db,
+            PeopleRepository(db, files, kind: p.kind),
+          );
+          // A later grouping run must respect already saved decisions.
+          await review.replaceAll(p.plan);
+          expect(await review.watchMatchCountFor(p.person).first, 1);
+          expect(
+            (await review.matchesFor(p.person)).single.faceId,
+            p.faces.last,
+          );
+          expect(await review.watchBodyLinksFor(p.person).first, isEmpty);
+          final accepted = await (db.select(
+            db.faces,
+          )..where((f) => f.id.equals(p.faces.first))).getSingle();
+          expect(accepted.personId, p.person);
+          expect(
+            (await (db.select(
+              db.faceRejections,
+            )..where((r) => r.personId.equals(p.person))).getSingle()).faceId,
+            p.faces[1],
+          );
+        }
+      });
     },
   );
 

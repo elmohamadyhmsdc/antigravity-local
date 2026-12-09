@@ -1750,6 +1750,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noSuggestionsTitle => 'No suggestions';
 
   @override
+  String get profileLoadingSavedSuggestions => 'Loading saved suggestions…';
+
+  @override
+  String get profileSuggestionsLoadFailed => 'Could not load some suggestions.';
+
+  @override
   String get noUnsortedFaces => 'No unsorted faces';
 
   @override
@@ -5273,6 +5279,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Looking for body matches using saved fingerprints…';
 
   @override
+  String get smartCollectRefreshingFaces => 'Refreshing face suggestions…';
+
+  @override
+  String get smartCollectRefreshFailed => 'Could not refresh face suggestions.';
+
+  @override
   String get smartCollectEmpty => 'No matching faces found';
 
   @override
@@ -5328,6 +5340,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mergeRadarSubtitle =>
       'Unnamed clusters that look like this person';
+
+  @override
+  String get mergeRadarSaving => 'Saving merge…';
+
+  @override
+  String get mergeRadarFailed =>
+      'Could not save the remaining merges. Try again.';
+
+  @override
+  String get mergeRadarUnavailable =>
+      'The selected clusters are no longer available.';
 
   @override
   String mergeRadarButton(int count) {

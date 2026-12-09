@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
 import 'package:antigravity_mobile/data/repositories/media_queries.dart';
+import 'package:antigravity_mobile/data/repositories/review_repository.dart';
+import 'package:antigravity_mobile/features/people/person_detail_screen.dart';
 import 'package:antigravity_mobile/library_providers.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
@@ -307,6 +309,53 @@ void main() {
         );
         expect(find.byKey(const Key('album-review-grid')), findsNothing);
         expect(find.byKey(const Key('album-review-banner')), findsNothing);
+      },
+      session: testSession,
+    );
+
+    appTest(
+      'character Suggestions displays saved matches while duplicates load',
+      (tester, env) async {
+        final id = await seedPerson(env.db, name: 'Riko');
+        final face = await seedFace(env.db);
+        await (env.db.update(env.db.persons)..where((p) => p.id.equals(id)))
+            .write(const PersonsCompanion(kind: Value('character')));
+        await (env.db.update(env.db.faces)..where((f) => f.id.equals(face)))
+            .write(const FacesCompanion(kind: Value('character')));
+        await env.db
+            .into(env.db.reviewMatches)
+            .insert(
+              ReviewMatchesCompanion.insert(
+                faceId: Value(face),
+                personId: id,
+                score: .60,
+                margin: .2,
+                decision: 'suggest',
+              ),
+            );
+        final duplicates = Completer<List<ReviewDuplicateItem>>();
+        await env.pump(
+          tester,
+          extra: [
+            initialLocationProvider.overrideWithValue('/people/$id'),
+            personDuplicatesProvider((
+              id,
+              'character',
+            )).overrideWith((ref) => duplicates.future.asStream()),
+          ],
+        );
+        await _settle(tester);
+        await tester.tap(find.text('Identity & models'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump();
+
+        expect(find.text('1 face may be Riko'), findsOneWidget);
+        expect(find.text('Loading saved suggestions…'), findsOneWidget);
+        duplicates.complete([]);
+        await _settle(tester);
+        expect(find.text('1 face may be Riko'), findsOneWidget);
+        expect(find.text('Loading saved suggestions…'), findsNothing);
       },
       session: testSession,
     );

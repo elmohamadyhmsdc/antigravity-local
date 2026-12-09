@@ -102,23 +102,27 @@ class _AlbumReviewScreenState extends ConsumerState<AlbumReviewScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final id = widget.person.id;
+    final profile = (widget.person.id, widget.person.kind);
     final name = personName(l, widget.person);
-    final faces = ref.watch(personMatchesProvider(id));
-    final links = ref.watch(personBodyLinksProvider(id));
-    if (faces.isLoading || links.isLoading) {
+    final faces = ref.watch(personMatchesProvider(profile));
+    final links = ref.watch(personBodyLinksProvider(profile));
+    if ((faces.isLoading && !faces.hasValue) ||
+        (links.isLoading && !links.hasValue)) {
       return Scaffold(
         appBar: AppBar(title: Text(l.albumReviewTitle(name))),
         body: ReviewLoadingIndicator(label: l.reviewLoadingSuggestions),
       );
     }
-    if (faces.hasError || links.hasError) {
+    if ((faces.hasError && !faces.hasValue) ||
+        (links.hasError && !links.hasValue)) {
       return Scaffold(
         appBar: AppBar(title: Text(l.albumReviewTitle(name))),
         body: RetryState(
           onRetry: () {
-            ref.invalidate(personMatchesProvider(id));
-            ref.invalidate(personBodyLinksProvider(id));
+            if (faces.hasError) ref.invalidate(personMatchesProvider(profile));
+            if (links.hasError) {
+              ref.invalidate(personBodyLinksProvider(profile));
+            }
           },
         ),
       );
