@@ -987,9 +987,36 @@ final feedbackKeepAliveProvider = Provider<ScanKeepAlive>(
   ),
 );
 
-// ignore: omit_obvious_property_types - explicit type breaks static inference cycle with backgroundFolderSyncQueueProvider
-final Provider<DynamicAutoOrganizer> dynamicAutoOrganizerProvider =
-    Provider<DynamicAutoOrganizer>((ref) {
+final backgroundFolderSyncQueueProvider = Provider<BackgroundFolderSyncQueue>((
+  ref,
+) {
+  final directAutoOrganizer = DynamicAutoOrganizer(
+    db: ref.watch(databaseProvider),
+    organizer: ref.watch(personMediaOrganizerProvider),
+    enabled: () async =>
+        (await ref.read(appSettingsProvider).load()).autoOrganizeEnabled,
+    deferWhileScanning: (ids) {
+      final scan = ref.read(scanEngineLinkProvider).engine;
+      if (scan == null || !scan.isRunning || scan.hasLibraryAccess) {
+        return false;
+      }
+      scan.deferOrganization(ids);
+      return true;
+    },
+  );
+  final queue = BackgroundFolderSyncQueue(
+    db: ref.watch(databaseProvider),
+    autoOrganizer: directAutoOrganizer,
+    keepAlive: ref.watch(folderSyncKeepAliveProvider),
+    isScanRunning: () =>
+        ref.read(scanEngineLinkProvider).engine?.isRunning == true,
+  );
+  ref.onDispose(queue.dispose);
+  return queue;
+});
+
+final dynamicAutoOrganizerProvider = Provider<DynamicAutoOrganizer>((ref) {
+  final queue = ref.watch(backgroundFolderSyncQueueProvider);
   return DynamicAutoOrganizer(
     db: ref.watch(databaseProvider),
     organizer: ref.watch(personMediaOrganizerProvider),
@@ -1005,29 +1032,9 @@ final Provider<DynamicAutoOrganizer> dynamicAutoOrganizerProvider =
       scan.deferOrganization(ids);
       return true;
     },
-    enqueueMediaHandler: (ids) async {
-      if (!ref.mounted) return;
-      await ref.read(backgroundFolderSyncQueueProvider).enqueueMedia(ids);
-    },
-    enqueuePeopleHandler: (ids) async {
-      if (!ref.mounted) return;
-      await ref.read(backgroundFolderSyncQueueProvider).enqueuePeople(ids);
-    },
+    enqueueMediaHandler: queue.enqueueMedia,
+    enqueuePeopleHandler: queue.enqueuePeople,
   );
-});
-
-// ignore: omit_obvious_property_types - explicit type breaks static inference cycle with dynamicAutoOrganizerProvider
-final Provider<BackgroundFolderSyncQueue> backgroundFolderSyncQueueProvider =
-    Provider<BackgroundFolderSyncQueue>((ref) {
-  final queue = BackgroundFolderSyncQueue(
-    db: ref.watch(databaseProvider),
-    autoOrganizer: ref.watch(dynamicAutoOrganizerProvider),
-    keepAlive: ref.watch(folderSyncKeepAliveProvider),
-    isScanRunning: () =>
-        ref.read(scanEngineLinkProvider).engine?.isRunning == true,
-  );
-  ref.onDispose(queue.dispose);
-  return queue;
 });
 
 final bodyLinkGuardProvider = Provider<BodyLinkGuard>((ref) {

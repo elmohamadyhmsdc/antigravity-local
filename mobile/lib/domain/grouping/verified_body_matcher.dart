@@ -933,17 +933,32 @@ Future<List<_ScoredBodyMatch>> _runEvaluateBodies({
   required Map<String, Set<int>> framePeople,
   int? targetPersonId,
   int sessionWindowMs = bodySessionWindowMs,
-}) => Isolate.run(
-  () => _evaluateBodiesIsolate(
-    profiles: profiles,
-    candidates: candidates,
-    allEvents: allEvents,
-    videoOwners: videoOwners,
-    framePeople: framePeople,
-    targetPersonId: targetPersonId,
-    sessionWindowMs: sessionWindowMs,
-  ),
-);
+}) {
+  if (candidates.length * profiles.length <= 200) {
+    return Future.value(
+      _evaluateBodiesIsolate(
+        profiles: profiles,
+        candidates: candidates,
+        allEvents: allEvents,
+        videoOwners: videoOwners,
+        framePeople: framePeople,
+        targetPersonId: targetPersonId,
+        sessionWindowMs: sessionWindowMs,
+      ),
+    );
+  }
+  return Isolate.run(
+    () => _evaluateBodiesIsolate(
+      profiles: profiles,
+      candidates: candidates,
+      allEvents: allEvents,
+      videoOwners: videoOwners,
+      framePeople: framePeople,
+      targetPersonId: targetPersonId,
+      sessionWindowMs: sessionWindowMs,
+    ),
+  );
+}
 
 class _RawAnchorBodyRow {
   const _RawAnchorBodyRow({

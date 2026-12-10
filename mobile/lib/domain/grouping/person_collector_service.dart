@@ -1587,12 +1587,10 @@ class PersonCollectorService {
     final cacheKey = '$personId:$maxCandidates';
     final idx = index;
     int? indexSize;
-    if (v2VectorsByFaceId == null &&
-        _snapshotCache.containsKey(cacheKey) &&
-        idx != null &&
-        kind == 'person') {
+    if (v2VectorsByFaceId == null && idx != null && kind == 'person') {
       indexSize = await idx.size();
     }
+    final initialIndexSize = indexSize;
     final stampInfo = await _computeSnapshotStamp(
       personId: personId,
       kind: kind,
@@ -1651,7 +1649,7 @@ class PersonCollectorService {
         final finalIdxSize = (idx != null && kind == 'person')
             ? (indexSize ?? await idx.size())
             : null;
-        final finalStamp = finalIdxSize == indexSize
+        final finalStamp = finalIdxSize == initialIndexSize
             ? stampInfo.stamp
             : (await _computeSnapshotStamp(
                 personId: personId,
@@ -1869,7 +1867,7 @@ class PersonCollectorService {
       final finalIdxSize = (idx != null && kind == 'person')
           ? (indexSize ?? await idx.size())
           : null;
-      final finalStamp = finalIdxSize == indexSize
+      final finalStamp = finalIdxSize == initialIndexSize
           ? stampInfo.stamp
           : (await _computeSnapshotStamp(
               personId: personId,

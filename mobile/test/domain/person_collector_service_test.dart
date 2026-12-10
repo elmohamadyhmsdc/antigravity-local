@@ -748,7 +748,7 @@ void main() {
           FacesCompanion.insert(
             personId: Value(personId),
             kind: const Value('character'),
-            modelId: 'ccip@1',
+            modelId: characterEmbeddingModelId,
             embedding: embeddingToBlob(vec),
             qualityScore: 0.9,
             qualityVersion: 2,
