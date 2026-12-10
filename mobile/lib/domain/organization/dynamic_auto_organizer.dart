@@ -30,8 +30,10 @@ class DynamicAutoOrganizer {
   final MasterPersonResolver masterResolver;
   final Future<bool> Function()? enabled;
   final bool Function(Iterable<int> mediaIds)? deferWhileScanning;
-  final Future<void> Function(Iterable<int> mediaIds)? enqueueMediaHandler;
-  final Future<void> Function(Iterable<int> personIds)? enqueuePeopleHandler;
+  final Future<void> Function(Iterable<int> mediaIds, {bool startDrain})?
+      enqueueMediaHandler;
+  final Future<void> Function(Iterable<int> personIds, {bool startDrain})?
+      enqueuePeopleHandler;
 
   Future<bool> isEnabled() async => await enabled?.call() ?? true;
 
@@ -44,11 +46,13 @@ class DynamicAutoOrganizer {
   Future<void> enqueueMedia(Iterable<int> mediaIds) async {
     final ids = mediaIds.toSet();
     if (ids.isEmpty) return;
+    final deferred = deferWhileScanning?.call(ids) ?? false;
     final handler = enqueueMediaHandler;
     if (handler != null) {
-      await handler(ids);
+      await handler(ids, startDrain: !deferred);
       return;
     }
+    if (deferred) return;
     if (ids.length == 1) {
       await syncMedia(ids.first);
     } else {
@@ -64,6 +68,18 @@ class DynamicAutoOrganizer {
   Future<void> enqueuePeopleFolders(Iterable<int> personIds) async {
     final ids = personIds.toSet();
     if (ids.isEmpty) return;
+    if (deferWhileScanning?.call(const <int>[]) ?? false) {
+      final named = await organizer.namedPersonIds();
+      final eligible = ids.where(named.contains).toList();
+      if (eligible.isNotEmpty) {
+        final mediaIds = await organizer.mediaForPeople(eligible);
+        if (mediaIds.isNotEmpty) {
+          deferWhileScanning!(mediaIds);
+          await enqueueMediaHandler?.call(mediaIds, startDrain: false);
+        }
+      }
+      return;
+    }
     final handler = enqueuePeopleHandler;
     if (handler != null) {
       await handler(ids);

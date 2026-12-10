@@ -63,25 +63,34 @@ class BackgroundFolderSyncQueue {
     );
   }
 
-  /// Persists [mediaIds] for background folder sync and immediately triggers a drain.
-  Future<void> enqueueMedia(Iterable<int> mediaIds) async {
+  /// Persists [mediaIds] for background folder sync and triggers a drain unless
+  /// [startDrain] is false (e.g. when an active scan already took ownership).
+  Future<void> enqueueMedia(
+    Iterable<int> mediaIds, {
+    bool startDrain = true,
+  }) async {
     if (_disposed) return;
     final ids = mediaIds.toSet();
     if (ids.isEmpty) return;
     await _mutateState((s) => s.mediaIds.addAll(ids));
-    unawaited(drain());
+    if (startDrain) unawaited(drain());
   }
 
   /// Persists [personId] for background folder sync and immediately triggers a drain.
-  Future<void> enqueuePerson(int personId) => enqueuePeople([personId]);
+  Future<void> enqueuePerson(int personId, {bool startDrain = true}) =>
+      enqueuePeople([personId], startDrain: startDrain);
 
-  /// Persists [personIds] for background folder sync and immediately triggers a drain.
-  Future<void> enqueuePeople(Iterable<int> personIds) async {
+  /// Persists [personIds] for background folder sync and triggers a drain unless
+  /// [startDrain] is false.
+  Future<void> enqueuePeople(
+    Iterable<int> personIds, {
+    bool startDrain = true,
+  }) async {
     if (_disposed) return;
     final ids = personIds.toSet();
     if (ids.isEmpty) return;
     await _mutateState((s) => s.personIds.addAll(ids));
-    unawaited(drain());
+    if (startDrain) unawaited(drain());
   }
 
   /// Called at app startup and after a scan completes to finish any folder syncs
