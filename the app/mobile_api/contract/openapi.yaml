@@ -408,6 +408,36 @@ paths:
         "413": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 
+  /v1/analyze/pose_semantics:
+    post:
+      summary: Compute batched Florence-2 semantic pose tags and short summaries from body crops
+      description: |
+        Accepts 1 to 16 body crop images. Runs Florence-2 inside the persistent `venv_ai` subprocess.
+        Returns 409 `model_missing` when Florence-2 weights or `venv_ai` are absent on the PC, and 503 `gpu_busy` while a heavy job runs.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [crops]
+              properties:
+                crops:
+                  type: array
+                  minItems: 1
+                  maxItems: 16
+                  items: { type: string, format: binary }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalyzePoseSemanticsResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /v1/actions/match:
     post:
       summary: Stateless CPU ranking of sampled photo configurations or video pose sequences
@@ -839,6 +869,10 @@ components:
               type: boolean
               default: false
               description: "Unified Reface accepts phone-owned .dfm blobs via inputs.dfm."
+            pose_semantics:
+              type: boolean
+              default: false
+              description: "Florence-2 semantic pose & surface extractor is ready via venv_ai."
         restorers:
           type: array
           items: { type: string }
@@ -1266,6 +1300,28 @@ components:
           items:
             oneOf:
               - { $ref: "#/components/schemas/Embedding" }
+              - { type: "null" }
+
+    PoseSemanticsBody:
+      type: object
+      required: [tags, summary]
+      properties:
+        tags:
+          type: array
+          items: { type: string }
+        summary: { type: string }
+
+    AnalyzePoseSemanticsResponse:
+      type: object
+      required: [model_version, bodies]
+      properties:
+        model_version: { type: integer, minimum: 1 }
+        bodies:
+          type: array
+          maxItems: 16
+          items:
+            oneOf:
+              - { $ref: "#/components/schemas/PoseSemanticsBody" }
               - { type: "null" }
 
     Body:

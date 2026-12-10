@@ -7,6 +7,7 @@
 ///   the database is only touched on the calling isolate.
 library;
 
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -30,6 +31,9 @@ typedef _Job = ({
   int? h,
   String? extent,
   double? yaw,
+  double? pitch,
+  bool exposedChest,
+  bool exposedButtocks,
 });
 typedef _Built = ({
   int id,
@@ -37,6 +41,7 @@ typedef _Built = ({
   int mask,
   String scaleSource,
   String tags,
+  List<String> tagList,
 });
 
 String encodeTags(Iterable<String> tags) {
@@ -58,6 +63,7 @@ List<_Built> _build(List<_Job> jobs) {
       j.h,
       extent: j.extent,
       faceYaw: j.yaw,
+      facePitch: j.pitch,
     );
     if (pose == null) {
       out.add((
@@ -66,16 +72,24 @@ List<_Built> _build(List<_Job> jobs) {
         mask: 0,
         scaleSource: '',
         tags: '',
+        tagList: const [],
       ));
       continue;
     }
     final feature = buildPoseFeature(pose);
+    final tagSet = detailedPoseTags(
+      pose,
+      exposedChest: j.exposedChest,
+      exposedButtocks: j.exposedButtocks,
+    );
+    final tagList = tagSet.toList()..sort();
     out.add((
       id: j.id,
       feature: feature == null ? Uint8List(0) : feature.toBlob(),
       mask: feature?.mask ?? 0,
       scaleSource: feature?.scaleSource ?? '',
-      tags: encodeTags(tierATags(pose)),
+      tags: tagList.isEmpty ? '' : ',${tagList.join(',')},',
+      tagList: tagList,
     ));
   }
   return out;
@@ -181,16 +195,37 @@ class PoseIndex {
           .read<int>('n');
 
   /// Builds the missing / outdated rows, [batch] at a time, until none is left or [shouldContinue]
-  /// turns false. Returns how many rows were written.
+  /// turns false. Preserves `source = 'ai'` rows in `body_pose_tags`. Returns how many rows were written.
   Future<int> rebuild({
-    int batch = 400,
+    int batch = 800,
+    void Function(int done, int total)? onProgress,
     bool Function()? shouldContinue,
   }) async {
+    final total = onProgress == null ? 0 : await pending();
     var written = 0;
     while (shouldContinue?.call() ?? true) {
       final rows = await _db
           .customSelect(
-            '''SELECT b.id, b.kpts, b.extent, m.width, m.height, f.yaw
+            '''SELECT b.id, b.kpts, b.extent, m.width, m.height, f.yaw, f.pitch,
+                      EXISTS(
+                        SELECT 1 FROM sensitive_regions sr
+                        WHERE sr.body_id = b.id AND sr.exposed = 1
+                          AND COALESCE(sr.user_state, '') != 'dismissed'
+                          AND (
+                            UPPER(sr.label) LIKE '%BREAST%'
+                            OR UPPER(sr.label) LIKE '%CHEST%'
+                            OR UPPER(sr.label) LIKE '%BELLY%'
+                          )
+                      ) AS exposed_chest,
+                      EXISTS(
+                        SELECT 1 FROM sensitive_regions sr
+                        WHERE sr.body_id = b.id AND sr.exposed = 1
+                          AND COALESCE(sr.user_state, '') != 'dismissed'
+                          AND (
+                            UPPER(sr.label) LIKE '%BUTTOCKS%'
+                            OR UPPER(sr.label) LIKE '%ANUS%'
+                          )
+                      ) AS exposed_buttocks
                FROM bodies b JOIN media m ON m.id = b.media_id LEFT JOIN faces f ON f.id = b.face_id
                WHERE b.hidden = 0 AND b.kind = 'person' AND b.kpts IS NOT NULL
                  AND NOT EXISTS (SELECT 1 FROM body_pose_features x WHERE x.body_id = b.id AND x.version = ?)
@@ -199,7 +234,13 @@ class PoseIndex {
               Variable.withInt(poseRulesVersion),
               Variable.withInt(batch),
             ],
-            readsFrom: {_db.bodies, _db.media, _db.faces, _db.bodyPoseFeatures},
+            readsFrom: {
+              _db.bodies,
+              _db.media,
+              _db.faces,
+              _db.bodyPoseFeatures,
+              _db.sensitiveRegions,
+            },
           )
           .get();
       if (rows.isEmpty) break;
@@ -212,76 +253,337 @@ class PoseIndex {
             h: r.readNullable<int>('height'),
             extent: r.readNullable<String>('extent'),
             yaw: r.readNullable<double>('yaw'),
+            pitch: r.readNullable<double>('pitch'),
+            exposedChest: r.read<int>('exposed_chest') != 0,
+            exposedButtocks: r.read<int>('exposed_buttocks') != 0,
           ),
       ];
       final built = await _buildIsolated(jobs);
-      await _db.batch((b) {
+      await _db.transaction(() async {
+        await _db.batch((b) {
+          for (final x in built) {
+            b.insert(
+              _db.bodyPoseFeatures,
+              BodyPoseFeaturesCompanion.insert(
+                bodyId: Value(x.id),
+                version: poseRulesVersion,
+                feature: x.feature,
+                visibleMask: x.mask,
+                scaleSource: x.scaleSource,
+                tags: Value(x.tags),
+              ),
+              mode: InsertMode.insertOrReplace,
+            );
+          }
+        });
+        for (var i = 0; i < built.length; i += 400) {
+          final slice = built.sublist(i, i + 400 > built.length ? built.length : i + 400);
+          final placeholders = List.filled(slice.length, '?').join(',');
+          await _db.customStatement(
+            "DELETE FROM body_pose_tags WHERE source = 'geo' AND body_id IN ($placeholders)",
+            [for (final x in slice) x.id],
+          );
+        }
+        final pairs = <(int, String)>[];
         for (final x in built) {
-          b.insert(
-            _db.bodyPoseFeatures,
-            BodyPoseFeaturesCompanion.insert(
-              bodyId: Value(x.id),
-              version: poseRulesVersion,
-              feature: x.feature,
-              visibleMask: x.mask,
-              scaleSource: x.scaleSource,
-              tags: Value(x.tags),
-            ),
-            mode: InsertMode.insertOrReplace,
+          for (final t in x.tagList) {
+            pairs.add((x.id, t));
+          }
+        }
+        for (var i = 0; i < pairs.length; i += 200) {
+          final chunk = pairs.sublist(i, i + 200 > pairs.length ? pairs.length : i + 200);
+          final tuples = List.filled(chunk.length, "(?, ?, 'geo')").join(',');
+          await _db.customStatement(
+            'INSERT OR IGNORE INTO body_pose_tags (body_id, tag, source) VALUES $tuples',
+            [for (final p in chunk) ...[p.$1, p.$2]],
           );
         }
       });
       written += built.length;
+      onProgress?.call(written, total);
     }
+    await _syncAiTagsFromSemantics();
     return written;
   }
 
-  /// Drops the cached row of a body whose keypoints were rewritten.
-  Future<void> invalidate(int bodyId) => (_db.delete(
-    _db.bodyPoseFeatures,
-  )..where((x) => x.bodyId.equals(bodyId))).go();
+  /// Hydrates `source = 'ai'` rows in `body_pose_tags` from `body_pose_semantics`
+  /// when semantics exist without corresponding `body_pose_tags` rows (e.g. after `.agbackup` restore).
+  Future<void> _syncAiTagsFromSemantics() async {
+    final pendingAi = await _db
+        .customSelect('''
+          SELECT s.body_id, s.tags_json
+          FROM body_pose_semantics s
+          JOIN bodies b ON b.id = s.body_id
+          WHERE s.version >= 1
+            AND s.tags_json != '[]'
+            AND b.hidden = 0
+            AND NOT EXISTS (
+              SELECT 1 FROM body_pose_tags t
+              WHERE t.body_id = s.body_id AND t.source = 'ai'
+            )
+        ''')
+        .get();
+    if (pendingAi.isEmpty) return;
+    final pairs = <(int, String)>[];
+    for (final r in pendingAi) {
+      final bodyId = r.read<int>('body_id');
+      try {
+        final decoded = jsonDecode(r.read<String>('tags_json'));
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is String && item.isNotEmpty) {
+              pairs.add((bodyId, item));
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    if (pairs.isEmpty) return;
+    await _db.transaction(() async {
+      for (var i = 0; i < pairs.length; i += 200) {
+        final chunk = pairs.sublist(i, i + 200 > pairs.length ? pairs.length : i + 200);
+        final tuples = List.filled(chunk.length, "(?, ?, 'ai')").join(',');
+        await _db.customStatement(
+          'INSERT OR IGNORE INTO body_pose_tags (body_id, tag, source) VALUES $tuples',
+          [for (final p in chunk) ...[p.$1, p.$2]],
+        );
+      }
+    });
+  }
 
-  /// Bodies carrying a Tier-A [tag] (optionally one person's), newest first.
+  /// Drops the cached row of a body whose keypoints were rewritten (preserves `'ai'` tags).
+  Future<void> invalidate(int bodyId) async {
+    await (_db.delete(
+      _db.bodyPoseFeatures,
+    )..where((x) => x.bodyId.equals(bodyId))).go();
+    await _db.customStatement(
+      "DELETE FROM body_pose_tags WHERE body_id = ? AND source = 'geo'",
+      [bodyId],
+    );
+  }
+
+  static const _allFoursTagsSql = "('all_fours','ai_all_fours')";
+  static const _lyingTagsSql =
+      "('lying','lying_propped','ai_lying_back','ai_lying_stomach','ai_lying_side')";
+  static const _lowBendingTagsSql =
+      "('all_fours','ai_all_fours','squatting','kneeling','bent','bent_forward','bent_deep','ai_kneeling','ai_squatting','ai_bending_over')";
+  static const _sittingTagsSql =
+      "('sitting','sitting_reclined','ai_sitting_floor')";
+  static const _standingTagsSql =
+      "('standing','standing_stride','standing_one_leg')";
+
+  static String? _familySqlClause(String? family) {
+    if (family == null || family.isEmpty) return null;
+    switch (family) {
+      case 'standing':
+        return "(EXISTS (SELECT 1 FROM body_pose_tags tf WHERE tf.body_id = b.id AND tf.tag IN $_standingTagsSql) "
+            "AND NOT EXISTS (SELECT 1 FROM body_pose_tags tx WHERE tx.body_id = b.id AND tx.tag IN "
+            "('sitting','sitting_reclined','ai_sitting_floor','lying','lying_propped','ai_lying_back','ai_lying_stomach','ai_lying_side','all_fours','ai_all_fours','squatting','kneeling','bent','bent_forward','bent_deep','ai_kneeling','ai_squatting','ai_bending_over')))";
+      case 'sitting':
+        return "(EXISTS (SELECT 1 FROM body_pose_tags tf WHERE tf.body_id = b.id AND tf.tag IN $_sittingTagsSql) "
+            "AND NOT EXISTS (SELECT 1 FROM body_pose_tags tx WHERE tx.body_id = b.id AND tx.tag IN "
+            "('lying','lying_propped','ai_lying_back','ai_lying_stomach','ai_lying_side','all_fours','ai_all_fours','squatting','kneeling','bent','bent_forward','bent_deep','ai_kneeling','ai_squatting','ai_bending_over')))";
+      case 'lying':
+        return "(EXISTS (SELECT 1 FROM body_pose_tags tf WHERE tf.body_id = b.id AND tf.tag IN $_lyingTagsSql) "
+            "AND NOT EXISTS (SELECT 1 FROM body_pose_tags taf WHERE taf.body_id = b.id AND taf.tag IN $_allFoursTagsSql))";
+      case 'low_bending':
+        return "(EXISTS (SELECT 1 FROM body_pose_tags tf WHERE tf.body_id = b.id AND tf.tag IN $_lowBendingTagsSql) "
+            "AND (EXISTS (SELECT 1 FROM body_pose_tags taf WHERE taf.body_id = b.id AND taf.tag IN $_allFoursTagsSql) "
+            "OR NOT EXISTS (SELECT 1 FROM body_pose_tags tly WHERE tly.body_id = b.id AND tly.tag IN $_lyingTagsSql)))";
+      case 'other':
+        return "EXISTS (SELECT 1 FROM body_pose_features bpf WHERE bpf.body_id = b.id AND bpf.visible_mask > 0) "
+            "AND NOT EXISTS (SELECT 1 FROM body_pose_tags tf WHERE tf.body_id = b.id AND tf.tag IN "
+            "('standing','standing_stride','standing_one_leg','sitting','sitting_reclined','ai_sitting_floor','lying','lying_propped','ai_lying_back','ai_lying_stomach','ai_lying_side','all_fours','ai_all_fours','squatting','kneeling','bent','bent_forward','bent_deep','ai_kneeling','ai_squatting','ai_bending_over'))";
+      default:
+        return null;
+    }
+  }
+
+  ({String whereSql, List<Variable> vars}) _buildBodyFilter({
+    Set<String> tags = const {},
+    String? family,
+    String? textQuery,
+    int? personId,
+  }) {
+    final clauses = <String>["b.hidden = 0", "b.kind = 'person'"];
+    final vars = <Variable>[];
+    if (personId != null) {
+      clauses.add('COALESCE(f.person_id, b.person_id) = ?');
+      vars.add(Variable.withInt(personId));
+    }
+    final famClause = _familySqlClause(family);
+    if (famClause != null) {
+      clauses.add(famClause);
+    }
+    for (final tag in tags) {
+      clauses.add(
+        'EXISTS (SELECT 1 FROM body_pose_tags bt WHERE bt.body_id = b.id AND bt.tag = ?)',
+      );
+      vars.add(Variable.withString(tag));
+    }
+    final trimmed = textQuery?.trim().toLowerCase() ?? '';
+    if (trimmed.isNotEmpty) {
+      final escaped = trimmed
+          .replaceAll(r'\', r'\\')
+          .replaceAll('%', r'\%')
+          .replaceAll('_', r'\_');
+      final pattern = '%$escaped%';
+      clauses.add('''(
+        EXISTS (SELECT 1 FROM body_pose_semantics s WHERE s.body_id = b.id AND LOWER(s.summary) LIKE ? ESCAPE '\\')
+        OR EXISTS (SELECT 1 FROM body_pose_tags tq WHERE tq.body_id = b.id AND LOWER(tq.tag) LIKE ? ESCAPE '\\')
+      )''');
+      vars.add(Variable.withString(pattern));
+      vars.add(Variable.withString(pattern));
+    }
+    return (whereSql: clauses.join(' AND '), vars: vars);
+  }
+
+  /// Indexed multi-filter AND query with exact total count and pagination (zero 400 cap).
+  Future<({List<int> ids, int total})> queryBodies({
+    Set<String> tags = const {},
+    String? family,
+    String? textQuery,
+    int? personId,
+    int limit = 60,
+    int offset = 0,
+  }) async {
+    final filter = _buildBodyFilter(
+      tags: tags,
+      family: family,
+      textQuery: textQuery,
+      personId: personId,
+    );
+    final reads = <ResultSetImplementation<dynamic, dynamic>>{
+      _db.bodies,
+      _db.faces,
+      _db.bodyPoseFeatures,
+    };
+    final countRow = await _db
+        .customSelect(
+          '''SELECT COUNT(*) AS n
+             FROM bodies b
+             LEFT JOIN faces f ON f.id = b.face_id
+             WHERE ${filter.whereSql}''',
+          variables: filter.vars,
+          readsFrom: reads,
+        )
+        .getSingle();
+    final total = countRow.read<int>('n');
+    if (total == 0) return (ids: const <int>[], total: 0);
+
+    final rows = await _db
+        .customSelect(
+          '''SELECT b.id
+             FROM bodies b
+             LEFT JOIN faces f ON f.id = b.face_id
+             WHERE ${filter.whereSql}
+             ORDER BY b.id DESC
+             LIMIT ? OFFSET ?''',
+          variables: [
+            ...filter.vars,
+            Variable.withInt(limit),
+            Variable.withInt(offset),
+          ],
+          readsFrom: reads,
+        )
+        .get();
+    return (ids: [for (final r in rows) r.read<int>('id')], total: total);
+  }
+
+  /// Bodies carrying [tag] (optionally one person's), newest first.
   Future<List<int>> bodiesWithTag(
     String tag, {
     int? personId,
     int limit = 500,
   }) async {
-    final rows = await _db
-        .customSelect(
-          '''SELECT x.body_id FROM body_pose_features x JOIN bodies b ON b.id = x.body_id
-             LEFT JOIN faces f ON f.id = b.face_id
-             WHERE b.hidden = 0 AND b.kind = 'person' AND x.tags LIKE ? ${personId == null ? '' : 'AND COALESCE(f.person_id, b.person_id) = ?'}
-             ORDER BY x.body_id DESC LIMIT ?''',
-          variables: [
-            Variable.withString('%,$tag,%'),
-            if (personId != null) Variable.withInt(personId),
-            Variable.withInt(limit),
-          ],
-          readsFrom: {_db.bodyPoseFeatures, _db.bodies, _db.faces},
-        )
-        .get();
-    return [for (final r in rows) r.read<int>('body_id')];
+    final res = await queryBodies(
+      tags: {tag},
+      personId: personId,
+      limit: limit,
+    );
+    return res.ids;
   }
 
-  /// Count of bodies per Tier-A tag (for the chips).
-  Future<Map<String, int>> tagCounts({int? personId}) async {
+  /// Faceted co-occurrence tag counts via indexed `GROUP BY` on `body_pose_tags`.
+  Future<Map<String, int>> tagCounts({
+    Set<String> activeTags = const {},
+    String? family,
+    int? personId,
+  }) async {
+    final filter = _buildBodyFilter(
+      tags: activeTags,
+      family: family,
+      personId: personId,
+    );
     final rows = await _db
         .customSelect(
-          '''SELECT x.tags FROM body_pose_features x JOIN bodies b ON b.id = x.body_id
+          '''SELECT t.tag, COUNT(DISTINCT t.body_id) AS n
+             FROM body_pose_tags t
+             JOIN bodies b ON b.id = t.body_id
              LEFT JOIN faces f ON f.id = b.face_id
-             WHERE b.hidden = 0 AND b.kind = 'person' AND x.tags != '' ${personId == null ? '' : 'AND COALESCE(f.person_id, b.person_id) = ?'}''',
-          variables: [if (personId != null) Variable.withInt(personId)],
-          readsFrom: {_db.bodyPoseFeatures, _db.bodies, _db.faces},
+             WHERE ${filter.whereSql}
+             GROUP BY t.tag''',
+          variables: filter.vars,
+          readsFrom: {_db.bodies, _db.faces, _db.bodyPoseFeatures},
         )
         .get();
+    return {
+      for (final r in rows) r.read<String>('tag'): r.read<int>('n'),
+    };
+  }
+
+  /// Counts per major position family (`standing`, `sitting`, `lying`, `low_bending`, `other`).
+  Future<Map<String, int>> familyCounts({int? personId}) async {
     final counts = <String, int>{};
-    for (final r in rows) {
-      for (final t in decodeTags(r.read<String>('tags'))) {
-        counts[t] = (counts[t] ?? 0) + 1;
-      }
+    for (final fam in PoseFamily.values) {
+      final filter = _buildBodyFilter(family: fam.id, personId: personId);
+      final row = await _db
+          .customSelect(
+            '''SELECT COUNT(*) AS n
+               FROM bodies b
+               LEFT JOIN faces f ON f.id = b.face_id
+               WHERE ${filter.whereSql}''',
+            variables: filter.vars,
+            readsFrom: {_db.bodies, _db.faces, _db.bodyPoseFeatures},
+          )
+          .getSingle();
+      counts[fam.id] = row.read<int>('n');
     }
     return counts;
+  }
+
+  /// Up to [sampleLimit] sample crop paths + total count per family.
+  Future<Map<String, ({int count, List<String> cropPaths})>> familySampleCrops({
+    int? personId,
+    int sampleLimit = 4,
+  }) async {
+    final counts = await familyCounts(personId: personId);
+    final out = <String, ({int count, List<String> cropPaths})>{};
+    for (final fam in PoseFamily.values) {
+      final count = counts[fam.id] ?? 0;
+      if (count == 0) {
+        out[fam.id] = (count: 0, cropPaths: const []);
+        continue;
+      }
+      final filter = _buildBodyFilter(family: fam.id, personId: personId);
+      final rows = await _db
+          .customSelect(
+            '''SELECT b.crop_path
+               FROM bodies b
+               LEFT JOIN faces f ON f.id = b.face_id
+               WHERE ${filter.whereSql} AND b.crop_path IS NOT NULL AND b.crop_path != ''
+               ORDER BY b.id DESC
+               LIMIT ?''',
+            variables: [...filter.vars, Variable.withInt(sampleLimit)],
+            readsFrom: {_db.bodies, _db.faces, _db.bodyPoseFeatures},
+          )
+          .get();
+      out[fam.id] = (
+        count: count,
+        cropPaths: [for (final r in rows) r.read<String>('crop_path')],
+      );
+    }
+    return out;
   }
 
   /// The [limit] bodies whose pose looks most like [bodyId]'s, best first (ranked by

@@ -48,7 +48,7 @@ def rotated(pts):
     return {i: (1500 - y, x) for i, (x, y) in pts.items()}
 
 
-def pose(pts, extent="full", yaw=None, hidden=(), faint=()):
+def pose(pts, extent="full", yaw=None, pitch=None, hidden=(), faint=()):
     rows = []
     for i in range(17):
         if i in pts:
@@ -56,7 +56,7 @@ def pose(pts, extent="full", yaw=None, hidden=(), faint=()):
             rows.append([pts[i][0], pts[i][1], score])
         else:
             rows.append([0, 0, 0])
-    return pf.Pose(rows, extent, yaw)
+    return pf.Pose(rows, extent, yaw, face_pitch=pitch)
 
 
 def cases():
@@ -94,6 +94,36 @@ def test_hand_written_expectations():
     p = pose(rotated(standing()))
     check("lying" in pf.tier_a_tags(p) and "lying" not in pf.tier_a_tags(p, guard_rotated_standing=True),
           "the guard recognises a sideways standing photo")
+
+
+@test
+def test_detailed_pose_rules():
+    s = standing()
+    check({"standing", "standing_straight", "frontal", "arms_down", "extent_full"}.issubset(
+        pf.detailed_pose_tags(pose(s))), "straight standing")
+    wide = moved(s, {13: (620, 1050), 14: (380, 1050), 15: (660, 1300), 16: (340, 1300)})
+    check({"standing", "standing_wide", "legs_apart"}.issubset(pf.detailed_pose_tags(pose(wide))), "wide standing")
+    stride = moved(s, {13: (720, 1000), 15: (740, 1280), 16: (380, 1300)})
+    check("standing_stride" in pf.detailed_pose_tags(pose(stride)), "stride")
+    squat = moved(s, {13: (680, 780), 14: (320, 780), 15: (580, 960), 16: (420, 960)})
+    check("squatting" in pf.detailed_pose_tags(pose(squat)), "squatting")
+    kneel = moved(s, {13: (560, 1080), 14: (440, 1080), 15: (780, 1040), 16: (660, 1040)})
+    check("kneeling" in pf.detailed_pose_tags(pose(kneel)), "kneeling")
+    supine = pose(rotated(s), yaw=0)
+    check("lying_supine" in pf.detailed_pose_tags(supine, exposed_chest=True), "supine")
+    prone = pose(rotated(s), faint=(0, 1, 2))
+    check("lying_prone" in pf.detailed_pose_tags(prone, exposed_buttocks=True), "prone")
+    check("three_quarter" in pf.detailed_pose_tags(pose(s, yaw=38)), "three_quarter")
+    check("profile_left" in pf.detailed_pose_tags(pose(s, yaw=-75)), "profile_left")
+    check("profile_right" in pf.detailed_pose_tags(pose(s, yaw=75)), "profile_right")
+    behind = moved(s, {7: (780, 320), 8: (220, 320), 9: (560, 290), 10: (440, 290)})
+    check({"hands_behind_head", "hand_to_face"}.issubset(pf.detailed_pose_tags(pose(behind))), "hands_behind_head")
+    crossed = moved(s, {7: (700, 560), 8: (300, 560), 9: (380, 540), 10: (620, 540)})
+    check("arms_crossed" in pf.detailed_pose_tags(pose(crossed)), "arms_crossed")
+    arched = pose(moved(s, {7: (680, 460), 8: (320, 460), 9: (660, 600), 10: (340, 600)}), pitch=24)
+    check("arched_back" in pf.detailed_pose_tags(arched), "arched_back")
+    check("arched_back" not in pf.detailed_pose_tags(pose(s, pitch=20)), "plain standing looking up != arched_back")
+    check("extent_closeup" in pf.detailed_pose_tags(pose(s, extent="partial")), "closeup")
 
 
 @test
@@ -156,6 +186,7 @@ def golden():
             "extent": p.extent, "face_yaw": p.face_yaw,
             "points": [[round(float(v), 3) for v in row] for row in p.p],
             "tags": sorted(expected),
+            "detailed_tags": sorted(pf.detailed_pose_tags(p)),
             "feature": None if f is None else {"scale_source": f.scale_source, "mask": f.mask,
                                                "data": [round(float(v), 5) for v in f.data]},
         }

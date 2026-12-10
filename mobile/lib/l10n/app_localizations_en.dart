@@ -6075,6 +6075,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityUpgradingBodies => 'Upgrading bodies';
 
   @override
+  String get activityUpgradingPositions => 'Analyzing positions';
+
+  @override
   String get magicOrganizeTitle => 'Magic Organize';
 
   @override
@@ -6286,4 +6289,355 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get upgradeRetrySkipped => 'Retry skipped';
+
+  @override
+  String get poseTagStandingStraight => 'Standing straight';
+
+  @override
+  String get poseTagStandingWide => 'Wide stance';
+
+  @override
+  String get poseTagStandingLeaning => 'Leaning stance';
+
+  @override
+  String get poseTagStandingStride => 'Stride / walking';
+
+  @override
+  String get poseTagStandingOneLeg => 'One leg raised';
+
+  @override
+  String get poseTagSittingUpright => 'Sitting upright';
+
+  @override
+  String get poseTagSittingReclined => 'Reclined sitting';
+
+  @override
+  String get poseTagSittingForward => 'Leaning forward';
+
+  @override
+  String get poseTagSittingLegsApart => 'Sitting legs apart';
+
+  @override
+  String get poseTagSittingLegsCrossed => 'Legs crossed';
+
+  @override
+  String get poseTagSittingFloor => 'Sitting on floor';
+
+  @override
+  String get poseTagLyingSupine => 'On back';
+
+  @override
+  String get poseTagLyingProne => 'On stomach';
+
+  @override
+  String get poseTagLyingSide => 'On side';
+
+  @override
+  String get poseTagLyingPropped => 'Propped up';
+
+  @override
+  String get poseTagLyingLegsBent => 'Lying legs bent';
+
+  @override
+  String get poseTagLyingLegsUp => 'Legs raised';
+
+  @override
+  String get poseTagLyingLegsSpread => 'Lying legs apart';
+
+  @override
+  String get poseTagBentForward => 'Bent forward';
+
+  @override
+  String get poseTagBentDeep => 'Deep bend';
+
+  @override
+  String get poseTagSquatting => 'Squatting';
+
+  @override
+  String get poseTagKneeling => 'Kneeling';
+
+  @override
+  String get poseTagAllFours => 'All fours';
+
+  @override
+  String get poseTagArchedBack => 'Arched back';
+
+  @override
+  String get poseTagThreeQuarter => 'Three-quarter';
+
+  @override
+  String get poseTagProfileLeft => 'Profile left';
+
+  @override
+  String get poseTagProfileRight => 'Profile right';
+
+  @override
+  String get poseTagOverShoulder => 'Over shoulder';
+
+  @override
+  String get poseTagUpsideDown => 'Upside down';
+
+  @override
+  String get poseTagLegsTogether => 'Legs together';
+
+  @override
+  String get poseTagLegsApart => 'Legs apart';
+
+  @override
+  String get poseTagLegsCrossed => 'Legs crossed';
+
+  @override
+  String get poseTagKneesBent => 'Knees bent';
+
+  @override
+  String get poseTagOneKneeUp => 'One knee up';
+
+  @override
+  String get poseTagSplitsStraddle => 'Splits / straddle';
+
+  @override
+  String get poseTagLegRaised => 'Leg raised';
+
+  @override
+  String get poseTagHandsBehindHead => 'Hands behind head';
+
+  @override
+  String get poseTagArmsCrossed => 'Arms crossed';
+
+  @override
+  String get poseTagHandToFace => 'Hand to face';
+
+  @override
+  String get poseTagHandsTogether => 'Hands together';
+
+  @override
+  String get poseTagArmsDown => 'Arms down';
+
+  @override
+  String get poseTagHandsOnThighs => 'Hands on thighs';
+
+  @override
+  String get poseTagArmsSupporting => 'Arms supporting';
+
+  @override
+  String get poseTagExtentFull => 'Full body';
+
+  @override
+  String get poseTagExtentKnee => 'Knee-up';
+
+  @override
+  String get poseTagExtentUpper => 'Upper body';
+
+  @override
+  String get poseTagExtentCloseup => 'Close-up';
+
+  @override
+  String get groupTagDuo => 'Duo';
+
+  @override
+  String get groupTagCloseContact => 'Close contact';
+
+  @override
+  String get groupTagSideBySideSitting => 'Sitting together';
+
+  @override
+  String get groupTagMixedHeights => 'Mixed heights';
+
+  @override
+  String get groupTagFacingEachOther => 'Facing each other';
+
+  @override
+  String get groupTagOneBehindOther => 'One behind other';
+
+  @override
+  String get poseAiOnBed => 'On bed';
+
+  @override
+  String get poseAiOnCouch => 'On couch';
+
+  @override
+  String get poseAiOnChair => 'On chair';
+
+  @override
+  String get poseAiOnFloor => 'On floor';
+
+  @override
+  String get poseAiAgainstWall => 'Against wall';
+
+  @override
+  String get poseAiInWater => 'In water';
+
+  @override
+  String get poseAiMirrorSelfie => 'Mirror selfie';
+
+  @override
+  String get poseAiOutdoors => 'Outdoors';
+
+  @override
+  String get poseAiKneeling => 'AI: Kneeling';
+
+  @override
+  String get poseAiAllFours => 'AI: All fours';
+
+  @override
+  String get poseAiSquatting => 'AI: Squatting';
+
+  @override
+  String get poseAiLyingBack => 'AI: On back';
+
+  @override
+  String get poseAiLyingStomach => 'AI: On stomach';
+
+  @override
+  String get poseAiLyingSide => 'AI: On side';
+
+  @override
+  String get poseAiBendingOver => 'AI: Bending over';
+
+  @override
+  String get poseAiSittingFloor => 'AI: On floor';
+
+  @override
+  String get poseAiStraddling => 'AI: Straddling';
+
+  @override
+  String get poseAiStretching => 'AI: Stretching';
+
+  @override
+  String get poseAiEmbracing => 'AI: Embracing';
+
+  @override
+  String get poseAiLookingBack => 'AI: Looking back';
+
+  @override
+  String get poseFamilyStanding => 'Standing';
+
+  @override
+  String get poseFamilySitting => 'Sitting';
+
+  @override
+  String get poseFamilyLying => 'Lying';
+
+  @override
+  String get poseFamilyLowBending => 'Low & Bending';
+
+  @override
+  String get poseFamilyOther => 'Other / Unclassified';
+
+  @override
+  String get poseFamilyUpperOnly => 'Upper Body Only';
+
+  @override
+  String get poseDimensionPosture => 'Posture';
+
+  @override
+  String get poseDimensionOrientation => 'Orientation';
+
+  @override
+  String get poseDimensionLegs => 'Legs';
+
+  @override
+  String get poseDimensionArms => 'Arms';
+
+  @override
+  String get poseDimensionFraming => 'Framing';
+
+  @override
+  String get poseDimensionAiContext => 'AI Context';
+
+  @override
+  String get poseDimensionAiPosture => 'AI Posture';
+
+  @override
+  String poseClusterUnnamedTitle(int index) {
+    return 'Unnamed Pose #$index';
+  }
+
+  @override
+  String get poseAutoGroupsTitle => 'Auto-discovered groups';
+
+  @override
+  String poseSeeAllUnnamed(int count) {
+    return 'See all unnamed ($count)';
+  }
+
+  @override
+  String get poseUnnamedTitle => 'Unnamed Auto-Poses';
+
+  @override
+  String get poseNameThisPose => 'Name this pose';
+
+  @override
+  String get poseHideGroup => 'Hide group';
+
+  @override
+  String get poseMergeGroup => 'Merge into…';
+
+  @override
+  String get poseRefreshGroups => 'Refresh auto-groups';
+
+  @override
+  String poseFiltersCount(int count) {
+    return 'Filters ($count)';
+  }
+
+  @override
+  String get poseClearFilters => 'Clear filters';
+
+  @override
+  String poseShowingOf(int shown, int total) {
+    return 'Showing $shown of $total bodies';
+  }
+
+  @override
+  String get poseSearchHint => 'Search poses or descriptions…';
+
+  @override
+  String poseNamedPromoted(String name) {
+    return 'Saved as “$name”';
+  }
+
+  @override
+  String get poseGroupHidden => 'Group hidden';
+
+  @override
+  String get poseSubPositionsTitle => 'Sub-positions';
+
+  @override
+  String get poseNoClusters => 'No unnamed sub-groups here yet.';
+
+  @override
+  String get poseSemanticsUpgradeTitle =>
+      'Detailed position AI upgrade (Florence-2)';
+
+  @override
+  String get poseSemanticsUpgradeBadgeReady => 'Florence-2 ready';
+
+  @override
+  String get poseSemanticsUpgradeNoBodies =>
+      'No scanned bodies to analyze yet.';
+
+  @override
+  String poseSemanticsUpgradeAllDone(int total) {
+    return 'All $total bodies have AI position tags & summaries.';
+  }
+
+  @override
+  String poseSemanticsUpgradeProgress(int done, int total) {
+    return '$done of $total bodies analyzed';
+  }
+
+  @override
+  String get poseSemanticsUpgradeNeedsPc =>
+      'Connect to your PC to analyze detailed positions & surfaces.';
+
+  @override
+  String get poseSemanticsUpgradeModelMissing =>
+      'Florence-2 pose model is not installed on the PC.';
+
+  @override
+  String get poseSemanticsUpgradeStart => 'Upgrade positions';
+
+  @override
+  String get poseSemanticsBrowseCta => 'Browse Detailed Positions';
 }

@@ -1149,4 +1149,182 @@ void main() {
       session: testSession,
     );
   });
+
+  group('PoseSemantics settings upgrade card', () {
+    appTest(
+      'shows upgraded count, ready badge, runs batched upgrade on tap, and offers browse CTA',
+      (tester, env) async {
+        final capsJson = Map<String, dynamic>.from(
+          fixture('Capabilities.idle'),
+        );
+        capsJson['engines'] = {
+          ...Map<String, dynamic>.from(capsJson['engines'] as Map),
+          'pose_semantics': true,
+        };
+        env.api.capabilities_ = Capabilities.fromJson(capsJson);
+
+        final mId = await seedMedia(env.db);
+        final b1 = await env.db
+            .into(env.db.bodies)
+            .insert(
+              BodiesCompanion.insert(
+                mediaId: Value(mId),
+                bboxX: 0.1,
+                bboxY: 0.1,
+                bboxW: 0.3,
+                bboxH: 0.6,
+                score: 0.9,
+                createdAt: 1,
+              ),
+            );
+        final b2 = await env.db
+            .into(env.db.bodies)
+            .insert(
+              BodiesCompanion.insert(
+                mediaId: Value(mId),
+                bboxX: 0.5,
+                bboxY: 0.1,
+                bboxW: 0.3,
+                bboxH: 0.6,
+                score: 0.9,
+                createdAt: 1,
+              ),
+            );
+        await tester.runAsync(() async {
+          for (final entry in [(b1, 'b1.jpg'), (b2, 'b2.jpg')]) {
+            final path = 'crops/bodies/${entry.$2}';
+            final file = env.files.resolve(path);
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(
+              Uint8List.fromList([0xFF, 0xD8, entry.$1, 0xFF, 0xD9]),
+            );
+            await (env.db.update(
+              env.db.bodies,
+            )..where((b) => b.id.equals(entry.$1)))
+                .write(BodiesCompanion(cropPath: Value(path)));
+          }
+        });
+
+        await _open(tester, env, '/sources');
+        await _openSection(tester, 'library-matching-section');
+
+        final card = find.byKey(const Key('settings-pose-semantics-upgrade'));
+        await revealForTap(tester, card);
+        expect(card, findsOneWidget);
+        expect(
+          find.descendant(of: card, matching: find.text('Florence-2 ready')),
+          findsOneWidget,
+        );
+        expect(find.text('0 of 2 bodies analyzed'), findsOneWidget);
+
+        final startBtn = find.byKey(const Key('settings-pose-semantics-start'));
+        await revealForTap(tester, startBtn);
+        expect(tester.widget<FilledButton>(startBtn).onPressed, isNotNull);
+        await tester.tap(startBtn);
+        await tester.pump();
+        for (var i = 0; i < 100; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+          final done = await tester.runAsync(() async {
+            final row = await env.db
+                .customSelect(
+                  'SELECT COUNT(*) AS n FROM body_pose_semantics WHERE version = 1',
+                  readsFrom: {env.db.bodies},
+                )
+                .getSingle();
+            return env.api.poseSemanticsBatchCalls.isNotEmpty &&
+                row.read<int>('n') == 2;
+          });
+          if (done == true) break;
+        }
+        await _settle(tester);
+
+        expect(env.api.poseSemanticsBatchCalls.length, 1);
+        expect(env.api.poseSemanticsBatchCalls.single.length, 2);
+        expect(
+          find.text('All 2 bodies have AI position tags & summaries.'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('settings-pose-semantics-browse')),
+          findsOneWidget,
+        );
+      },
+      session: testSession,
+    );
+
+    appTest(
+      'shows skipped hint and Retry skipped action when remaining bodies failed crop decode',
+      (tester, env) async {
+        final capsJson = Map<String, dynamic>.from(
+          fixture('Capabilities.idle'),
+        );
+        capsJson['engines'] = {
+          ...Map<String, dynamic>.from(capsJson['engines'] as Map),
+          'pose_semantics': true,
+        };
+        env.api.capabilities_ = Capabilities.fromJson(capsJson);
+
+        final mId = await seedMedia(env.db);
+        final bOk = await env.db
+            .into(env.db.bodies)
+            .insert(
+              BodiesCompanion.insert(
+                mediaId: Value(mId),
+                bboxX: 0.1,
+                bboxY: 0.1,
+                bboxW: 0.3,
+                bboxH: 0.6,
+                score: 0.9,
+                cropPath: const Value('crops/bodies/ok.jpg'),
+                createdAt: 1,
+              ),
+            );
+        final bSkipped = await env.db
+            .into(env.db.bodies)
+            .insert(
+              BodiesCompanion.insert(
+                mediaId: Value(mId),
+                bboxX: 0.5,
+                bboxY: 0.1,
+                bboxW: 0.3,
+                bboxH: 0.6,
+                score: 0.9,
+                cropPath: const Value('crops/bodies/skip.jpg'),
+                createdAt: 1,
+              ),
+            );
+        await env.db.customStatement(
+          '''
+          INSERT INTO body_pose_semantics (body_id, version, tags_json, summary, updated_at)
+          VALUES
+            ($bOk, 1, '["on_bed"]', 'Lying on a bed', 100),
+            ($bSkipped, -1, '[]', NULL, 100)
+          ''',
+        );
+
+        await _open(tester, env, '/sources');
+        await _openSection(tester, 'library-matching-section');
+
+        final card = find.byKey(const Key('settings-pose-semantics-upgrade'));
+        await revealForTap(tester, card);
+        expect(find.text('1 of 2 bodies analyzed'), findsOneWidget);
+        expect(
+          find.byKey(const Key('settings-pose-semantics-skipped')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('settings-pose-semantics-retry-skipped')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('settings-pose-semantics-browse')),
+          findsOneWidget,
+        );
+      },
+      session: testSession,
+    );
+  });
 }

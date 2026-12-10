@@ -1,0 +1,13 @@
+{
+  "model_version": 1,
+  "bodies": [
+    {
+      "tags": [
+        "on_bed",
+        "ai_kneeling"
+      ],
+      "summary": "Kneeling on a bed"
+    },
+    null
+  ]
+}

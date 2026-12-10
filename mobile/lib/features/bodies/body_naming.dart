@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/db/app_database.dart';
+import '../../domain/pose/pose_auto_clusterer.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
 import '../shared/crop_image.dart';
+import 'pose_visuals.dart';
 
 /// What a grid of bodies needs from a row.
 typedef BodyTile = ({int id, String? cropPath, int? mediaId});
@@ -115,6 +117,46 @@ Future<bool> nameBodyOutfit(
   return true;
 }
 
+/// Promotes an auto-discovered [PoseAutoClusterSummary] into a permanent named `pose_categories` row.
+Future<String?> nameAutoPoseCluster(
+  BuildContext context,
+  WidgetRef ref,
+  PoseAutoClusterSummary cluster, {
+  Set<int> removed = const {},
+}) async {
+  final l = AppLocalizations.of(context);
+  final samples = cluster.sampleBodyIds
+      .where((id) => !removed.contains(id))
+      .take(4)
+      .toList();
+  final tiles = samples.isEmpty
+      ? const <int, BodyTile>{}
+      : await fetchBodyTiles(ref, samples);
+  if (!context.mounted) return null;
+  final cropPaths = [
+    for (final id in samples)
+      if (tiles[id]?.cropPath != null) tiles[id]!.cropPath!,
+  ];
+  final subtitle = cluster.tags.isEmpty
+      ? null
+      : [for (final t in cluster.tags.take(4)) poseLabel(l, t)].join(' · ');
+  final name = await showDialog<String>(
+    context: context,
+    builder: (_) => _NameDialog(
+      title: l.poseNameThisPose,
+      initialName: cluster.aiHint ?? '',
+      cropPath: cropPaths.length == 1 ? cropPaths.first : null,
+      previewCropPaths: cropPaths.length > 1 ? cropPaths : const [],
+      subtitle: subtitle,
+    ),
+  );
+  if (name == null || name.trim().isEmpty || !context.mounted) return null;
+  await ref
+      .read(poseAutoClustererProvider)
+      .promoteToNamedPose(cluster.id, name.trim(), removed: removed);
+  return name.trim();
+}
+
 Future<bool> renamePoseCategory(AppDatabase db, int id, String newName) async {
   final trimmed = newName.trim();
   if (trimmed.isEmpty) return false;
@@ -172,13 +214,19 @@ Future<String?> promptRenameDialog(
 class _NameDialog extends StatefulWidget {
   const _NameDialog({
     required this.title,
+    this.initialName = '',
     this.cropPath,
+    this.previewCropPaths = const [],
+    this.subtitle,
     this.withLowerOnly = false,
     this.returnBoth = false,
   });
 
   final String title;
+  final String initialName;
   final String? cropPath;
+  final List<String> previewCropPaths;
+  final String? subtitle;
   final bool withLowerOnly;
   final bool returnBoth;
 
@@ -187,7 +235,7 @@ class _NameDialog extends StatefulWidget {
 }
 
 class _NameDialogState extends State<_NameDialog> {
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.initialName);
   bool _lowerOnly = false;
 
   @override
@@ -205,7 +253,33 @@ class _NameDialogState extends State<_NameDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.cropPath != null)
+            if (widget.previewCropPaths.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: SizedBox(
+                  height: 150,
+                  width: 180,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: GridView.count(
+                      crossAxisCount: 2,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 2,
+                      crossAxisSpacing: 2,
+                      children: [
+                        for (final cp in widget.previewCropPaths.take(4))
+                          CropImage(
+                            path: cp,
+                            fit: BoxFit.cover,
+                            expandable: false,
+                            placeholderIcon: Icons.accessibility_new,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else if (widget.cropPath != null)
               SizedBox(
                 height: 140,
                 width: 200,
@@ -213,6 +287,14 @@ class _NameDialogState extends State<_NameDialog> {
                   path: widget.cropPath,
                   fit: BoxFit.contain,
                   placeholderIcon: Icons.accessibility_new,
+                ),
+              ),
+            if (widget.subtitle != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  widget.subtitle!,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             TextField(

@@ -59,6 +59,18 @@ double dist(Pt a, Pt b) =>
 Pt mid(Pt a, Pt b) =>
     Pt((a.x + b.x) / 2, (a.y + b.y) / 2, math.min(a.score, b.score));
 
+/// Minimum Euclidean distance from [p] to line segment [a]-[b].
+double pointToSegmentDist(Pt p, Pt a, Pt b) {
+  final dx = b.x - a.x;
+  final dy = b.y - a.y;
+  final len2 = dx * dx + dy * dy;
+  if (len2 == 0) return dist(p, a);
+  final t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0);
+  final projX = a.x + t * dx;
+  final projY = a.y + t * dy;
+  return math.sqrt((p.x - projX) * (p.x - projX) + (p.y - projY) * (p.y - projY));
+}
+
 /// The flexion at [b] (degrees, 0..180) of the angle a-b-c.
 double angle(Pt a, Pt b, Pt c) {
   final v1x = a.x - b.x, v1y = a.y - b.y, v2x = c.x - b.x, v2y = c.y - b.y;
@@ -69,17 +81,22 @@ double angle(Pt a, Pt b, Pt c) {
 }
 
 class Pose {
-  Pose(this.points, {this.extent, this.faceYaw, this.faceRoll})
-    : assert(points.length == 17);
+  Pose(
+    this.points, {
+    this.extent,
+    this.faceYaw,
+    this.faceRoll,
+    this.facePitch,
+  }) : assert(points.length == 17);
 
   /// In IMAGE PIXELS (y grows downward: "above" means a smaller y).
   final List<Pt> points;
 
-  /// full | knee | upper | head (the body's `extent`); null = unknown.
+  /// full | knee | upper | head | partial (the body's `extent`); null = unknown.
   final String? extent;
 
   /// Of the linked face when one passed the quality gate (degrees, InsightFace); else null.
-  final double? faceYaw, faceRoll;
+  final double? faceYaw, faceRoll, facePitch;
 
   Pt operator [](int i) => points[i];
   bool has(Iterable<int> ids) => ids.every((i) => points[i].visible);
@@ -93,6 +110,7 @@ class Pose {
     String? extent,
     double? faceYaw,
     double? faceRoll,
+    double? facePitch,
   }) {
     if (kpts == null ||
         width == null ||
@@ -116,6 +134,7 @@ class Pose {
         extent: extent,
         faceYaw: faceYaw,
         faceRoll: faceRoll,
+        facePitch: facePitch,
       );
     } catch (_) {
       return null;
@@ -134,6 +153,25 @@ class Pose {
 
   double? get shoulderWidth =>
       hasShoulders ? dist(points[Kp.lShoulder], points[Kp.rShoulder]) : null;
+
+  double? get hipWidth =>
+      hasHips ? dist(points[Kp.lHip], points[Kp.rHip]) : null;
+
+  /// Average visible leg length `dist(hip, knee) + dist(knee, ankle)`.
+  double? get legLength {
+    var sum = 0.0;
+    var count = 0;
+    for (final (h, k, a) in const [
+      (Kp.lHip, Kp.lKnee, Kp.lAnkle),
+      (Kp.rHip, Kp.rKnee, Kp.rAnkle),
+    ]) {
+      if (has([h, k, a])) {
+        sum += dist(points[h], points[k]) + dist(points[k], points[a]);
+        count++;
+      }
+    }
+    return count == 0 ? null : sum / count;
+  }
 
   /// Tilt of hip-mid -> shoulder-mid from the vertical, degrees: 0 = upright, 90 = horizontal.
   double? get spineTilt {

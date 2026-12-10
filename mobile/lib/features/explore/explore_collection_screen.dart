@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
 import '../bodies/bodies_screen.dart';
+import '../bodies/pose_family_screen.dart';
 import '../marks/person_marks_screen.dart';
 import '../shared/person_picker.dart';
 import '../video_actions/video_actions_screen.dart';
@@ -21,6 +22,8 @@ class ExploreCollectionScreen extends StatelessWidget {
     this.colours,
     this.tab,
     this.pose,
+    this.poses = const {},
+    this.family,
     this.color,
     this.group,
   });
@@ -32,6 +35,8 @@ class ExploreCollectionScreen extends StatelessWidget {
   final int? colours;
   final int? tab;
   final String? pose;
+  final Set<String> poses;
+  final String? family;
   final String? color;
   final String? group;
 
@@ -45,6 +50,8 @@ class ExploreCollectionScreen extends StatelessWidget {
       colours: colours,
       initialTab: tab,
       pose: pose,
+      poses: poses,
+      family: family,
       color: color,
       group: group,
     );
@@ -61,6 +68,8 @@ class ExploreCollectionView extends ConsumerStatefulWidget {
     this.colours,
     this.initialTab,
     this.pose,
+    this.poses = const {},
+    this.family,
     this.color,
     this.group,
   });
@@ -72,6 +81,8 @@ class ExploreCollectionView extends ConsumerStatefulWidget {
   final int? colours;
   final int? initialTab;
   final String? pose;
+  final Set<String> poses;
+  final String? family;
   final String? color;
   final String? group;
 
@@ -133,9 +144,24 @@ class _ExploreCollectionViewState extends ConsumerState<ExploreCollectionView> {
       );
     }
 
+    if (widget.kind == 'poses' &&
+        widget.family != null &&
+        widget.pose == null &&
+        widget.poses.isEmpty) {
+      return PoseFamilyScreen(
+        bucket: widget.family == 'unnamed' ? null : widget.family,
+        unnamedOnly: widget.family == 'unnamed',
+        personId: widget.personId,
+      );
+    }
+
     final tabIndex =
         widget.initialTab ??
-        (widget.pose != null || widget.color != null || widget.group != null
+        (widget.pose != null ||
+                widget.poses.isNotEmpty ||
+                widget.family != null ||
+                widget.color != null ||
+                widget.group != null
             ? 0
             : _kindToTab(widget.kind));
 
@@ -143,6 +169,8 @@ class _ExploreCollectionViewState extends ConsumerState<ExploreCollectionView> {
       personId: widget.personId,
       initialTab: tabIndex,
       initialPose: widget.pose,
+      initialPoses: widget.poses,
+      initialFamily: widget.family,
       initialColor: widget.color,
       initialGroup: widget.group,
       initialSimilar: widget.similar,

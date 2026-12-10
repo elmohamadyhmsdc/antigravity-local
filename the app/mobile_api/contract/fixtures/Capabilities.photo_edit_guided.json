@@ -27,6 +27,7 @@
     "body_embeddings": true,
     "garment_tags": true,
     "photo_edit": true,
+    "pose_semantics": true,
     "photo_edit_reference": true
   },
   "restorers": [

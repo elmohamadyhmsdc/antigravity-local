@@ -387,29 +387,48 @@ GoRouter createRouter({
       ),
       GoRoute(
         path: '${Routes.explore}/:kind',
-        builder: (context, state) => ExploreCollectionScreen(
-          kind: state.pathParameters['kind']!,
-          personId: int.tryParse(state.uri.queryParameters['personId'] ?? ''),
-          similar: int.tryParse(state.uri.queryParameters['similar'] ?? ''),
-          colours: int.tryParse(state.uri.queryParameters['colours'] ?? ''),
-          tab: int.tryParse(state.uri.queryParameters['tab'] ?? ''),
-          pose: state.uri.queryParameters['pose'],
-          color: state.uri.queryParameters['color'],
-          group: state.uri.queryParameters['group'],
-        ),
+        builder: (context, state) {
+          final posesParam = state.uri.queryParameters['poses'] ?? '';
+          final poses = {
+            for (final t in posesParam.split(','))
+              if (t.trim().isNotEmpty) t.trim(),
+          };
+          return ExploreCollectionScreen(
+            kind: state.pathParameters['kind']!,
+            personId: int.tryParse(state.uri.queryParameters['personId'] ?? ''),
+            similar: int.tryParse(state.uri.queryParameters['similar'] ?? ''),
+            colours: int.tryParse(state.uri.queryParameters['colours'] ?? ''),
+            tab: int.tryParse(state.uri.queryParameters['tab'] ?? ''),
+            pose: state.uri.queryParameters['pose'],
+            poses: poses,
+            family: state.uri.queryParameters['family'],
+            color: state.uri.queryParameters['color'],
+            group: state.uri.queryParameters['group'],
+          );
+        },
       ),
       GoRoute(
         path: Routes.bodies,
-        builder: (context, state) => BodiesScreen(
-          personId: int.tryParse(state.uri.queryParameters['personId'] ?? ''),
-          initialSimilar: int.tryParse(
-            state.uri.queryParameters['similar'] ?? '',
-          ),
-          initialSimilarColours: int.tryParse(
-            state.uri.queryParameters['colours'] ?? '',
-          ),
-          initialTab: int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0,
-        ),
+        builder: (context, state) {
+          final posesParam = state.uri.queryParameters['poses'] ?? '';
+          final poses = {
+            for (final t in posesParam.split(','))
+              if (t.trim().isNotEmpty) t.trim(),
+          };
+          return BodiesScreen(
+            personId: int.tryParse(state.uri.queryParameters['personId'] ?? ''),
+            initialSimilar: int.tryParse(
+              state.uri.queryParameters['similar'] ?? '',
+            ),
+            initialSimilarColours: int.tryParse(
+              state.uri.queryParameters['colours'] ?? '',
+            ),
+            initialTab: int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0,
+            initialPose: state.uri.queryParameters['pose'],
+            initialPoses: poses,
+            initialFamily: state.uri.queryParameters['family'],
+          );
+        },
       ),
       GoRoute(
         path: Routes.marks,

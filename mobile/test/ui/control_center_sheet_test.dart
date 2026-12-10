@@ -102,4 +102,44 @@ void main() {
       await env.dispose(tester);
     });
   }
+
+  testWidgets('Control Center renders Analyzing positions upgrade activity', (
+    tester,
+  ) async {
+    final env = TestEnv(session: testSession);
+    final caps = FakeMobileApi().capabilities_;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: StatusBadgeButton()),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    const task = ActivityUpgrade(
+      kind: ActivityUpgradeKind.positions,
+      processed: 3,
+      total: 10,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...env.overrides,
+          serverStatusProvider.overrideWith((_) => Stream.value(ServerReady(caps))),
+          activeTasksProvider.overrideWithValue([task]),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab-root-control-center')));
+    await tester.pumpAndSettle();
+    expect(find.text('Analyzing positions · 30%'), findsOneWidget);
+    await env.dispose(tester);
+  });
 }

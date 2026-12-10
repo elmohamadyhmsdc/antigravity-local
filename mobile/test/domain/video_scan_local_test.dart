@@ -108,6 +108,11 @@ class FramePc extends VideoPc implements MobileApi {
     required List<Uint8List> crops,
     List<List<List<double>>?> kps = const [],
   }) => throw UnimplementedError();
+
+  @override
+  Future<AnalyzePoseSemanticsResponse> analyzePoseSemantics({
+    required List<Uint8List> crops,
+  }) => throw UnimplementedError();
 }
 
 /// The phone decoder: frame k of a 30 fps video is a one-byte "JPEG" holding k ~/ 15.

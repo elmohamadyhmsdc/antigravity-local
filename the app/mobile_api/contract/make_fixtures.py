@@ -134,7 +134,7 @@ def system_fixtures():
             "reface": True, "reface_v3": True, "reface_v2": True, "dfm_models": ["RTM_WF_224"],
             "undress": True, "lora_train": True, "lora_generate": True, "body_detection": True,
             "character_detection": True, "sensitive_detection": True, "body_embeddings": True, "garment_tags": True,
-            "photo_edit": True,
+            "photo_edit": True, "pose_semantics": True,
         },
         "restorers": ["codeformer"],
         "reface_profiles": {"fast": {"restorer": "none", "restore_size": 512, "use_parser": False,
@@ -279,6 +279,9 @@ def analyze_fixture():
         {"tags": [{"tag": "t-shirt", "category": "upper", "score": 0.8123},
                   {"tag": "jeans", "category": "lower", "score": 0.4412}]},
         {"tags": []}]})
+    pose_body = {"tags": ["on_bed", "ai_kneeling"], "summary": "Kneeling on a bed"}
+    write("PoseSemanticsBody.single", pose_body)
+    write("AnalyzePoseSemanticsResponse.batch", {"model_version": 1, "bodies": [pose_body, None]})
     write("SensitiveBodyTarget.with_kpts", {"bbox": body["bbox"], "kpts": body["kpts"]})
     write("AnalyzeMarksResponse.two_candidates", {"results": [
         {"index": 0, "inliers": 41, "matches": 58, "inlier_ratio": 0.7069, "mirrored": False},

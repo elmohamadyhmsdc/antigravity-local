@@ -3173,6 +3173,7 @@
   },
   "activityUpgradingFaces": "Upgrading faces",
   "activityUpgradingBodies": "Upgrading bodies",
+  "activityUpgradingPositions": "Analyzing positions",
   "magicOrganizeTitle": "Magic Organize",
   "magicOrganizeHint": "Hide crowd background faces, focus Review on main people, and rebuild groups with dual-model precision.",
   "magicOrganizeRunningTitle": "Organizing your library…",
@@ -3372,5 +3373,171 @@
       }
     }
   },
-  "upgradeRetrySkipped": "Retry skipped"
+  "upgradeRetrySkipped": "Retry skipped",
+  "poseTagStandingStraight": "Standing straight",
+  "poseTagStandingWide": "Wide stance",
+  "poseTagStandingLeaning": "Leaning stance",
+  "poseTagStandingStride": "Stride / walking",
+  "poseTagStandingOneLeg": "One leg raised",
+  "poseTagSittingUpright": "Sitting upright",
+  "poseTagSittingReclined": "Reclined sitting",
+  "poseTagSittingForward": "Leaning forward",
+  "poseTagSittingLegsApart": "Sitting legs apart",
+  "poseTagSittingLegsCrossed": "Legs crossed",
+  "poseTagSittingFloor": "Sitting on floor",
+  "poseTagLyingSupine": "On back",
+  "poseTagLyingProne": "On stomach",
+  "poseTagLyingSide": "On side",
+  "poseTagLyingPropped": "Propped up",
+  "poseTagLyingLegsBent": "Lying legs bent",
+  "poseTagLyingLegsUp": "Legs raised",
+  "poseTagLyingLegsSpread": "Lying legs apart",
+  "poseTagBentForward": "Bent forward",
+  "poseTagBentDeep": "Deep bend",
+  "poseTagSquatting": "Squatting",
+  "poseTagKneeling": "Kneeling",
+  "poseTagAllFours": "All fours",
+  "poseTagArchedBack": "Arched back",
+  "poseTagThreeQuarter": "Three-quarter",
+  "poseTagProfileLeft": "Profile left",
+  "poseTagProfileRight": "Profile right",
+  "poseTagOverShoulder": "Over shoulder",
+  "poseTagUpsideDown": "Upside down",
+  "poseTagLegsTogether": "Legs together",
+  "poseTagLegsApart": "Legs apart",
+  "poseTagLegsCrossed": "Legs crossed",
+  "poseTagKneesBent": "Knees bent",
+  "poseTagOneKneeUp": "One knee up",
+  "poseTagSplitsStraddle": "Splits / straddle",
+  "poseTagLegRaised": "Leg raised",
+  "poseTagHandsBehindHead": "Hands behind head",
+  "poseTagArmsCrossed": "Arms crossed",
+  "poseTagHandToFace": "Hand to face",
+  "poseTagHandsTogether": "Hands together",
+  "poseTagArmsDown": "Arms down",
+  "poseTagHandsOnThighs": "Hands on thighs",
+  "poseTagArmsSupporting": "Arms supporting",
+  "poseTagExtentFull": "Full body",
+  "poseTagExtentKnee": "Knee-up",
+  "poseTagExtentUpper": "Upper body",
+  "poseTagExtentCloseup": "Close-up",
+  "groupTagDuo": "Duo",
+  "groupTagCloseContact": "Close contact",
+  "groupTagSideBySideSitting": "Sitting together",
+  "groupTagMixedHeights": "Mixed heights",
+  "groupTagFacingEachOther": "Facing each other",
+  "groupTagOneBehindOther": "One behind other",
+  "poseAiOnBed": "On bed",
+  "poseAiOnCouch": "On couch",
+  "poseAiOnChair": "On chair",
+  "poseAiOnFloor": "On floor",
+  "poseAiAgainstWall": "Against wall",
+  "poseAiInWater": "In water",
+  "poseAiMirrorSelfie": "Mirror selfie",
+  "poseAiOutdoors": "Outdoors",
+  "poseAiKneeling": "AI: Kneeling",
+  "poseAiAllFours": "AI: All fours",
+  "poseAiSquatting": "AI: Squatting",
+  "poseAiLyingBack": "AI: On back",
+  "poseAiLyingStomach": "AI: On stomach",
+  "poseAiLyingSide": "AI: On side",
+  "poseAiBendingOver": "AI: Bending over",
+  "poseAiSittingFloor": "AI: On floor",
+  "poseAiStraddling": "AI: Straddling",
+  "poseAiStretching": "AI: Stretching",
+  "poseAiEmbracing": "AI: Embracing",
+  "poseAiLookingBack": "AI: Looking back",
+  "poseFamilyStanding": "Standing",
+  "poseFamilySitting": "Sitting",
+  "poseFamilyLying": "Lying",
+  "poseFamilyLowBending": "Low & Bending",
+  "poseFamilyOther": "Other / Unclassified",
+  "poseFamilyUpperOnly": "Upper Body Only",
+  "poseDimensionPosture": "Posture",
+  "poseDimensionOrientation": "Orientation",
+  "poseDimensionLegs": "Legs",
+  "poseDimensionArms": "Arms",
+  "poseDimensionFraming": "Framing",
+  "poseDimensionAiContext": "AI Context",
+  "poseDimensionAiPosture": "AI Posture",
+  "poseClusterUnnamedTitle": "Unnamed Pose #{index}",
+  "@poseClusterUnnamedTitle": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "poseAutoGroupsTitle": "Auto-discovered groups",
+  "poseSeeAllUnnamed": "See all unnamed ({count})",
+  "@poseSeeAllUnnamed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "poseUnnamedTitle": "Unnamed Auto-Poses",
+  "poseNameThisPose": "Name this pose",
+  "poseHideGroup": "Hide group",
+  "poseMergeGroup": "Merge into…",
+  "poseRefreshGroups": "Refresh auto-groups",
+  "poseFiltersCount": "Filters ({count})",
+  "@poseFiltersCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "poseClearFilters": "Clear filters",
+  "poseShowingOf": "Showing {shown} of {total} bodies",
+  "@poseShowingOf": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "poseSearchHint": "Search poses or descriptions…",
+  "poseNamedPromoted": "Saved as “{name}”",
+  "@poseNamedPromoted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "poseGroupHidden": "Group hidden",
+  "poseSubPositionsTitle": "Sub-positions",
+  "poseNoClusters": "No unnamed sub-groups here yet.",
+  "poseSemanticsUpgradeTitle": "Detailed position AI upgrade (Florence-2)",
+  "poseSemanticsUpgradeBadgeReady": "Florence-2 ready",
+  "poseSemanticsUpgradeNoBodies": "No scanned bodies to analyze yet.",
+  "poseSemanticsUpgradeAllDone": "All {total} bodies have AI position tags & summaries.",
+  "@poseSemanticsUpgradeAllDone": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "poseSemanticsUpgradeProgress": "{done} of {total} bodies analyzed",
+  "@poseSemanticsUpgradeProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "poseSemanticsUpgradeNeedsPc": "Connect to your PC to analyze detailed positions & surfaces.",
+  "poseSemanticsUpgradeModelMissing": "Florence-2 pose model is not installed on the PC.",
+  "poseSemanticsUpgradeStart": "Upgrade positions",
+  "poseSemanticsBrowseCta": "Browse Detailed Positions"
 }

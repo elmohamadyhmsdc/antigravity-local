@@ -1083,6 +1083,58 @@ def test_face_embeddings_v2_endpoint_and_optional_analyze_glint_fields():
               f"face_glint_v2 mismatch: {real_engines}")
 
 
+@test
+def test_pose_semantics_endpoint_and_capability():
+    from mobile_api import APP_DIR
+    from mobile_api.engines import CapabilityProbe
+    with Env() as e:
+        crop = jpeg_bytes(128, 192)
+        unauth = e.client.post("/v1/analyze/pose_semantics", files=[("crops", ("c0.jpg", crop, "image/jpeg"))])
+        check(unauth.status_code == 401, f"requires auth: {unauth.status_code}")
+
+        r_batch = e.client.post(
+            "/v1/analyze/pose_semantics",
+            files=[("crops", ("c0.jpg", crop, "image/jpeg")), ("crops", ("c1.jpg", crop, "image/jpeg"))],
+            headers=e.auth,
+        )
+        check(r_batch.status_code == 200, f"batch failed: {r_batch.status_code} {r_batch.text}")
+        check_schema("AnalyzePoseSemanticsResponse", r_batch.json())
+        same_keys(r_batch.json(), fixture("AnalyzePoseSemanticsResponse.batch"))
+        check(r_batch.json()["model_version"] == 1, r_batch.text)
+        check(len(r_batch.json()["bodies"]) == 2, r_batch.text)
+        check(r_batch.json()["bodies"][0]["tags"] == ["on_bed", "ai_kneeling"], r_batch.text)
+        check(r_batch.json()["bodies"][1] is None, r_batch.text)
+
+        too_many = e.client.post(
+            "/v1/analyze/pose_semantics",
+            files=[("crops", (f"c{i}.jpg", crop, "image/jpeg")) for i in range(17)],
+            headers=e.auth,
+        )
+        check(too_many.status_code == 400 and too_many.json()["error"]["code"] == "bad_request", too_many.text)
+
+        empty = e.client.post(
+            "/v1/analyze/pose_semantics",
+            files=[("crops", ("empty.jpg", b"", "image/jpeg"))],
+            headers=e.auth,
+        )
+        check(empty.status_code == 400 and empty.json()["error"]["code"] == "bad_image", empty.text)
+
+        e.ctx.engines.pose_semantics_ready = False
+        r_missing = e.client.post(
+            "/v1/analyze/pose_semantics",
+            files=[("crops", ("c0.jpg", crop, "image/jpeg"))],
+            headers=e.auth,
+        )
+        check(r_missing.status_code == 409 and r_missing.json()["error"]["code"] == "model_missing", r_missing.text)
+
+        real_engines = CapabilityProbe(APP_DIR).snapshot()["engines"]
+        expected = (
+            (APP_DIR / "venv_ai" / "Scripts" / "python.exe").is_file()
+            and (APP_DIR / "models" / "florence-2-base-nsfw-v2-ext" / "model.safetensors").is_file()
+        )
+        check(real_engines.get("pose_semantics") is expected, f"pose_semantics mismatch: {real_engines}")
+
+
 def main(argv):
     pattern = argv[0] if argv else ""
     selected = [t for t in _TESTS if pattern in t.__name__]

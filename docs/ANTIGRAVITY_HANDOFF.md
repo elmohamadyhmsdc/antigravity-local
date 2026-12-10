@@ -1,5 +1,72 @@
 # Antigravity handoff — 2026-10-19
 
+## Code Review & Fixes for Detailed Body Positions (Phases 1–4) — 2026-12-09
+
+- Audited the Phases 1–4 Detailed Body Positions implementation and fixed all 14 verified defects on `main` (preserving all uncommitted/untracked work, schema v24, and real library/workspace data):
+  - **Rules & Index accuracy:**
+    - `mobile/lib/domain/pose/pose_rules.dart` & `the app/pose_filters.py`: tightened `arched_back` so `facePitch > 15` no longer falsely tags plain upright standing poses looking slightly up; now requires `pitch >= 35`, an arched posture (`all_fours`/`kneeling`/`bent*`/`lying`/`sitting_reclined`), or elbows raised/pulled back (`< shoulderMid.y + 0.25 * torso`).
+    - `mobile/lib/domain/pose/pose_index.dart`: fixed `exposed_chest` SQL to match real NudeNet labels (`%BREAST%`, `%CHEST%`, `%BELLY%`) and `exposed_buttocks` (`%BUTTOCKS%`, `%ANUS%`), and made `_familySqlClause` strictly mutually exclusive across all 5 families (`low_bending` > `lying` > `sitting` > `standing` > `other`) to match `PoseTag.familyOf` without double-counting.
+    - `mobile/lib/domain/pose/group_poses.dart`: fixed `_facingEachOther` coordinate-space mismatch when only one member has visible shoulders (uses pixel `shoulderMid.x` only when both have shoulders, otherwise normalized box centers).
+  - **Auto-clustering & Backup restore:**
+    - `mobile/lib/domain/pose/pose_auto_clusterer.dart`: loaded `source = 'ai'` tags from `body_pose_tags` in `rebuild()` and `mergeClusters()` so Florence-2 tags contribute to bucket routing and cluster `consensusTags`; added `countClusters()`; batched `body_pose_matches` inserts in `promoteToNamedPose()` in 500-row chunks.
+    - `mobile/lib/domain/backup/backup_service.dart`: cleared derived pose cache tables (`pose_auto_cluster_members`, `pose_auto_clusters`, `body_pose_tags`, `body_pose_features`) and `pose.clusters.version` / `pose.index.version` settings inside `restore()` so restored `body_pose_semantics` re-hydrate cleanly without stale pre-restore cache interference.
+  - **PC Florence-2 worker & Mobile backfill:**
+    - `the app/pose_semantics.py`: raised `RuntimeError` from `PoseSemanticsWorker.analyze_crops()` on worker startup failure, crash, or timeout instead of silently returning `[None, ...]` (which would permanently mark a 16-body batch as `version = -1` skipped on the phone).
+    - `mobile/lib/domain/pose/pose_semantics_backfill.dart`: restricted `_eligibleWhere` to `b.kind = 'person'` (excluding anime/character bodies) and allowed `b.crop_path IS NULL` when `b.media_id IS NOT NULL` so in-memory crop regeneration can run.
+  - **UI & Navigation:**
+    - `mobile/lib/features/bodies/pose_family_screen.dart`: wired all `BodyInspectionSheet` return actions (`photo`, `similar`, `colours`, `whole-body`, `exposed-*`, `pose`, `outfit`, `mark`, `equipment`, `group-pose`), merged `geo` + `ai` tags from `body_pose_tags`, added `initialSearchQuery`, and raised unnamed cluster query limit from 100 to 500.
+    - `mobile/lib/features/bodies/pose_filter_bar.dart`: converted to `StatefulWidget` with a synced `TextEditingController` and search-clear button so `Clear filters` and `initialSearchQuery` keep the input box in sync.
+    - `mobile/lib/features/bodies/bodies_screen.dart`: merged `geo` + `ai` tags in `_openActions`, awaited `poseIndexProvider.rebuild()` before `poseAutoClustererProvider.rebuild()` in `_CategoryListState._load()` to prevent first-open races, displayed exact `countClusters()` total on `See all unnamed`, and fixed `BodyCategoryScreen._loadNextPage()` cursor tracking (`_cursor`) when hidden bodies exist.
+    - `mobile/lib/features/explore/explore_screen.dart`: aligned `_previewsProvider` pose family counts/crops with the 5 mutually exclusive `PoseFamily` buckets (`low_bending` + `other` included) and passed `initialSearchQuery: _query` to `PoseFamilyScreen` when tapping AI semantic search results.
+- **Verification actually run after fixes (2026-12-09):**
+  - Python (`the app\venv\Scripts\python.exe`):
+    - `test_pose_filters.py`: **7/7 passed** (including golden parity & new `arched_back` negative check).
+    - `python -m unittest test_pose_semantics.py`: **9/9 passed** (including new worker crash `RuntimeError` test).
+    - `test_mobile_api_contract.py` & `mobile_api\contract\validate_contract.py`: **all passed** (exit 0).
+  - Flutter (`D:\AndroidScan\gallary\mobile`):
+    - `flutter analyze --no-pub`: **No issues found!**
+    - `flutter test` across 15 suites (`pose_detailed_rules_test`, `pose_cases_test`, `pose_index_test`, `pose_test`, `pose_auto_clusterer_test`, `pose_semantics_backfill_test`, `group_poses_test`, `pose_index_46k_query_test`, `pose_drilldown_and_clusters_test`, `group_pose_ux_test`, `bodies_screen_test`, `backup_service_test`, `backup_v16_test`, `backup_v19_test`, `scan_and_settings_test`): **155 passed, 0 failed**.
+- **Untested & baseline state:** Live PC GPU `Florence-2` inference on real crops, Android APK rebuild/install, live PC server restart, and real-device 46k-library acceptance remain untested. Previously recorded baseline failures (`the app/test_undress.py` 7 CPU failures, `mobile/test/domain/scan_engine_test.dart` 2 timing failures) remain untouched and unrun.
+
+## Detailed Body Positions (46k Scale), Auto Sub-Clustering & Florence-2 Semantic Upgrade (Phases 1–4) — 2026-12-09
+
+- Implemented the full 4-phase **Detailed Body Positions (46k Scale)** feature directly on `main` following [docs/plans/2026-12-09-detailed-body-positions-46k-plan.md](plans/2026-12-09-detailed-body-positions-46k-plan.md):
+  - **Phase 1 — Detailed Rules, Schema v24 Tables, Backup & Indexed Queries:**
+    - `mobile/lib/domain/pose/pose_geometry.dart`: added `facePitch`, `hipWidth`, `legLength`, `pointToSegmentDist`.
+    - `mobile/lib/domain/pose/pose_rules.dart`, `the app/pose_filters.py`, `the app/test_pose_filters.py`, `the app/mobile_api/contract/fixtures/pose/cases.json`: preserved the original 11 `tierATags` (`PoseTag.posture`, `PoseTag.arms`, `PoseTag.orientation`, `PoseTag.all`) and added ~51 detailed tags in `detailedPoseTags(...)` / `detailed_pose_tags(...)` with Dart–Python fixture parity across posture/sub-posture, orientation, legs, arms, and framing (`PoseDimension`, `PoseFamily`, `PoseTag.familyOf`, `PoseTag.subTagsForFamily`).
+    - `mobile/lib/domain/pose/group_poses.dart` & `mobile/test/domain/group_poses_test.dart`: added 6 multi-person interaction tags (`duo`, `closeContact`, `sideBySideSitting`, `mixedHeights`, `facingEachOther`, `oneBehindOther`).
+    - `mobile/lib/data/db/app_database.dart`: kept `currentSchemaVersion = 24`; added idempotent `_createPoseTables()` creating `body_pose_tags`, `pose_auto_clusters`, `pose_auto_cluster_members`, `body_pose_semantics`, and 5 indexes in both `onCreate` and `beforeOpen`.
+    - `mobile/lib/domain/backup/backup_service.dart`: added `BackupTable('body_pose_semantics')` right after `bodies` (preserving compatibility with older `.agbackup` archives lacking it).
+    - `mobile/lib/domain/pose/pose_descriptor.dart`, `mobile/lib/domain/scan/photo_result_store.dart`, `mobile/lib/domain/pose/pose_index.dart`: bumped `poseFeatureVersion = 3`, preserved `'ai'` tags when rebuilding/overwriting `'geo'` rows, hydrated `'ai'` tags from `body_pose_semantics` after backup restore, and added indexed multi-filter `AND` queries (`queryBodies`), faceted `GROUP BY` `tagCounts`, `familyCounts`, and `familySampleCrops` with infinite pagination.
+    - Tests: `mobile/test/domain/pose_detailed_rules_test.dart`, `mobile/test/data/pose_index_46k_query_test.dart`, plus updated `pose_cases_test.dart` and `pose_index_test.dart`.
+  - **Phase 2 — `O(N × K)` Visual Auto Sub-Clustering:**
+    - `mobile/lib/domain/pose/pose_auto_clusterer.dart` & `mobile/lib/library_providers.dart` (`poseAutoClustererProvider`): 2-stage Leader/Medoid cosine clustering strictly inside `Isolate.run(...)` per parent bucket (`standing`, `sitting`, `lying`, `low_bending`, `other`, `upper_only`), persisting up to 4 closest sample crops, consensus tags, and optional `ai_hint`; supports 1-tap `promoteToNamedPose()`, `dismissCluster()` (surviving rebuilds), `restoreDismissed()`, and `mergeClusters()`.
+    - Tests: `mobile/test/domain/pose_auto_clusterer_test.dart` (verifies promotion, dismiss persistence, merge, and 10,000-descriptor isolate benchmark `< 2000 ms`).
+  - **Phase 3 — Navigation, Faceted Drilldown, Unnamed Auto-Poses & 60/Page Pagination:**
+    - `mobile/lib/l10n/app_en.arb` + regenerated `app_localizations*.dart`: English-only labels across detailed tags, families, auto-clusters, and Settings upgrade UI.
+    - `mobile/lib/features/bodies/{pose_visuals.dart,body_naming.dart,pose_filter_bar.dart,pose_family_screen.dart,pose_cluster_screen.dart,bodies_screen.dart}`, `mobile/lib/features/explore/{explore_screen.dart,explore_collection_screen.dart}`, `mobile/lib/core/router.dart`: removed 400-body caps with 60/page pagination, added faceted `PoseFilterBar`, 5 position family cards + Unnamed Auto-Poses entrypoints, global + per-family cluster browsing with 1-tap Name / Hide / Merge sheets, semantic caption/tag search in `ExploreScreen`, and deep-link route query parsing (`poses=` / `family=`).
+    - Tests: `mobile/test/features/pose_drilldown_and_clusters_test.dart` & updated `mobile/test/core/router_test.dart`.
+  - **Phase 4 — PC Florence-2 `PoseSemantics` Worker, Endpoint & Mobile Backfill:**
+    - `the app/pose_semantics.py` & `the app/test_pose_semantics.py`: persistent `venv_ai` subprocess reusing `models/florence-2-base-nsfw-v2-ext` (120s idle timeout, explicit `unload()`, regex/phrase extraction for 8 surfaces + 12 AI postures; zero PyTorch imports in main `venv`).
+    - `the app/mobile_api/{engines.py,routes_analyze.py,testing.py}`, `the app/mobile_api/contract/{openapi.yaml,make_fixtures.py,validate_contract.py}` + fixtures (`AnalyzePoseSemanticsResponse.batch.json`, `PoseSemanticsBody.single.json`, updated `Capabilities*.json`), `the app/test_mobile_api_contract.py`, `the app/test_mobile_stateless.py`: stateless batched `POST /v1/analyze/pose_semantics` (1–16 crops), auto-unload in `InsightEngines.unload()`, and `engines.pose_semantics` capability flag.
+    - `mobile/lib/data/api/{dtos/system.dart,dtos/analyze.dart,mobile_api.dart}`, `mobile/lib/domain/pose/pose_semantics_backfill.dart`, `mobile/lib/library_providers.dart`, `mobile/lib/features/settings/sections/ai_upgrades_section.dart`, `mobile/lib/ui/activity/{activity_state_provider.dart,activity_presentation.dart}`, `mobile/lib/ui/chrome/control_center_sheet.dart`: added `Engines.poseSemantics`, `PoseSemanticsBodyDto`, `AnalyzePoseSemanticsResponse`, `MobileApi.analyzePoseSemantics`, resilient `PoseSemanticsBackfill` (keyset `(media_id, id)` pagination, disk crop first + in-memory photo/video regeneration fallback, per-crop 400/413 isolation, `version = -1` permanent skip + `resetSkipped`, `Pause`/`Resume`, `ScanKeepAlive`), Settings card (`settings-pose-semantics-upgrade`), and Control Center / Activity integration.
+    - Tests: `mobile/test/domain/pose_semantics_backfill_test.dart`, `mobile/test/support/fakes.dart` (also overriding `glintKeepAliveProvider` & `poseSemanticsKeepAliveProvider` with `NoKeepAlive()` in `TestEnv` so the singleton `ForegroundServiceCoordinator` does not leak across widget tests), `mobile/test/domain/video_scan_local_test.dart` (`FramePc.analyzePoseSemantics`), `mobile/test/features/scan_and_settings_test.dart`, `mobile/test/ui/control_center_sheet_test.dart`.
+- **Verification actually run (2026-12-09):**
+  - Python (executed from an empty temp directory with `PYTHONPATH=D:\AndroidScan\gallary\the app` using `the app\venv\Scripts\python.exe`):
+    - `py_compile` across all 11 touched/created `.py` files: **passed** (exit 0).
+    - `mobile_api/contract/validate_contract.py`: **all contract checks passed** (87 distinct `$refs`, 85 component schemas, 74 fixtures + negative assertions).
+    - `test_pose_filters.py`: **7/7 passed**.
+    - `python -m unittest -v test_pose_semantics`: **8/8 passed** (0.664s).
+    - `test_mobile_api_contract.py`: **36/36 passed**.
+    - `test_mobile_stateless.py`: **5/5 passed**.
+  - Flutter (from `D:\AndroidScan\gallary\mobile` after final edits):
+    - `flutter gen-l10n`: **passed** (exit 0).
+    - `flutter analyze --no-pub`: **No issues found!** (0 errors, 0 warnings, 0 infos; ran in 8.0s).
+    - `flutter test --no-pub -j 2` across 25 suites (`contract_fixtures_test`, `dto_test`, `pose_test`, `pose_cases_test`, `pose_detailed_rules_test`, `pose_matching_precision_test`, `pose_index_test`, `pose_index_46k_query_test`, `pose_auto_clusterer_test`, `pose_semantics_backfill_test`, `group_poses_test`, `group_pose_matcher_test`, `body_categories_test`, `bodies_screen_test`, `pose_drilldown_and_clusters_test`, `body_universal_naming_test`, `group_pose_ux_test`, `scan_and_settings_test`, `control_center_sheet_test`, `activity_pill_test`, `app_database_test`, `backup_service_test`, `backup_v16_test`, `schema_v24_test`, `router_test`): **331 passed, 0 failed, 0 skipped**.
+    - `flutter test --no-pub test/domain/video_scan_local_test.dart`: **10 passed, 0 failed**.
+- **Untested & remaining work:**
+  - Live PC GPU / `venv_ai` `Florence-2` end-to-end inference on real body crops, Android APK rebuild/install, live PC server restart, and real-device 46k-library UI/clustering performance acceptance were **not** executed in this session. Real `the app/data/`, `the app/mobile_workspace/`, and previously recorded baseline failures (`the app/test_undress.py` 7 CPU failures, `mobile/test/domain/scan_engine_test.dart` 2 timing failures) remain untouched.
+
 ## Detailed Body Positions, Auto Sub-Clustering & PC Semantic Upgrade Plan (Docs Only) — 2026-12-09
 
 - Created [docs/plans/2026-12-09-detailed-body-positions-46k-plan.md](plans/2026-12-09-detailed-body-positions-46k-plan.md): a 4-phase implementation plan for scaling Body Positions to 46,000+ bodies with ultra-detailed categorization, visual auto sub-clustering with user naming for unnamed groups, and an optional PC `Florence-2` semantic position upgrade:

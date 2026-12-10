@@ -812,3 +812,43 @@ class FaceEmbeddingsV2Response {
     );
   }
 }
+
+/// One analyzed body crop from POST /v1/analyze/pose_semantics.
+class PoseSemanticsBodyDto {
+  const PoseSemanticsBodyDto({required this.tags, required this.summary});
+
+  final List<String> tags;
+  final String summary;
+
+  factory PoseSemanticsBodyDto.fromJson(Map<String, dynamic> json) =>
+      PoseSemanticsBodyDto(
+        tags: list(json['tags'], 'tags')
+            .map((e) => e.toString())
+            .toList(growable: false),
+        summary: field<String>(json, 'summary'),
+      );
+}
+
+/// Response from POST /v1/analyze/pose_semantics.
+class AnalyzePoseSemanticsResponse {
+  const AnalyzePoseSemanticsResponse({
+    required this.modelVersion,
+    required this.bodies,
+  });
+
+  final int modelVersion;
+  final List<PoseSemanticsBodyDto?> bodies;
+
+  factory AnalyzePoseSemanticsResponse.fromJson(Map<String, dynamic> json) {
+    final raw = list(json['bodies'], 'bodies');
+    return AnalyzePoseSemanticsResponse(
+      modelVersion: integer(json, 'model_version'),
+      bodies: [
+        for (final item in raw)
+          item == null
+              ? null
+              : PoseSemanticsBodyDto.fromJson(map(item, 'bodies[]')),
+      ],
+    );
+  }
+}

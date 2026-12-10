@@ -26,7 +26,8 @@
     "sensitive_detection": true,
     "body_embeddings": true,
     "garment_tags": true,
-    "photo_edit": true
+    "photo_edit": true,
+    "pose_semantics": true
   },
   "restorers": [
     "codeformer"

@@ -11,7 +11,7 @@ import 'dart:typed_data';
 
 import 'pose_geometry.dart';
 
-const poseFeatureVersion = 2;
+const poseFeatureVersion = 3;
 const minSharedPoints = 8;
 
 /// Starting value of the Gaussian width in torso units; Phase 0 (`eval_pose_filters.py`) calibrates it.

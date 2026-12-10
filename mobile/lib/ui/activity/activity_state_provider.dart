@@ -45,7 +45,7 @@ class ActivityJob extends ActivityState {
   final String status;
 }
 
-enum ActivityUpgradeKind { faces, bodies }
+enum ActivityUpgradeKind { faces, bodies, positions }
 
 class ActivityUpgrade extends ActivityState {
   const ActivityUpgrade({
@@ -108,6 +108,7 @@ final activeTasksProvider = Provider<List<ActivityState>>((ref) {
   final jobs = ref.watch(jobsProvider).value ?? const <JobRow>[];
   final faces = ref.watch(glintBackfillProgressProvider).value;
   final bodies = ref.watch(bodyBackfillProgressProvider).value;
+  final positions = ref.watch(poseSemanticsProgressProvider).value;
   final organize = ref.watch(magicOrganizeProgressProvider);
 
   return [
@@ -125,6 +126,12 @@ final activeTasksProvider = Provider<List<ActivityState>>((ref) {
         kind: ActivityUpgradeKind.bodies,
         processed: bodies.processed,
         total: bodies.total,
+      ),
+    if (positions != null && positions.running)
+      ActivityUpgrade(
+        kind: ActivityUpgradeKind.positions,
+        processed: positions.processed,
+        total: positions.total,
       ),
     for (final job in jobs.where(_isActiveJob))
       ActivityJob(

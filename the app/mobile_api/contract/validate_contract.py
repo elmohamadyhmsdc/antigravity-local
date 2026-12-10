@@ -85,6 +85,7 @@ check(not bad_schemas, f"all {len(SCHEMAS)} component schemas are valid JSON Sch
 paths = SPEC["paths"]
 for needed in ("/v1/health", "/v1/capabilities", "/v1/pair/complete", "/v1/blobs/{sha256}", "/v1/analyze/image",
                "/v1/analyze/outlines", "/v1/analyze/targeted", "/v1/analyze/face_embeddings_v2",
+               "/v1/analyze/pose_semantics",
                "/v1/grouping/plan", "/v1/grouping/purity_split", "/v1/jobs", "/v1/jobs/{job_id}", "/v1/jobs/{job_id}/events",
                "/v1/jobs/{job_id}/stop", "/v1/jobs/{job_id}/resume", "/v1/jobs/{job_id}/result",
                "/v1/jobs/{job_id}/result/{name}"):
@@ -186,6 +187,10 @@ must_fail("AnalyzeSensitiveResponse", "two_regions", lambda d: d.pop("model_vers
 must_fail("GarmentTag", "t_shirt", lambda d: d.__setitem__("category", "style"), "an unknown garment category")
 must_fail("AnalyzeGarmentsResponse", "two_bodies", lambda d: d.pop("model_version"),
           "a garments response without model_version")
+must_fail("PoseSemanticsBody", "single", lambda d: d.pop("tags"),
+          "a pose semantics body without tags")
+must_fail("AnalyzePoseSemanticsResponse", "batch", lambda d: d.pop("model_version"),
+          "a pose semantics response without model_version")
 must_fail("SensitiveBodyTarget", "with_kpts", lambda d: d["kpts"].pop(), "16 keypoints in a sensitive body target")
 must_fail("JobCreate", "train_lora", lambda d: d["inputs"].pop("dataset"),
           "train_lora without the dataset blob")

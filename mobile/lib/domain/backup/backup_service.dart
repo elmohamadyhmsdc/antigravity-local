@@ -51,6 +51,7 @@ const backupTables = [
   // bodies.*_cluster_id points at body_clusters (which only needs persons): clusters first.
   BackupTable('body_clusters'),
   BackupTable('bodies'),
+  BackupTable('body_pose_semantics'),
   BackupTable('body_overrides'),
   BackupTable('face_confirmations'),
   BackupTable('face_rejections'),
@@ -365,6 +366,11 @@ class BackupService {
       await _db.transaction(() async {
         // PC job IDs never travel. A restored output remains a private local result.
         await _db.delete(_db.jobs).go();
+        // Clear derived pose caches so stale pre-restore tags/clusters cannot mask restored semantics.
+        await _db.customStatement('DELETE FROM pose_auto_cluster_members');
+        await _db.customStatement('DELETE FROM pose_auto_clusters');
+        await _db.customStatement('DELETE FROM body_pose_tags');
+        await _db.customStatement('DELETE FROM body_pose_features');
         for (final table in backupTables.reversed) {
           await _db.customStatement('DELETE FROM ${table.name}');
         }
@@ -417,7 +423,11 @@ class BackupService {
         // A restored backup may have an earlier video checkpoint than the current
         // phone. Reusing that phone's newer PC job could skip uncommitted samples.
         await (_db.delete(_db.settings)..where(
-              (s) => s.key.like('video.job.%') | s.key.like('video.local.%'),
+              (s) =>
+                  s.key.like('video.job.%') |
+                  s.key.like('video.local.%') |
+                  s.key.equals('pose.clusters.version') |
+                  s.key.equals('pose.index.version'),
             ))
             .go();
         // an older backup can bring drawn faces back: sweep them at the next start

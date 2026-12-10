@@ -110,6 +110,7 @@ class AppDatabase extends _$AppDatabase {
       await m.createAll();
       await _createBrowseIndexes();
       await _createGlintIndexes();
+      await _createPoseTables();
     },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
@@ -410,6 +411,7 @@ class AppDatabase extends _$AppDatabase {
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await _createGlintIndexes();
+      await _createPoseTables();
     },
   );
 
@@ -437,6 +439,65 @@ class AppDatabase extends _$AppDatabase {
       ON faces (media_id, id)
       WHERE kind = 'person' AND hidden = 0 AND crop_path IS NOT NULL AND glint_embedding IS NULL
     ''');
+  }
+
+  Future<void> _createPoseTables() async {
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS body_pose_tags (
+        body_id INTEGER NOT NULL REFERENCES bodies(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'geo',
+        PRIMARY KEY (body_id, tag, source)
+      )
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS body_pose_tags_tag_body ON body_pose_tags (tag, body_id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS body_pose_tags_body ON body_pose_tags (body_id)',
+    );
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS pose_auto_clusters (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        bucket TEXT NOT NULL,
+        scale_source TEXT NOT NULL,
+        centroid BLOB NOT NULL,
+        visible_mask INTEGER NOT NULL,
+        sample_body_ids TEXT NOT NULL,
+        body_count INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'unnamed',
+        promoted_category_id INTEGER REFERENCES pose_categories(id) ON DELETE SET NULL,
+        tags TEXT NOT NULL DEFAULT '',
+        ai_hint TEXT,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS pose_auto_clusters_bucket_status ON pose_auto_clusters (bucket, status, body_count DESC)',
+    );
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS pose_auto_cluster_members (
+        cluster_id INTEGER NOT NULL REFERENCES pose_auto_clusters(id) ON DELETE CASCADE,
+        body_id INTEGER NOT NULL REFERENCES bodies(id) ON DELETE CASCADE,
+        similarity REAL NOT NULL,
+        PRIMARY KEY (cluster_id, body_id)
+      )
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS pose_auto_cluster_members_body ON pose_auto_cluster_members (body_id)',
+    );
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS body_pose_semantics (
+        body_id INTEGER PRIMARY KEY REFERENCES bodies(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL DEFAULT 0,
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        summary TEXT,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS body_pose_semantics_version ON body_pose_semantics (version, body_id)',
+    );
   }
 
   /// Live library counts for Home.

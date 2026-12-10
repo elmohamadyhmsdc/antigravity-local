@@ -12,14 +12,17 @@ import '../../providers.dart';
 import '../../domain/pose/body_categories.dart' show CategoryMatch;
 import '../../domain/pose/exposed_matching.dart';
 import '../../domain/pose/outfit_palette.dart';
+import '../../domain/pose/pose_auto_clusterer.dart';
 import '../../domain/pose/pose_rules.dart';
 import '../../domain/pose/group_poses.dart';
-import '../../domain/grouping/identity_constraints.dart';
 import '../../domain/grouping/body_search.dart';
 import '../marks/mark_tattoo.dart';
 import '../shared/crop_image.dart';
 import 'body_areas.dart';
 import 'body_inspection_sheet.dart';
+import 'pose_cluster_screen.dart';
+import 'pose_family_screen.dart';
+import 'pose_filter_bar.dart';
 import 'pose_visuals.dart';
 import 'discovery_widgets.dart';
 import 'body_comparison_sheet.dart';
@@ -46,7 +49,9 @@ String outfitColorLabel(AppLocalizations l, OutfitColor c) => switch (c) {
   OutfitColor.pink => l.outfitColorPink,
 };
 
-/// Roadmap Phase 4 / section 6.1: the library's bodies, filtered by Tier-A pose chips and outfit colours,
+const _bodiesPageSize = 60;
+
+/// Roadmap Phase 4 / section 6.1: the library's bodies, filtered by detailed pose chips and outfit colours,
 /// with "find similar pose" and "name this pose / outfit" from an example. [personId] scopes everything
 /// to one person (the Poses / Outfits chips of the person page).
 class BodiesScreen extends ConsumerStatefulWidget {
@@ -58,6 +63,8 @@ class BodiesScreen extends ConsumerStatefulWidget {
     this.isRoot = false,
     this.initialTab = 0,
     this.initialPose,
+    this.initialPoses = const {},
+    this.initialFamily,
     this.initialColor,
     this.initialGroup,
   });
@@ -65,6 +72,8 @@ class BodiesScreen extends ConsumerStatefulWidget {
   final bool isRoot;
   final int initialTab;
   final String? initialPose;
+  final Set<String> initialPoses;
+  final String? initialFamily;
   final String? initialColor;
   final String? initialGroup;
   final int? personId;
@@ -78,7 +87,10 @@ class BodiesScreen extends ConsumerStatefulWidget {
 }
 
 class _BodiesScreenState extends ConsumerState<BodiesScreen> {
-  String? _tag;
+  final _allScroll = ScrollController();
+  Set<String> _tags = const {};
+  String? _family;
+  String _searchQuery = '';
   OutfitColor? _color;
   int? _similarTo;
   bool _wholeBody = false;
@@ -89,6 +101,8 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
   ExposedKind?
   _exposedKind; // set: the similar search is on the exposed-region embeddings, not the pose
   List<int> _ids = const [];
+  List<int> _specialAllIds = const [];
+  int _totalCount = 0;
   Map<int, BodyTile> _rows = const {};
   Map<String, int> _counts = const {};
   bool _preparing = true;
@@ -96,7 +110,9 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
   int _areasVersion = 0;
   int _categoryVersion = 0;
   bool _loading = true;
+  bool _loadingMore = false;
   bool _failed = false;
+  bool _showMoreFilters = false;
   Map<int, ({double similarity, double? coverage})> _matches = const {};
   int _generation =
       0; // a slower, older reload must never overwrite a newer one
@@ -104,7 +120,15 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
   @override
   void initState() {
     super.initState();
-    _tag = PoseTag.all.contains(widget.initialPose) ? widget.initialPose : null;
+    _allScroll.addListener(_onAllScroll);
+    final initial = <String>{
+      ...widget.initialPoses.where(PoseTag.allWithAi.contains),
+      if (widget.initialPose != null &&
+          PoseTag.allWithAi.contains(widget.initialPose))
+        widget.initialPose!,
+    };
+    _tags = initial;
+    _family = PoseFamily.byId(widget.initialFamily)?.id;
     _color = OutfitColor.values
         .where((color) => color.name == widget.initialColor)
         .firstOrNull;
@@ -114,6 +138,23 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     _similarTo = widget.initialSimilar;
     _colourTwinOf = widget.initialSimilarColours;
     _prepare();
+  }
+
+  @override
+  void dispose() {
+    _allScroll.removeListener(_onAllScroll);
+    _allScroll.dispose();
+    super.dispose();
+  }
+
+  void _onAllScroll() {
+    if (!_loading &&
+        !_loadingMore &&
+        _ids.length < _totalCount &&
+        _allScroll.hasClients &&
+        _allScroll.position.extentAfter < 800) {
+      _loadNextPage();
+    }
   }
 
   /// Descriptors are built lazily the first time the screen opens (and after scans).
@@ -152,70 +193,96 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     }
   }
 
+  bool get _isStandardQuery =>
+      _groupTag == null &&
+      _colourTwinOf == null &&
+      _similarTo == null &&
+      _color == null;
+
   Future<void> _reload() async {
     try {
       final generation = ++_generation;
       setState(() => _loading = true);
       final poses = ref.read(poseIndexProvider);
-      final counts = await poses.tagCounts(personId: widget.personId);
-      final List<int> ids;
+      final counts = await poses.tagCounts(
+        activeTags: _tags,
+        family: _family,
+        personId: widget.personId,
+      );
       final matches = <int, ({double similarity, double? coverage})>{};
       var groupCounts = _groupCounts;
       if (widget.personId == null) {
         groupCounts = await GroupPhotos(ref.read(databaseProvider)).counts();
       }
-      if (_groupTag != null) {
-        ids = await _photoRepresentatives(_groupTag!);
-      } else if (_colourTwinOf != null) {
-        final draft = await ref
-            .read(bodyCategoriesProvider)
-            .draftOutfit(
-              _colourTwinOf!,
-              threshold: 0.75,
-              personId: widget.personId,
-            );
-        for (final m in draft?.matches ?? const <CategoryMatch>[]) {
-          matches[m.bodyId] = (similarity: m.similarity, coverage: null);
-        }
-        ids = [
-          for (final m in draft?.matches ?? const <CategoryMatch>[])
-            if (m.bodyId != _colourTwinOf) m.bodyId,
-        ];
-      } else if (_similarTo != null && _wholeBody) {
-        final ranked = await similarBodies(
-          ref.read(databaseProvider),
-          _similarTo!,
-        );
-        for (final r in ranked) {
-          matches[r.bodyId] = (similarity: r.similarity, coverage: null);
-        }
-        ids = [for (final r in ranked) r.bodyId];
-      } else if (_similarTo != null && _exposedKind != null) {
-        final ranked = await ref
-            .read(exposedMatcherProvider)
-            .findSimilar(_similarTo!, _exposedKind!, personId: widget.personId);
-        for (final r in ranked) {
-          matches[r.bodyId] = (similarity: r.similarity, coverage: null);
-        }
-        ids = [for (final r in ranked) r.bodyId];
-      } else if (_similarTo != null) {
-        final ranked = await poses.findSimilar(
-          _similarTo!,
+      List<int> pageIds;
+      List<int> specialAllIds = const [];
+      int totalCount;
+      if (_isStandardQuery) {
+        final page = await poses.queryBodies(
+          tags: _tags,
+          family: _family,
+          textQuery: _searchQuery,
           personId: widget.personId,
+          limit: _bodiesPageSize,
+          offset: 0,
         );
-        for (final r in ranked) {
-          matches[r.bodyId] = (similarity: r.similarity, coverage: r.coverage);
-        }
-        ids = [for (final r in ranked) r.bodyId];
-      } else if (_tag != null) {
-        ids = await poses.bodiesWithTag(_tag!, personId: widget.personId);
-      } else if (_color != null) {
-        ids = await poses.bodiesWithColor(_color!, personId: widget.personId);
+        pageIds = page.ids;
+        totalCount = page.total;
       } else {
-        ids = await _allBodies();
+        if (_groupTag != null) {
+          specialAllIds = await _photoRepresentatives(_groupTag!);
+        } else if (_colourTwinOf != null) {
+          final draft = await ref
+              .read(bodyCategoriesProvider)
+              .draftOutfit(
+                _colourTwinOf!,
+                threshold: 0.75,
+                personId: widget.personId,
+              );
+          for (final m in draft?.matches ?? const <CategoryMatch>[]) {
+            matches[m.bodyId] = (similarity: m.similarity, coverage: null);
+          }
+          specialAllIds = [
+            for (final m in draft?.matches ?? const <CategoryMatch>[])
+              if (m.bodyId != _colourTwinOf) m.bodyId,
+          ];
+        } else if (_similarTo != null && _wholeBody) {
+          final ranked = await similarBodies(
+            ref.read(databaseProvider),
+            _similarTo!,
+          );
+          for (final r in ranked) {
+            matches[r.bodyId] = (similarity: r.similarity, coverage: null);
+          }
+          specialAllIds = [for (final r in ranked) r.bodyId];
+        } else if (_similarTo != null && _exposedKind != null) {
+          final ranked = await ref
+              .read(exposedMatcherProvider)
+              .findSimilar(_similarTo!, _exposedKind!, personId: widget.personId);
+          for (final r in ranked) {
+            matches[r.bodyId] = (similarity: r.similarity, coverage: null);
+          }
+          specialAllIds = [for (final r in ranked) r.bodyId];
+        } else if (_similarTo != null) {
+          final ranked = await poses.findSimilar(
+            _similarTo!,
+            personId: widget.personId,
+          );
+          for (final r in ranked) {
+            matches[r.bodyId] = (similarity: r.similarity, coverage: r.coverage);
+          }
+          specialAllIds = [for (final r in ranked) r.bodyId];
+        } else {
+          specialAllIds = await poses.bodiesWithColor(
+            _color!,
+            personId: widget.personId,
+          );
+        }
+        totalCount = specialAllIds.length;
+        pageIds = specialAllIds.take(_bodiesPageSize).toList();
       }
       final rows = await _fetch(
-        {...ids.take(400), ?_similarTo, ?_colourTwinOf}.toList(),
+        {...pageIds, ?_similarTo, ?_colourTwinOf}.toList(),
       );
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -223,7 +290,9 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
         _failed = false;
         _counts = counts;
         _groupCounts = groupCounts;
-        _ids = ids.where(rows.containsKey).take(400).toList();
+        _specialAllIds = specialAllIds;
+        _totalCount = totalCount;
+        _ids = pageIds.where(rows.containsKey).toList();
         _rows = rows;
         _loading = false;
       });
@@ -238,19 +307,37 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     }
   }
 
-  Future<List<int>> _allBodies() async {
-    final db = ref.read(databaseProvider);
-    final person = widget.personId;
-    final rows = await db
-        .customSelect(
-          '''SELECT b.id FROM bodies b LEFT JOIN faces f ON f.id = b.face_id
-             WHERE b.kind = 'person' AND b.hidden = 0 ${person == null ? '' : "AND ${bodyOwner('b', 'f')} = ?"}
-             ORDER BY b.id DESC LIMIT 400''',
-          variables: [if (person != null) Variable.withInt(person)],
-          readsFrom: {db.bodies, db.faces, db.bodyRejections},
-        )
-        .get();
-    return [for (final r in rows) r.read<int>('id')];
+  Future<void> _loadNextPage() async {
+    final generation = _generation;
+    setState(() => _loadingMore = true);
+    final List<int> nextIds;
+    int totalCount = _totalCount;
+    if (_isStandardQuery) {
+      final page = await ref.read(poseIndexProvider).queryBodies(
+        tags: _tags,
+        family: _family,
+        textQuery: _searchQuery,
+        personId: widget.personId,
+        limit: _bodiesPageSize,
+        offset: _ids.length,
+      );
+      nextIds = page.ids;
+      totalCount = page.total;
+    } else {
+      nextIds = _specialAllIds.skip(_ids.length).take(_bodiesPageSize).toList();
+    }
+    final tiles = await _fetch(nextIds);
+    if (!mounted || generation != _generation) return;
+    setState(() {
+      _rows = {..._rows, ...tiles};
+      _ids = [
+        ..._ids,
+        for (final id in nextIds)
+          if (tiles.containsKey(id) && !_ids.contains(id)) id,
+      ];
+      _totalCount = totalCount;
+      _loadingMore = false;
+    });
   }
 
   Future<Map<int, BodyTile>> _fetch(List<int> ids) => fetchBodyTiles(ref, ids);
@@ -262,17 +349,24 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     ).photosWith(tag);
     if (photos.isEmpty) return const [];
     final db = ref.read(databaseProvider);
-    final rows = await db
-        .customSelect(
-          "SELECT MIN(id) AS id FROM bodies WHERE kind = 'person' AND hidden = 0 AND frame_number IS NULL AND media_id IN (${photos.take(400).join(',')}) GROUP BY media_id ORDER BY media_id DESC",
-          readsFrom: {db.bodies},
-        )
-        .get();
-    return [for (final r in rows) r.read<int>('id')];
+    final out = <int>[];
+    for (var start = 0; start < photos.length; start += 400) {
+      final slice = photos.skip(start).take(400).toList();
+      final rows = await db
+          .customSelect(
+            "SELECT MIN(id) AS id FROM bodies WHERE kind = 'person' AND hidden = 0 AND frame_number IS NULL AND media_id IN (${slice.join(',')}) GROUP BY media_id ORDER BY media_id DESC",
+            readsFrom: {db.bodies},
+          )
+          .get();
+      out.addAll(rows.map((r) => r.read<int>('id')));
+    }
+    return out;
   }
 
   void _filter({
-    String? tag,
+    Set<String>? tags,
+    String? family,
+    String? searchQuery,
     OutfitColor? color,
     int? similar,
     bool wholeBody = false,
@@ -281,7 +375,9 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     String? group,
   }) {
     setState(() {
-      _tag = tag;
+      _tags = tags ?? const {};
+      _family = family;
+      if (searchQuery != null) _searchQuery = searchQuery;
       _color = color;
       _similarTo = similar;
       _wholeBody = wholeBody;
@@ -292,27 +388,18 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     _reload();
   }
 
-  String _tagLabel(AppLocalizations l, String tag) => switch (tag) {
-    PoseTag.lying => l.poseTagLying,
-    PoseTag.standing => l.poseTagStanding,
-    PoseTag.sitting => l.poseTagSitting,
-    PoseTag.bent => l.discoveryBent,
-    PoseTag.armsUp => l.poseTagArmsUp,
-    PoseTag.oneArmUp => l.poseTagOneArmUp,
-    PoseTag.armsSpread => l.poseTagArmsSpread,
-    PoseTag.handsOnHips => l.poseTagHandsOnHips,
-    PoseTag.frontal => l.poseTagFrontal,
-    PoseTag.profile => l.poseTagProfile,
-    PoseTag.back => l.poseTagBack,
-    _ => tag,
-  };
+  void _toggleTag(String tag) {
+    final next = {..._tags};
+    if (!next.add(tag)) next.remove(tag);
+    _filter(
+      tags: next,
+      family: _family,
+      color: _color,
+      group: _groupTag,
+    );
+  }
 
-  String _groupLabel(AppLocalizations l, String tag) => switch (tag) {
-    GroupTag.group => l.groupTagGroup,
-    GroupTag.lineup => l.groupTagLineup,
-    GroupTag.allFacing => l.groupTagAllFacing,
-    _ => tag,
-  };
+  String _groupLabel(AppLocalizations l, String tag) => groupTagLabel(l, tag);
 
   @override
   Widget build(BuildContext context) {
@@ -394,7 +481,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
                 personId: widget.personId,
                 counts: _counts,
                 onTag: (tag) {
-                  _filter(tag: tag);
+                  _filter(tags: {tag});
                   DefaultTabController.of(tabContext).animateTo(0);
                 },
               ),
@@ -464,7 +551,9 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     final reference = _similarTo ?? _colourTwinOf;
     final filtered =
         reference != null ||
-        _tag != null ||
+        _tags.isNotEmpty ||
+        _family != null ||
+        _searchQuery.isNotEmpty ||
         _color != null ||
         _groupTag != null;
     return SelectionCollection<int>(
@@ -478,6 +567,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
         onRefresh: _prepare,
         child: CustomScrollView(
           key: const PageStorageKey('body-results'),
+          controller: _allScroll,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
@@ -503,10 +593,18 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
                       icon: reference == null
                           ? Icons.photo_library_outlined
                           : Icons.compare_outlined,
-                      count: _loading ? null : _ids.length,
+                      count: _loading ? null : _totalCount,
                     ),
                   ),
-                  if (reference != null || _groupTag != null)
+                  if (!_loading && _totalCount > _ids.length)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(
+                        l.poseShowingOf(_ids.length, _totalCount),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  if (reference != null || _groupTag != null || _family != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Align(
@@ -516,6 +614,8 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
                           label: Text(
                             _groupTag != null
                                 ? _groupLabel(l, _groupTag!)
+                                : _family != null
+                                ? poseFamilyLabel(l, _family!)
                                 : _colourTwinOf != null
                                 ? l.bodiesSimilarColoursTitle
                                 : _wholeBody
@@ -570,33 +670,77 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
                   ExpansionTile(
                     key: const Key('bodies-filters'),
                     initiallyExpanded: reference == null,
-                    title: Text(l.discoveryBrowse),
+                    title: Text(
+                      _tags.isEmpty
+                          ? l.discoveryBrowse
+                          : l.poseFiltersCount(_tags.length),
+                    ),
                     leading: const Icon(Icons.tune),
                     children: [
-                      _filterRow([
-                        if (widget.personId == null)
-                          for (final tag in GroupTag.all)
-                            if ((_groupCounts[tag] ?? 0) > 0)
+                      if (_showMoreFilters ||
+                          _searchQuery.isNotEmpty ||
+                          _tags.any((t) => !PoseTag.all.contains(t)))
+                        PoseFilterBar(
+                          selectedTags: _tags,
+                          tagCounts: _counts,
+                          searchQuery: _searchQuery,
+                          onSearchChanged: (q) => _filter(
+                            tags: _tags,
+                            family: _family,
+                            searchQuery: q,
+                          ),
+                          onToggleTag: _toggleTag,
+                          onClear: () => _filter(searchQuery: ''),
+                          extraLeadingChips: [
+                            if (widget.personId == null)
+                              for (final tag in GroupTag.all)
+                                if ((_groupCounts[tag] ?? 0) > 0)
+                                  FilterChip(
+                                    key: Key('group-chip-$tag'),
+                                    label: Text(
+                                      '${_groupLabel(l, tag)} · ${_groupCounts[tag]}',
+                                    ),
+                                    selected: _groupTag == tag,
+                                    onSelected: (on) =>
+                                        _filter(group: on ? tag : null),
+                                  ),
+                          ],
+                        )
+                      else
+                        _filterRow([
+                          for (final tag in PoseTag.all)
+                            if ((_counts[tag] ?? 0) > 0 ||
+                                _tags.contains(tag))
                               FilterChip(
-                                key: Key('group-chip-$tag'),
+                                key: Key('pose-chip-$tag'),
                                 label: Text(
-                                  '${_groupLabel(l, tag)} · ${_groupCounts[tag]}',
+                                  '${poseLabel(l, tag)} · ${_counts[tag] ?? 0}',
                                 ),
-                                selected: _groupTag == tag,
-                                onSelected: (on) =>
-                                    _filter(group: on ? tag : null),
+                                selected: _tags.contains(tag),
+                                onSelected: (_) => _toggleTag(tag),
                               ),
-                        for (final tag in PoseTag.all)
-                          if ((_counts[tag] ?? 0) > 0)
-                            FilterChip(
-                              key: Key('pose-chip-$tag'),
-                              label: Text(
-                                '${_tagLabel(l, tag)} · ${_counts[tag]}',
-                              ),
-                              selected: _tag == tag,
-                              onSelected: (on) => _filter(tag: on ? tag : null),
-                            ),
-                      ]),
+                          if (widget.personId == null)
+                            for (final tag in GroupTag.all)
+                              if ((_groupCounts[tag] ?? 0) > 0)
+                                FilterChip(
+                                  key: Key('group-chip-$tag'),
+                                  label: Text(
+                                    '${_groupLabel(l, tag)} · ${_groupCounts[tag]}',
+                                  ),
+                                  selected: _groupTag == tag,
+                                  onSelected: (on) =>
+                                      _filter(group: on ? tag : null),
+                                ),
+                          ActionChip(
+                            key: const Key('pose-more-filters'),
+                            avatar: const Icon(Icons.tune, size: 16),
+                            label: Text(l.poseFiltersCount(
+                              PoseTag.allDetailed.length,
+                            )),
+                            onPressed: () =>
+                                setState(() => _showMoreFilters = true),
+                          ),
+                        ]),
                       _filterRow([
                         for (final color in OutfitColor.values)
                           FilterChip(
@@ -613,7 +757,7 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: TextButton.icon(
-                        onPressed: () => _filter(),
+                        onPressed: () => _filter(searchQuery: ''),
                         icon: const Icon(Icons.close),
                         label: Text(l.bodiesClearFilter),
                       ),
@@ -633,6 +777,13 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
               _grid(
                 _ids,
                 (id) => reference == null ? _openActions(id) : _compare(id),
+              ),
+            if (_loadingMore)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
               ),
           ],
         ),
@@ -751,7 +902,15 @@ class _BodiesScreenState extends ConsumerState<BodiesScreen> {
     final mediaRow = await (db.select(
       db.media,
     )..where((m) => m.id.equals(mediaId ?? -1))).getSingleOrNull();
-    final tags = poseRow == null ? const <String>[] : decodeTags(poseRow.tags);
+    final tagRows = await db
+        .customSelect(
+          'SELECT DISTINCT tag FROM body_pose_tags WHERE body_id = ? ORDER BY tag',
+          variables: [Variable.withInt(bodyId)],
+        )
+        .get();
+    final tags = tagRows.isNotEmpty
+        ? [for (final r in tagRows) r.read<String>('tag')]
+        : (poseRow == null ? const <String>[] : decodeTags(poseRow.tags));
     final bbox = bodyRow == null
         ? null
         : (
@@ -852,6 +1011,10 @@ class _CategoryListState extends ConsumerState<_CategoryList>
   @override
   bool get wantKeepAlive => true;
   List<({int id, String name, int count, String? cropPath})> _items = const [];
+  List<PoseAutoClusterSummary> _unnamedClusters = const [];
+  int _unnamedTotal = 0;
+  Map<int, BodyTile> _clusterSamples = const {};
+  Map<String, ({int count, List<String> cropPaths})> _familySamples = const {};
   bool _loaded = false;
 
   @override
@@ -864,7 +1027,18 @@ class _CategoryListState extends ConsumerState<_CategoryList>
     final db = ref.read(databaseProvider);
     final categories = ref.read(bodyCategoriesProvider);
     final items = <({int id, String name, int count, String? cropPath})>[];
+    List<PoseAutoClusterSummary> unnamed = const [];
+    var unnamedTotal = 0;
+    Map<int, BodyTile> clusterSamples = const {};
+    Map<String, ({int count, List<String> cropPaths})> familySamples = const {};
     if (widget.pose) {
+      // Ensure the pose index is built before auto-clustering (avoids race when
+      // opening the Poses tab directly before _BodiesScreenState._prepare completes).
+      await ref.read(poseIndexProvider).rebuild();
+      final clusterer = ref.read(poseAutoClustererProvider);
+      if (await db.setting('pose.clusters.version') != '$poseRulesVersion') {
+        await clusterer.rebuild();
+      }
       for (final c in await (db.select(
         db.poseCategories,
       )..where((c) => c.kind.equals(groupPoseKind).not())).get()) {
@@ -879,6 +1053,20 @@ class _CategoryListState extends ConsumerState<_CategoryList>
                 ]))[c.exemplarBodyId]?.cropPath,
         ));
       }
+      unnamedTotal = await clusterer.countClusters(personId: widget.personId);
+      unnamed = await clusterer.listClusters(
+        personId: widget.personId,
+        limit: 20,
+      );
+      final sampleIds = <int>{
+        for (final c in unnamed) ...c.sampleBodyIds.take(4),
+      }.toList();
+      if (sampleIds.isNotEmpty) {
+        clusterSamples = await fetchBodyTiles(ref, sampleIds);
+      }
+      familySamples = await ref
+          .read(poseIndexProvider)
+          .familySampleCrops(personId: widget.personId);
     } else {
       for (final c in await db.select(db.outfitCategories).get()) {
         if (widget.personId != null &&
@@ -901,6 +1089,10 @@ class _CategoryListState extends ConsumerState<_CategoryList>
     if (mounted) {
       setState(() {
         _items = items;
+        _unnamedClusters = unnamed;
+        _unnamedTotal = unnamedTotal;
+        _clusterSamples = clusterSamples;
+        _familySamples = familySamples;
         _loaded = true;
       });
     }
@@ -1053,10 +1245,74 @@ class _CategoryListState extends ConsumerState<_CategoryList>
             ),
 
           if (widget.pose) ...[
+            if (_unnamedClusters.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l.poseAutoGroupsTitle,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('see-all-unnamed-poses'),
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PoseFamilyScreen(
+                              unnamedOnly: true,
+                              personId: widget.personId,
+                            ),
+                          ),
+                        );
+                        if (mounted) _load();
+                      },
+                      child: Text(l.poseSeeAllUnnamed(_unnamedTotal)),
+                    ),
+                  ],
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < _unnamedClusters.take(8).length; i++)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: _unnamedPreviewCard(
+                          context,
+                          l,
+                          _unnamedClusters[i],
+                          i + 1,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.only(top: 16, bottom: 8),
+              child: Text(
+                l.posePostureTitle,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final fam in PoseFamily.values)
+                  _familyCard(context, l, fam),
+              ],
+            ),
             for (final section in [
               (l.posePostureTitle, PoseTag.posture),
               (l.poseArmsTitle, PoseTag.arms),
               (l.poseDirectionTitle, PoseTag.orientation),
+              (l.poseDimensionLegs, PoseTag.legsDetailed),
+              (l.poseDimensionFraming, PoseTag.framingDetailed),
             ]) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1129,6 +1385,147 @@ class _CategoryListState extends ConsumerState<_CategoryList>
       ),
     );
   }
+
+  Widget _familyCard(BuildContext context, AppLocalizations l, PoseFamily fam) {
+    final sample = _familySamples[fam.id];
+    final count = sample?.count ?? 0;
+    final crop = sample?.cropPaths.firstOrNull;
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 156,
+      child: Material(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('pose-family-${fam.id}'),
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => PoseFamilyScreen(
+                  bucket: fam.id,
+                  personId: widget.personId,
+                ),
+              ),
+            );
+            if (mounted) _load();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 68,
+                  width: double.infinity,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: crop != null
+                        ? CropImage(
+                            path: crop,
+                            fit: BoxFit.cover,
+                            expandable: false,
+                            placeholderIcon: Icons.accessibility_new,
+                          )
+                        : PoseDiagram(
+                            tag: switch (fam) {
+                              PoseFamily.standing => PoseTag.standing,
+                              PoseFamily.sitting => PoseTag.sitting,
+                              PoseFamily.lying => PoseTag.lying,
+                              PoseFamily.lowBending => PoseTag.bent,
+                              PoseFamily.other => null,
+                            },
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  poseFamilyLabel(l, fam.id),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge,
+                ),
+                Text(
+                  l.categoryBodyCount(count),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _unnamedPreviewCard(
+    BuildContext context,
+    AppLocalizations l,
+    PoseAutoClusterSummary c,
+    int index,
+  ) {
+    final theme = Theme.of(context);
+    final crop = c.sampleBodyIds
+        .map((id) => _clusterSamples[id]?.cropPath)
+        .whereType<String>()
+        .firstOrNull;
+    return SizedBox(
+      width: 156,
+      child: Material(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('unnamed-preview-${c.id}'),
+          onTap: () async {
+            final changed = await Navigator.of(context).push<bool>(
+              MaterialPageRoute<bool>(
+                builder: (_) => PoseClusterScreen(
+                  cluster: c,
+                  clusterNumber: index,
+                  personId: widget.personId,
+                ),
+              ),
+            );
+            if (changed == true && mounted) _load();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 68,
+                  width: double.infinity,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: crop != null
+                        ? CropImage(
+                            path: crop,
+                            fit: BoxFit.cover,
+                            expandable: false,
+                            placeholderIcon: Icons.accessibility_new,
+                          )
+                        : PoseDiagram(feature: c.centroidFeature),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l.poseClusterUnnamedTitle(index),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge,
+                ),
+                Text(
+                  l.categoryBodyCount(c.bodyCount),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class BodyCategoryScreen extends ConsumerStatefulWidget {
@@ -1148,13 +1545,34 @@ class BodyCategoryScreen extends ConsumerStatefulWidget {
 }
 
 class _BodyCategoryScreenState extends ConsumerState<BodyCategoryScreen> {
+  final _scroll = ScrollController();
+  List<int> _allIds = const [];
   List<int> _ids = const [];
   Map<int, BodyTile> _rows = const {};
+  int _cursor = 0;
+  bool _loadingMore = false;
 
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_loadingMore &&
+        _cursor < _allIds.length &&
+        _scroll.hasClients &&
+        _scroll.position.extentAfter < 800) {
+      _loadNextPage();
+    }
   }
 
   Future<void> _load() async {
@@ -1162,31 +1580,53 @@ class _BodyCategoryScreenState extends ConsumerState<BodyCategoryScreen> {
     final ids = widget.pose
         ? await categories.bodiesInPose(widget.id)
         : await categories.bodiesInOutfit(widget.id);
-    final db = ref.read(databaseProvider);
-    final shown = ids.take(400).toList();
-    final rows = shown.isEmpty
-        ? <int, BodyTile>{}
-        : {
-            for (final r
-                in await db
-                    .customSelect(
-                      'SELECT id, crop_path, media_id FROM bodies WHERE hidden = 0 AND id IN (${List.filled(shown.length, '?').join(',')})',
-                      variables: [for (final id in shown) Variable.withInt(id)],
-                      readsFrom: {db.bodies},
-                    )
-                    .get())
-              r.read<int>('id'): (
-                id: r.read<int>('id'),
-                cropPath: r.readNullable<String>('crop_path'),
-                mediaId: r.readNullable<int>('media_id'),
-              ),
-          };
+    final pageIds = ids.take(_bodiesPageSize).toList();
+    final rows = await _fetchTiles(pageIds);
     if (mounted) {
       setState(() {
-        _ids = shown.where(rows.containsKey).toList();
+        _allIds = ids;
+        _cursor = pageIds.length;
+        _ids = pageIds.where(rows.containsKey).toList();
         _rows = rows;
       });
     }
+  }
+
+  Future<void> _loadNextPage() async {
+    setState(() => _loadingMore = true);
+    final nextIds = _allIds.skip(_cursor).take(_bodiesPageSize).toList();
+    final rows = await _fetchTiles(nextIds);
+    if (!mounted) return;
+    setState(() {
+      _cursor += nextIds.length;
+      _rows = {..._rows, ...rows};
+      _ids = [
+        ..._ids,
+        for (final id in nextIds)
+          if (rows.containsKey(id) && !_ids.contains(id)) id,
+      ];
+      _loadingMore = false;
+    });
+  }
+
+  Future<Map<int, BodyTile>> _fetchTiles(List<int> ids) async {
+    if (ids.isEmpty) return const {};
+    final db = ref.read(databaseProvider);
+    return {
+      for (final r
+          in await db
+              .customSelect(
+                'SELECT id, crop_path, media_id FROM bodies WHERE hidden = 0 AND id IN (${List.filled(ids.length, '?').join(',')})',
+                variables: [for (final id in ids) Variable.withInt(id)],
+                readsFrom: {db.bodies},
+              )
+              .get())
+        r.read<int>('id'): (
+          id: r.read<int>('id'),
+          cropPath: r.readNullable<String>('crop_path'),
+          mediaId: r.readNullable<int>('media_id'),
+        ),
+    };
   }
 
   @override
@@ -1239,6 +1679,7 @@ class _BodyCategoryScreenState extends ConsumerState<BodyCategoryScreen> {
           ...bodyCollectionActions(ref),
         ],
         builder: (context, selection) => GridView.builder(
+          controller: _scroll,
           padding: const EdgeInsets.all(8),
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 120,

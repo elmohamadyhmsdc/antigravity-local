@@ -186,6 +186,31 @@ class FakeMobileApi implements MobileApi {
     );
   }
 
+  final poseSemanticsBatchCalls = <List<Uint8List>>[];
+  ApiException? poseSemanticsError;
+  AnalyzePoseSemanticsResponse Function(List<Uint8List> crops)?
+  poseSemanticsHandler;
+
+  @override
+  Future<AnalyzePoseSemanticsResponse> analyzePoseSemantics({
+    required List<Uint8List> crops,
+  }) async {
+    poseSemanticsBatchCalls.add(crops);
+    if (poseSemanticsError != null) throw poseSemanticsError!;
+    final handler = poseSemanticsHandler;
+    if (handler != null) return handler(crops);
+    return AnalyzePoseSemanticsResponse(
+      modelVersion: 1,
+      bodies: [
+        for (var i = 0; i < crops.length; i++)
+          const PoseSemanticsBodyDto(
+            tags: ['on_bed', 'ai_kneeling'],
+            summary: 'Kneeling on a bed',
+          ),
+      ],
+    );
+  }
+
   static Float32List _unitVec512(int seed) {
     final out = Float32List(512);
     var sum = 0.0;
@@ -575,6 +600,8 @@ class TestEnv {
     mediaLibraryProvider.overrideWithValue(library),
     embeddingIndexProvider.overrideWithValue(index),
     scanKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
+    glintKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
+    poseSemanticsKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
     autoResumeScanProvider.overrideWithValue(false),
   ];
 

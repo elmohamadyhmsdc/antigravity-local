@@ -201,6 +201,8 @@ try:
     assert r.status_code == 200 and r.json()["sensitive_regions"], r.text
     r = client.post("/v1/analyze/sensitive", files={"image": ("a.jpg", jpg, "image/jpeg")}, headers=auth)
     assert r.status_code == 200 and r.json()["regions"], r.text
+    r = client.post("/v1/analyze/pose_semantics", files=[("crops", ("b0.jpg", jpg, "image/jpeg"))], headers=auth)
+    assert r.status_code == 200 and r.json()["bodies"], r.text
     stored = [p for p in tmp.rglob("*") if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png", ".npy", ".npz")]
     assert not stored, f"image/embedding files kept on the PC: {stored}"
     for p in tmp.rglob("*"):

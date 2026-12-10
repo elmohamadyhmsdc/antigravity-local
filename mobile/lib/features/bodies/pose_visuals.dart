@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/pose/group_pose_matcher.dart';
+import '../../domain/pose/group_poses.dart';
+import '../../domain/pose/pose_descriptor.dart';
 import '../../domain/pose/pose_geometry.dart';
 import '../../domain/pose/pose_rules.dart';
 import '../../data/files/crop_cache.dart' show cropPixels, CropKind;
@@ -26,13 +28,103 @@ String poseLabel(AppLocalizations l, String tag) => switch (tag) {
   PoseTag.frontal => l.poseTagFrontal,
   PoseTag.profile => l.poseTagProfile,
   PoseTag.back => l.poseTagBack,
+  PoseTag.standingStraight => l.poseTagStandingStraight,
+  PoseTag.standingWide => l.poseTagStandingWide,
+  PoseTag.standingLeaning => l.poseTagStandingLeaning,
+  PoseTag.standingStride => l.poseTagStandingStride,
+  PoseTag.standingOneLeg => l.poseTagStandingOneLeg,
+  PoseTag.sittingUpright => l.poseTagSittingUpright,
+  PoseTag.sittingReclined => l.poseTagSittingReclined,
+  PoseTag.sittingForward => l.poseTagSittingForward,
+  PoseTag.sittingLegsApart => l.poseTagSittingLegsApart,
+  PoseTag.sittingLegsCrossed => l.poseTagSittingLegsCrossed,
+  PoseTag.sittingFloor => l.poseTagSittingFloor,
+  PoseTag.lyingSupine => l.poseTagLyingSupine,
+  PoseTag.lyingProne => l.poseTagLyingProne,
+  PoseTag.lyingSide => l.poseTagLyingSide,
+  PoseTag.lyingPropped => l.poseTagLyingPropped,
+  PoseTag.lyingLegsBent => l.poseTagLyingLegsBent,
+  PoseTag.lyingLegsUp => l.poseTagLyingLegsUp,
+  PoseTag.lyingLegsSpread => l.poseTagLyingLegsSpread,
+  PoseTag.bentForward => l.poseTagBentForward,
+  PoseTag.bentDeep => l.poseTagBentDeep,
+  PoseTag.squatting => l.poseTagSquatting,
+  PoseTag.kneeling => l.poseTagKneeling,
+  PoseTag.allFours => l.poseTagAllFours,
+  PoseTag.archedBack => l.poseTagArchedBack,
+  PoseTag.threeQuarter => l.poseTagThreeQuarter,
+  PoseTag.profileLeft => l.poseTagProfileLeft,
+  PoseTag.profileRight => l.poseTagProfileRight,
+  PoseTag.overShoulder => l.poseTagOverShoulder,
+  PoseTag.upsideDown => l.poseTagUpsideDown,
+  PoseTag.legsTogether => l.poseTagLegsTogether,
+  PoseTag.legsApart => l.poseTagLegsApart,
+  PoseTag.legsCrossed => l.poseTagLegsCrossed,
+  PoseTag.kneesBent => l.poseTagKneesBent,
+  PoseTag.oneKneeUp => l.poseTagOneKneeUp,
+  PoseTag.splitsStraddle => l.poseTagSplitsStraddle,
+  PoseTag.legRaised => l.poseTagLegRaised,
+  PoseTag.handsBehindHead => l.poseTagHandsBehindHead,
+  PoseTag.armsCrossed => l.poseTagArmsCrossed,
+  PoseTag.handToFace => l.poseTagHandToFace,
+  PoseTag.handsTogether => l.poseTagHandsTogether,
+  PoseTag.armsDown => l.poseTagArmsDown,
+  PoseTag.handsOnThighs => l.poseTagHandsOnThighs,
+  PoseTag.armsSupporting => l.poseTagArmsSupporting,
+  PoseTag.extentFull => l.poseTagExtentFull,
+  PoseTag.extentKnee => l.poseTagExtentKnee,
+  PoseTag.extentUpper => l.poseTagExtentUpper,
+  PoseTag.extentCloseup => l.poseTagExtentCloseup,
+  PoseTag.onBed => l.poseAiOnBed,
+  PoseTag.onCouch => l.poseAiOnCouch,
+  PoseTag.onChair => l.poseAiOnChair,
+  PoseTag.onFloor => l.poseAiOnFloor,
+  PoseTag.againstWall => l.poseAiAgainstWall,
+  PoseTag.inWater => l.poseAiInWater,
+  PoseTag.mirrorSelfie => l.poseAiMirrorSelfie,
+  PoseTag.outdoors => l.poseAiOutdoors,
+  PoseTag.aiKneeling => l.poseAiKneeling,
+  PoseTag.aiAllFours => l.poseAiAllFours,
+  PoseTag.aiSquatting => l.poseAiSquatting,
+  PoseTag.aiLyingBack => l.poseAiLyingBack,
+  PoseTag.aiLyingStomach => l.poseAiLyingStomach,
+  PoseTag.aiLyingSide => l.poseAiLyingSide,
+  PoseTag.aiBendingOver => l.poseAiBendingOver,
+  PoseTag.aiSittingFloor => l.poseAiSittingFloor,
+  PoseTag.aiStraddling => l.poseAiStraddling,
+  PoseTag.aiStretching => l.poseAiStretching,
+  PoseTag.aiEmbracing => l.poseAiEmbracing,
+  PoseTag.aiLookingBack => l.poseAiLookingBack,
   _ => tag,
 };
 
+String groupTagLabel(AppLocalizations l, String tag) => switch (tag) {
+  GroupTag.duo => l.groupTagDuo,
+  GroupTag.group => l.groupTagGroup,
+  GroupTag.lineup => l.groupTagLineup,
+  GroupTag.allFacing => l.groupTagAllFacing,
+  GroupTag.closeContact => l.groupTagCloseContact,
+  GroupTag.sideBySideSitting => l.groupTagSideBySideSitting,
+  GroupTag.mixedHeights => l.groupTagMixedHeights,
+  GroupTag.facingEachOther => l.groupTagFacingEachOther,
+  GroupTag.oneBehindOther => l.groupTagOneBehindOther,
+  _ => tag,
+};
+
+String poseFamilyLabel(AppLocalizations l, String familyId) => switch (familyId) {
+  'standing' => l.poseFamilyStanding,
+  'sitting' => l.poseFamilySitting,
+  'lying' => l.poseFamilyLying,
+  'low_bending' => l.poseFamilyLowBending,
+  'upper_only' => l.poseFamilyUpperOnly,
+  _ => l.poseFamilyOther,
+};
+
 class PoseDiagram extends StatelessWidget {
-  const PoseDiagram({super.key, this.tag, this.group, this.area});
+  const PoseDiagram({super.key, this.tag, this.group, this.area, this.feature});
   final String? tag, area;
   final GroupPoseFeature? group;
+  final PoseFeature? feature;
   @override
   Widget build(BuildContext context) => CustomPaint(
     painter: _PosePainter(
@@ -40,6 +132,7 @@ class PoseDiagram extends StatelessWidget {
       tag: tag,
       group: group,
       area: area,
+      feature: feature,
     ),
     child: const SizedBox.expand(),
   );
@@ -63,15 +156,22 @@ const _bones = [
 ];
 
 class _PosePainter extends CustomPainter {
-  _PosePainter(this.scheme, {this.tag, this.group, this.area});
+  _PosePainter(this.scheme, {this.tag, this.group, this.area, this.feature});
   final ColorScheme scheme;
   final String? tag, area;
   final GroupPoseFeature? group;
+  final PoseFeature? feature;
   @override
   void paint(Canvas canvas, Size size) {
     final groups = <List<Offset>>[];
     final masks = <int>[];
-    if (group != null) {
+    if (feature != null && feature!.isValid) {
+      groups.add([
+        for (var i = 0; i < 17; i++)
+          Offset(feature!.data[2 * i], feature!.data[2 * i + 1]),
+      ]);
+      masks.add(feature!.mask);
+    } else if (group != null) {
       for (final m in group!.members) {
         groups.add([
           for (var i = 0; i < 17; i++) Offset(m.data[2 * i], m.data[2 * i + 1]),
@@ -118,28 +218,116 @@ class _PosePainter extends CustomPainter {
         p[8] = const Offset(.14, .43);
         p[10] = p[12];
       }
-      if (tag == PoseTag.sitting) {
+      if (tag == PoseTag.handsBehindHead) {
+        p[7] = const Offset(.82, .16);
+        p[9] = const Offset(.57, .12);
+        p[8] = const Offset(.18, .16);
+        p[10] = const Offset(.43, .12);
+      }
+      if (tag == PoseTag.armsCrossed) {
+        p[7] = const Offset(.72, .42);
+        p[9] = const Offset(.38, .38);
+        p[8] = const Offset(.28, .42);
+        p[10] = const Offset(.62, .38);
+      }
+      if (tag == PoseTag.standingWide) {
+        p[13] = const Offset(.68, .75);
+        p[15] = const Offset(.78, .95);
+        p[14] = const Offset(.32, .75);
+        p[16] = const Offset(.22, .95);
+      }
+      if (tag == PoseTag.splitsStraddle) {
+        p[11] = const Offset(.56, .62);
+        p[12] = const Offset(.44, .62);
+        p[13] = const Offset(.80, .74);
+        p[15] = const Offset(1.0, .80);
+        p[14] = const Offset(.20, .74);
+        p[16] = const Offset(0.0, .80);
+      }
+      if (tag == PoseTag.sitting ||
+          tag == PoseTag.sittingUpright ||
+          tag == PoseTag.sittingLegsApart ||
+          tag == PoseTag.sittingFloor) {
         p[13] = const Offset(.83, .6);
         p[15] = const Offset(.86, .9);
         p[14] = const Offset(.26, .6);
         p[16] = const Offset(.23, .9);
       }
-      if (tag == PoseTag.bent) {
+      if (tag == PoseTag.squatting) {
+        p[11] = const Offset(.59, .62);
+        p[12] = const Offset(.41, .62);
+        p[13] = const Offset(.74, .60);
+        p[14] = const Offset(.26, .60);
+        p[15] = const Offset(.62, .85);
+        p[16] = const Offset(.38, .85);
+      }
+      if (tag == PoseTag.kneeling) {
+        p[13] = const Offset(.59, .78);
+        p[14] = const Offset(.41, .78);
+        p[15] = const Offset(.78, .76);
+        p[16] = const Offset(.62, .76);
+      }
+      if (tag == PoseTag.allFours) {
+        p[0] = const Offset(.18, .44);
+        p[5] = const Offset(.30, .42);
+        p[6] = const Offset(.28, .46);
+        p[7] = const Offset(.30, .62);
+        p[8] = const Offset(.28, .64);
+        p[9] = const Offset(.30, .82);
+        p[10] = const Offset(.28, .84);
+        p[11] = const Offset(.72, .44);
+        p[12] = const Offset(.70, .48);
+        p[13] = const Offset(.72, .78);
+        p[14] = const Offset(.70, .80);
+        p[15] = const Offset(.90, .82);
+        p[16] = const Offset(.88, .84);
+      }
+      if (tag == PoseTag.bent ||
+          tag == PoseTag.bentForward ||
+          tag == PoseTag.bentDeep) {
         for (var i = 0; i < 11; i++) {
           p[i] = p[i] + const Offset(.23, .12);
         }
       }
-      if (tag == PoseTag.profile) {
+      if (tag == PoseTag.lyingPropped) {
+        p[0] = const Offset(.20, .38);
+        p[5] = const Offset(.28, .48);
+        p[6] = const Offset(.24, .50);
+        p[7] = const Offset(.26, .66);
+        p[8] = const Offset(.22, .68);
+        p[9] = const Offset(.34, .74);
+        p[10] = const Offset(.30, .74);
+        p[11] = const Offset(.56, .72);
+        p[12] = const Offset(.52, .74);
+        p[13] = const Offset(.78, .74);
+        p[14] = const Offset(.76, .76);
+        p[15] = const Offset(.96, .74);
+        p[16] = const Offset(.94, .76);
+      }
+      if (tag == PoseTag.profile ||
+          tag == PoseTag.profileLeft ||
+          tag == PoseTag.profileRight ||
+          tag == PoseTag.lyingSide ||
+          tag == PoseTag.overShoulder) {
         for (var i = 0; i < p.length; i++) {
           p[i] = Offset(.5 + (p[i].dx - .5) * .4, p[i].dy);
         }
-        p[0] = const Offset(.66, .12);
+        p[0] = Offset(tag == PoseTag.profileLeft ? .34 : .66, .12);
       }
-      groups.add(
-        tag == PoseTag.lying
-            ? [for (final point in p) Offset(point.dy, 1 - point.dx)]
-            : p,
-      );
+      final isHorizontal =
+          tag == PoseTag.lying ||
+          tag == PoseTag.lyingSupine ||
+          tag == PoseTag.lyingProne ||
+          tag == PoseTag.lyingSide ||
+          tag == PoseTag.lyingLegsBent ||
+          tag == PoseTag.lyingLegsUp ||
+          tag == PoseTag.lyingLegsSpread;
+      final outPts = tag == PoseTag.upsideDown
+          ? [for (final point in p) Offset(point.dx, 1 - point.dy)]
+          : isHorizontal
+              ? [for (final point in p) Offset(point.dy, 1 - point.dx)]
+              : p;
+      groups.add(outPts);
       masks.add((1 << 17) - 1);
     }
     final visible = <Offset>[
@@ -177,7 +365,7 @@ class _PosePainter extends CustomPainter {
           4.5,
           Paint()
             ..color = paint.color
-            ..style = tag == PoseTag.back
+            ..style = (tag == PoseTag.back || tag == PoseTag.lyingProne)
                 ? PaintingStyle.stroke
                 : PaintingStyle.fill
             ..strokeWidth = 2,
@@ -203,7 +391,8 @@ class _PosePainter extends CustomPainter {
       old.scheme != scheme ||
       old.tag != tag ||
       old.group != group ||
-      old.area != area;
+      old.area != area ||
+      old.feature != feature;
 }
 
 final _groupPhotoProvider = FutureProvider.autoDispose

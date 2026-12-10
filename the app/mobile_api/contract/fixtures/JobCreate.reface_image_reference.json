@@ -10,6 +10,7 @@
     "target_kind": "character",
     "seed": 18472,
     "steps": 20,
+    "experimental_acknowledged": true,
     "target_regions": [
       {
         "frame": 0,
@@ -22,7 +23,6 @@
           }
         ]
       }
-    ],
-    "experimental_acknowledged": true
+    ]
   }
 }

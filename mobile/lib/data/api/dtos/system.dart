@@ -78,6 +78,7 @@ class Engines {
     this.loraFaceOnly = false,
     this.dfmTrain = false,
     this.dfmBlobUpload = false,
+    this.poseSemantics = false,
   });
 
   final bool reface;
@@ -138,6 +139,9 @@ class Engines {
   /// PC accepts a phone-owned `.dfm` uploaded via `inputs.dfm`.
   final bool dfmBlobUpload;
 
+  /// Florence-2 semantic pose & surface extractor is ready via `venv_ai`.
+  final bool poseSemantics;
+
   factory Engines.fromJson(Map<String, dynamic> json) => Engines(
     reface: json['reface'] as bool? ?? false,
     identityBundle: json['identity_bundle'] as bool? ?? false,
@@ -176,6 +180,7 @@ class Engines {
     loraFaceOnly: json['lora_face_only'] as bool? ?? false,
     dfmTrain: json['dfm_train'] as bool? ?? false,
     dfmBlobUpload: json['dfm_blob_upload'] as bool? ?? false,
+    poseSemantics: json['pose_semantics'] as bool? ?? false,
   );
 }
 

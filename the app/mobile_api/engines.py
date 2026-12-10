@@ -257,6 +257,11 @@ class InsightEngines:
                     results[idx] = vec
             return results
 
+    def compute_pose_semantics(self, crops: list) -> list:
+        with self._lock:
+            import pose_semantics
+            return pose_semantics.compute_pose_semantics(crops)
+
     def compute_outlines(self, img, targets: list) -> list:
         with self._lock:
             worker = self._get_scan_worker()
@@ -311,6 +316,11 @@ class InsightEngines:
                     results[idx] = encode_outline(poly)
 
             return results
+
+    def compute_pose_semantics(self, crops: list) -> list:
+        with self._lock:
+            import pose_semantics
+            return pose_semantics.compute_pose_semantics(crops)
 
     def targeted_analyze(self, img, target_kind: str, roi=None, prompt: str = "", high_res: bool = True) -> list:
         with self._lock:
@@ -421,6 +431,9 @@ class InsightEngines:
             if self._glint_embedder is not None:
                 self._glint_embedder.unload()
                 self._glint_embedder = None
+            ps_mod = sys.modules.get("pose_semantics")
+            if ps_mod is not None:
+                ps_mod.unload_worker()
             self._reid_unavailable = False
         gc.collect()
         try:
@@ -567,6 +580,7 @@ class CapabilityProbe:
             "lora_face_only": True,
             "dfm_train": dfm_trainer.probe_dfl_environment().ready,
             "dfm_blob_upload": True,
+            "pose_semantics": venv_ai and self._has("models", "florence-2-base-nsfw-v2-ext", "model.safetensors"),
         }
 
     def snapshot(self) -> Dict:

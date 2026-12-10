@@ -547,6 +547,10 @@ class PhotoResultStore {
             updates: {_db.bodyPoseFeatures},
           );
           await _db.customUpdate(
+            "DELETE FROM body_pose_tags WHERE body_id = ? AND source = 'geo'",
+            variables: [Variable.withInt(same.id)],
+          );
+          await _db.customUpdate(
             '''
             UPDATE bodies SET score = ?, extent = ?, kpts = ?, appearance = ?,
               osnet_v1 = COALESCE(?, osnet_v1),

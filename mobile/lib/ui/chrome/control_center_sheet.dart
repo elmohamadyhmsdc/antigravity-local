@@ -40,6 +40,7 @@ class ControlCenterSheet extends ConsumerWidget {
     final scan = ref.watch(scanProgressProvider).value;
     final faces = ref.watch(glintBackfillProgressProvider).value;
     final bodies = ref.watch(bodyBackfillProgressProvider).value;
+    final positions = ref.watch(poseSemanticsProgressProvider).value;
     final organizing = ref.watch(manualSortRunningProvider);
     final recentJobs = (ref.watch(jobsProvider).value ?? const [])
         .where(
@@ -132,6 +133,8 @@ class ControlCenterSheet extends ConsumerWidget {
                     () => ref.read(glintBackfillProvider).pause(),
                   ActivityUpgrade(kind: ActivityUpgradeKind.bodies) =>
                     () => ref.read(embeddingBackfillProvider).pause(),
+                  ActivityUpgrade(kind: ActivityUpgradeKind.positions) =>
+                    () => ref.read(poseSemanticsBackfillProvider).pause(),
                   _ => null,
                 },
                 onTap: task is ActivityJob
@@ -179,10 +182,24 @@ class ControlCenterSheet extends ConsumerWidget {
                     : null,
               ),
             ),
+          if (positions?.paused == true && positions?.running != true)
+            ProgressCard(
+              margin: const EdgeInsets.only(top: 8),
+              data: ProgressCardData(
+                type: ProgressCardType.job,
+                title: l10n.activityUpgradingPositions,
+                progress: positions!.fraction,
+                isPaused: true,
+                onResume: canResumeUpgrade
+                    ? () => ref.read(poseSemanticsBackfillProvider).run()
+                    : null,
+              ),
+            ),
           if (tasks.isEmpty &&
               scan?.phase != ScanPhase.paused &&
               faces?.paused != true &&
-              bodies?.paused != true)
+              bodies?.paused != true &&
+              positions?.paused != true)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Text(l10n.controlNoActiveWork),

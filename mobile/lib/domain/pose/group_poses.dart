@@ -11,14 +11,31 @@ import 'dart:math' as math;
 
 import '../../data/db/app_database.dart';
 import 'pose_geometry.dart';
+import 'pose_rules.dart';
 
 abstract final class GroupTag {
+  static const duo = 'duo'; // exactly 2 bodies
   static const group = 'group'; // 3 or more bodies
   static const lineup =
       'lineup'; // side by side, shoulders level, not overlapping
   static const allFacing =
       'all_facing'; // every body has a face looking at the camera
-  static const all = [group, lineup, allFacing];
+  static const closeContact = 'close_contact';
+  static const sideBySideSitting = 'side_by_side_sitting';
+  static const mixedHeights = 'mixed_heights';
+  static const facingEachOther = 'facing_each_other';
+  static const oneBehindOther = 'one_behind_other';
+  static const all = [
+    duo,
+    group,
+    lineup,
+    allFacing,
+    closeContact,
+    sideBySideSitting,
+    mixedHeights,
+    facingEachOther,
+    oneBehindOther,
+  ];
 }
 
 class GroupMember {
@@ -53,13 +70,118 @@ double _median(List<double> v) {
 /// The Tier-A multi-person tags of one photo.
 Set<String> multiPersonTags(List<GroupMember> members) {
   final tags = <String>{};
+  if (members.length < 2) return tags;
+  if (members.length == 2) tags.add(GroupTag.duo);
   if (members.length >= 3) tags.add(GroupTag.group);
-  if (members.length >= 2 && _lineup(members)) tags.add(GroupTag.lineup);
-  if (members.length >= 2 &&
-      members.every((m) => m.faceYaw != null && m.faceYaw!.abs() < 20)) {
+  if (_lineup(members)) tags.add(GroupTag.lineup);
+  if (members.every((m) => m.faceYaw != null && m.faceYaw!.abs() < 20)) {
     tags.add(GroupTag.allFacing);
   }
+  if (_closeContact(members)) tags.add(GroupTag.closeContact);
+  if (_sideBySideSitting(members)) tags.add(GroupTag.sideBySideSitting);
+  if (_mixedHeights(members)) tags.add(GroupTag.mixedHeights);
+  if (_facingEachOther(members)) tags.add(GroupTag.facingEachOther);
+  if (_oneBehindOther(members)) tags.add(GroupTag.oneBehindOther);
   return tags;
+}
+
+List<double> _torsos(List<GroupMember> members) => [
+  for (final m in members)
+    if (m.pose?.torso != null && m.pose!.torso! > 0) m.pose!.torso!,
+];
+
+bool _closeContact(List<GroupMember> members) {
+  final torsos = _torsos(members);
+  final medTorso = torsos.isEmpty ? null : _median(torsos);
+  for (var i = 0; i < members.length; i++) {
+    for (var j = i + 1; j < members.length; j++) {
+      final a = members[i];
+      final b = members[j];
+      if (_iou(a.box, b.box) > 0.25) return true;
+      if (medTorso != null &&
+          a.pose != null &&
+          b.pose != null &&
+          a.pose!.torso != null &&
+          b.pose!.torso != null) {
+        final ca = mid(a.pose!.shoulderMid, a.pose!.hipMid);
+        final cb = mid(b.pose!.shoulderMid, b.pose!.hipMid);
+        if (dist(ca, cb) <= 0.85 * medTorso) return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool _sideBySideSitting(List<GroupMember> members) {
+  var sittingCount = 0;
+  for (final m in members) {
+    final p = m.pose;
+    if (p != null && isSitting(p)) sittingCount++;
+  }
+  return sittingCount >= 2;
+}
+
+bool _mixedHeights(List<GroupMember> members) {
+  var hasStanding = false;
+  var hasLow = false;
+  for (final m in members) {
+    final p = m.pose;
+    if (p == null) continue;
+    if (isStanding(p)) hasStanding = true;
+    if (isSitting(p) ||
+        isLying(p) ||
+        detailedPoseTags(p).contains(PoseTag.kneeling)) {
+      hasLow = true;
+    }
+  }
+  return hasStanding && hasLow;
+}
+
+bool _facingEachOther(List<GroupMember> members) {
+  for (var i = 0; i < members.length; i++) {
+    for (var j = i + 1; j < members.length; j++) {
+      final a = members[i];
+      final b = members[j];
+      if (a.faceYaw == null || b.faceYaw == null) continue;
+      final bothHaveShoulders =
+          a.pose?.hasShoulders == true && b.pose?.hasShoulders == true;
+      final ax = bothHaveShoulders
+          ? a.pose!.shoulderMid.x
+          : (a.box.x + a.box.w / 2);
+      final bx = bothHaveShoulders
+          ? b.pose!.shoulderMid.x
+          : (b.box.x + b.box.w / 2);
+      if (ax == bx) continue;
+      final left = ax < bx ? a : b;
+      final right = ax < bx ? b : a;
+      if (left.faceYaw! > 25 && right.faceYaw! < -25) return true;
+    }
+  }
+  return false;
+}
+
+bool _oneBehindOther(List<GroupMember> members) {
+  final torsos = _torsos(members);
+  if (torsos.isEmpty) return false;
+  final medTorso = _median(torsos);
+  for (var i = 0; i < members.length; i++) {
+    for (var j = i + 1; j < members.length; j++) {
+      final a = members[i];
+      final b = members[j];
+      if (a.pose?.hasShoulders != true || b.pose?.hasShoulders != true) continue;
+      final minW = math.min(a.box.w, b.box.w);
+      if (minW <= 0) continue;
+      final overlapX =
+          math.min(a.box.x + a.box.w, b.box.x + b.box.w) -
+          math.max(a.box.x, b.box.x);
+      if (overlapX > 0.45 * minW &&
+          (a.pose!.shoulderMid.y - b.pose!.shoulderMid.y).abs() >
+              0.20 * medTorso) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 bool _lineup(List<GroupMember> members) {

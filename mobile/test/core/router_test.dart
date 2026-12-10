@@ -544,5 +544,29 @@ void main() {
       );
       await env.dispose(tester);
     });
+
+    testWidgets('pose routes parse comma-separated poses and family query params', (
+      tester,
+    ) async {
+      final env = TestEnv(session: testSession);
+      final router = createRouter(
+        isPaired: () => true,
+        initialLocation: '/bodies?poses=lying,lying_prone&family=lying',
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(_buildApp(router, env.overrides));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        router.routerDelegate.currentConfiguration.uri.queryParameters['poses'],
+        'lying,lying_prone',
+      );
+      expect(
+        router.routerDelegate.currentConfiguration.uri.queryParameters['family'],
+        'lying',
+      );
+      await env.dispose(tester);
+    });
   });
 }

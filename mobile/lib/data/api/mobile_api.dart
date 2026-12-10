@@ -113,6 +113,11 @@ abstract interface class MobileApi {
     required List<Uint8List> crops,
     List<List<List<double>>?> kps = const [],
   });
+
+  /// POST /v1/analyze/pose_semantics - batched Florence-2 semantic tags/summary from 1..16 body crops.
+  Future<AnalyzePoseSemanticsResponse> analyzePoseSemantics({
+    required List<Uint8List> crops,
+  });
 }
 
 /// The calls made before a token exists.
@@ -638,6 +643,32 @@ class HttpMobileApi
         data: form,
       );
       return FaceEmbeddingsV2Response.fromJson(_json(response));
+    });
+  }
+
+  @override
+  Future<AnalyzePoseSemanticsResponse> analyzePoseSemantics({
+    required List<Uint8List> crops,
+  }) {
+    return _guard(() async {
+      if (crops.isEmpty || crops.length > 16) {
+        throw const FormatException('Send between 1 and 16 body crops.');
+      }
+      final form = FormData();
+      for (var i = 0; i < crops.length; i++) {
+        form.files.add(
+          MapEntry(
+            'crops',
+            MultipartFile.fromBytes(
+              crops[i],
+              filename: 'body_$i.jpg',
+              contentType: DioMediaType('image', 'jpeg'),
+            ),
+          ),
+        );
+      }
+      final response = await _dio.post('/v1/analyze/pose_semantics', data: form);
+      return AnalyzePoseSemanticsResponse.fromJson(_json(response));
     });
   }
 

@@ -127,10 +127,19 @@ void main() {
       final rows = {
         for (final r in await db.select(db.bodyPoseFeatures).get()) r.bodyId: r,
       };
-      expect(rows[a]!.tags, ',frontal,standing,');
+      expect(
+        decodeTags(rows[a]!.tags),
+        containsAll([
+          'arms_down',
+          'extent_full',
+          'frontal',
+          'standing',
+          'standing_straight',
+        ]),
+      );
       expect(rows[a]!.scaleSource, 'torso');
       expect(rows[a]!.feature.length, 34 * 4);
-      expect(rows[lying]!.tags, ',lying,');
+      expect(decodeTags(rows[lying]!.tags), containsAll(['lying', 'extent_full']));
     },
   );
 

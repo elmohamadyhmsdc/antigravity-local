@@ -27,12 +27,20 @@ class Pose:
     """`points`: 17 x [x, y, score] in IMAGE PIXELS (kpts are normalised by width and height separately
     on the phone: denormalise first, see `from_normalised`)."""
 
-    def __init__(self, points, extent: Optional[str] = None, face_yaw: Optional[float] = None):
+    def __init__(
+        self,
+        points,
+        extent: Optional[str] = None,
+        face_yaw: Optional[float] = None,
+        face_pitch: Optional[float] = None,
+    ):
         self.p = np.asarray(points, dtype=np.float64).reshape(17, 3)
-        self.extent, self.face_yaw = extent, face_yaw
+        self.extent, self.face_yaw, self.face_pitch = extent, face_yaw, face_pitch
 
     @classmethod
-    def from_normalised(cls, kpts_json, width, height, extent=None, face_yaw=None) -> Optional["Pose"]:
+    def from_normalised(
+        cls, kpts_json, width, height, extent=None, face_yaw=None, face_pitch=None
+    ) -> Optional["Pose"]:
         if not kpts_json or not width or not height:
             return None
         try:
@@ -43,7 +51,7 @@ class Pose:
             return None
         raw[:, 0] *= width
         raw[:, 1] *= height
-        return cls(raw, extent, face_yaw)
+        return cls(raw, extent, face_yaw, face_pitch)
 
     def has(self, ids) -> bool:
         return all(np.isfinite(self.p[i]).all() and self.p[i, 2] >= KPT_VISIBLE for i in ids)
@@ -77,6 +85,20 @@ class Pose:
         return float(np.linalg.norm(self.xy(L_SH) - self.xy(R_SH))) if self.has_shoulders else None
 
     @property
+    def hip_width(self) -> Optional[float]:
+        return float(np.linalg.norm(self.xy(L_HIP) - self.xy(R_HIP))) if self.has_hips else None
+
+    @property
+    def leg_length(self) -> Optional[float]:
+        total = 0.0
+        count = 0
+        for hip, knee, ankle in LEGS:
+            if self.has((hip, knee, ankle)):
+                total += _dist(self.xy(hip), self.xy(knee)) + _dist(self.xy(knee), self.xy(ankle))
+                count += 1
+        return None if count == 0 else total / count
+
+    @property
     def spine_tilt(self) -> Optional[float]:
         if not (self.has_shoulders and self.has_hips):
             return None
@@ -102,6 +124,19 @@ def angle(a, b, c) -> float:
 
 def _dist(a, b) -> float:
     return float(np.linalg.norm(np.asarray(a) - np.asarray(b)))
+
+
+def _point_to_segment_dist(p, a, b) -> float:
+    pa = np.asarray(p, dtype=np.float64)
+    aa = np.asarray(a, dtype=np.float64)
+    bb = np.asarray(b, dtype=np.float64)
+    ab = bb - aa
+    len2 = float(ab @ ab)
+    if len2 == 0.0:
+        return float(np.linalg.norm(pa - aa))
+    t = max(0.0, min(1.0, float((pa - aa) @ ab) / len2))
+    proj = aa + t * ab
+    return float(np.linalg.norm(pa - proj))
 
 
 def is_standing(p: Pose) -> bool:
@@ -245,6 +280,384 @@ def tier_a_tags(p: Pose, guard_rotated_standing: bool = False) -> Set[str]:
             tags.add("profile")
         if is_back(p):
             tags.add("back")
+    return tags
+
+
+def _visible_knee_mid(p: Pose):
+    l_vis = p.has((L_KN,))
+    r_vis = p.has((R_KN,))
+    if l_vis and r_vis:
+        return p.mid(L_KN, R_KN)
+    if l_vis:
+        return p.xy(L_KN)
+    if r_vis:
+        return p.xy(R_KN)
+    return None
+
+
+def _any_knee_in_range(p: Pose, lo: float, hi: float) -> bool:
+    for hip, knee, ankle in LEGS:
+        if p.has((hip, knee, ankle)):
+            a = angle(p.xy(hip), p.xy(knee), p.xy(ankle))
+            if lo <= a <= hi:
+                return True
+    return False
+
+
+def _legs_crossed(p: Pose, torso: Optional[float]) -> bool:
+    if not p.legs_possible or not p.has_hips or torso is None or torso <= 0:
+        return False
+    hip_dx = float(p.xy(L_HIP)[0] - p.xy(R_HIP)[0])
+    if abs(hip_dx) >= 0.15 * torso:
+        if p.has((L_AN, R_AN)) and (p.xy(L_AN)[0] - p.xy(R_AN)[0]) * hip_dx < 0:
+            return True
+        if p.has((L_KN, R_KN)) and (p.xy(L_KN)[0] - p.xy(R_KN)[0]) * hip_dx < 0:
+            return True
+    if p.has((L_AN, R_KN)) and _dist(p.xy(L_AN), p.xy(R_KN)) < 0.35 * torso:
+        return True
+    if p.has((R_AN, L_KN)) and _dist(p.xy(R_AN), p.xy(L_KN)) < 0.35 * torso:
+        return True
+    return False
+
+
+def _is_squatting(p: Pose, tilt: Optional[float], torso: Optional[float]) -> bool:
+    if not p.legs_possible or tilt is None or tilt >= 45 or torso is None or torso <= 0 or not p.has_hips:
+        return False
+    if not p.has((L_KN, R_KN, L_AN, R_AN)):
+        return False
+    la = angle(p.xy(L_HIP), p.xy(L_KN), p.xy(L_AN))
+    ra = angle(p.xy(R_HIP), p.xy(R_KN), p.xy(R_AN))
+    if la >= 85 or ra >= 85:
+        return False
+    ankle_mid_y = (float(p.xy(L_AN)[1]) + float(p.xy(R_AN)[1])) / 2.0
+    return abs(float(p.mid(L_HIP, R_HIP)[1]) - ankle_mid_y) < 0.65 * torso
+
+
+def _is_kneeling(p: Pose, tilt: Optional[float], torso: Optional[float]) -> bool:
+    if not p.legs_possible or tilt is None or tilt >= 35 or torso is None or torso <= 0 or not p.has_hips:
+        return False
+    if not p.has((L_KN, R_KN)):
+        return False
+    for hip, knee in ((L_HIP, L_KN), (R_HIP, R_KN)):
+        if p.xy(knee)[1] <= p.xy(hip)[1] or abs(float(p.xy(hip)[0] - p.xy(knee)[0])) >= 0.40 * torso:
+            return False
+    for hip, knee, ankle in LEGS:
+        if not p.has((hip, knee, ankle)):
+            continue
+        a = angle(p.xy(hip), p.xy(knee), p.xy(ankle))
+        if a < 95 and (p.xy(ankle)[1] <= p.xy(knee)[1] + 0.20 * torso or abs(float(p.xy(ankle)[0] - p.xy(knee)[0])) > 0.30 * torso):
+            return True
+    if not p.has((L_AN,)) and not p.has((R_AN,)) and p.extent == "knee":
+        km = _visible_knee_mid(p)
+        if km is not None and abs(float(p.mid(L_HIP, R_HIP)[1] - km[1])) > 0.55 * torso:
+            return True
+    return False
+
+
+def _is_all_fours(p: Pose, tilt: Optional[float], torso: Optional[float]) -> bool:
+    if not p.legs_possible or tilt is None or tilt < 50 or torso is None or torso <= 0 or not p.has_shoulders or not p.has_hips:
+        return False
+    knee_ok = False
+    for hip, knee, ankle in LEGS:
+        if p.has((hip, knee, ankle)) and p.xy(knee)[1] > p.xy(hip)[1] + 0.15 * torso and angle(p.xy(hip), p.xy(knee), p.xy(ankle)) < 125:
+            knee_ok = True
+            break
+    if not knee_ok:
+        return False
+    return any(p.has((s, w)) and p.xy(w)[1] > p.xy(s)[1] + 0.15 * torso for s, w in ((L_SH, L_WR), (R_SH, R_WR)))
+
+
+def _has_supporting_arms(p: Pose, torso: float) -> bool:
+    for s, e, w in ((L_SH, L_EL, L_WR), (R_SH, R_EL, R_WR)):
+        if p.has((s, e)) and p.xy(e)[1] > p.xy(s)[1] + 0.20 * torso:
+            return True
+        if p.has((s, w)) and p.xy(w)[1] > p.xy(s)[1] + 0.30 * torso:
+            return True
+    return False
+
+
+def _has_horizontal_legs(p: Pose, torso: float) -> bool:
+    return any(p.has((h, k)) and abs(float(p.xy(h)[1] - p.xy(k)[1])) < 0.35 * torso for h, k in ((L_HIP, L_KN), (R_HIP, R_KN)))
+
+
+def detailed_pose_tags(
+    p: Pose,
+    exposed_chest: bool = False,
+    exposed_buttocks: bool = False,
+    guard_rotated_standing: bool = False,
+) -> Set[str]:
+    tags = tier_a_tags(p, guard_rotated_standing=guard_rotated_standing)
+    tilt = p.spine_tilt
+    torso = p.torso
+    hip_w = p.hip_width
+    sh_w = p.shoulder_width
+
+    if p.extent == "full":
+        tags.add("extent_full")
+    elif p.extent == "knee":
+        tags.add("extent_knee")
+    elif p.extent == "upper":
+        tags.add("extent_upper")
+    elif p.extent in ("head", "partial"):
+        tags.add("extent_closeup")
+
+    standing = "standing" in tags
+    if standing and tilt is not None and hip_w is not None and hip_w > 0:
+        ankle_span = _dist(p.xy(L_AN), p.xy(R_AN))
+        if tilt < 10 and ankle_span < 1.35 * hip_w:
+            tags.add("standing_straight")
+        if ankle_span >= 1.55 * hip_w:
+            tags.add("standing_wide")
+        if 10 <= tilt < 25:
+            tags.add("standing_leaning")
+
+    if tilt is not None and tilt < 25 and p.legs_possible and p.has((L_HIP, L_KN, L_AN, R_HIP, R_KN, R_AN)):
+        leg_len = p.leg_length
+        ankle_span = _dist(p.xy(L_AN), p.xy(R_AN))
+        la = angle(p.xy(L_HIP), p.xy(L_KN), p.xy(L_AN))
+        ra = angle(p.xy(R_HIP), p.xy(R_KN), p.xy(R_AN))
+        if leg_len is not None and leg_len > 0 and ankle_span > 0.55 * leg_len:
+            if (115 <= la <= 165) or (115 <= ra <= 165):
+                tags.add("standing_stride")
+        if p.ankles_possible and torso is not None and torso > 0:
+            l_ay = float(p.xy(L_AN)[1])
+            r_ay = float(p.xy(R_AN)[1])
+            if (ra > 155 and r_ay - l_ay > 0.30 * torso) or (la > 155 and l_ay - r_ay > 0.30 * torso):
+                tags.add("standing_one_leg")
+
+    sitting = "sitting" in tags
+    if sitting and tilt is not None:
+        if tilt < 15:
+            tags.add("sitting_upright")
+        if 15 <= tilt < 35 and p.has_shoulders and p.has_hips:
+            km = _visible_knee_mid(p)
+            if km is not None:
+                sx, hx, kx = float(p.mid(L_SH, R_SH)[0]), float(p.mid(L_HIP, R_HIP)[0]), float(km[0])
+                if (sx - hx) * (kx - hx) > 0 and abs(sx - kx) < abs(hx - kx):
+                    tags.add("sitting_forward")
+        if hip_w is not None and hip_w > 0:
+            if (p.has((L_KN, R_KN)) and _dist(p.xy(L_KN), p.xy(R_KN)) >= 1.45 * hip_w) or (
+                p.has((L_AN, R_AN)) and _dist(p.xy(L_AN), p.xy(R_AN)) >= 1.65 * hip_w
+            ):
+                tags.add("sitting_legs_apart")
+        if _legs_crossed(p, torso):
+            tags.add("sitting_legs_crossed")
+        if torso is not None and p.has_hips and (p.has((L_AN,)) or p.has((R_AN,))):
+            min_ay = min(
+                float(p.xy(L_AN)[1]) if p.has((L_AN,)) else float("inf"),
+                float(p.xy(R_AN)[1]) if p.has((R_AN,)) else float("inf"),
+            )
+            if abs(float(p.mid(L_HIP, R_HIP)[1]) - min_ay) < 0.45 * torso:
+                tags.add("sitting_floor")
+
+    if p.legs_possible and tilt is not None and 15 <= tilt < 45 and torso is not None and p.has_shoulders and p.has_hips:
+        km = _visible_knee_mid(p)
+        if km is not None and _any_knee_in_range(p, 65, 145):
+            sx, hx, kx = float(p.mid(L_SH, R_SH)[0]), float(p.mid(L_HIP, R_HIP)[0]), float(km[0])
+            if (sx - hx) * (kx - hx) < 0:
+                tags.add("sitting_reclined")
+
+    all_fours = _is_all_fours(p, tilt, torso)
+    if all_fours:
+        tags.add("all_fours")
+    if _is_squatting(p, tilt, torso):
+        tags.add("squatting")
+    if _is_kneeling(p, tilt, torso):
+        tags.add("kneeling")
+    if tilt is not None and 25 <= tilt <= 65 and p.legs_possible and p.has_shoulders and p.has_hips:
+        s_mid = p.mid(L_SH, R_SH)
+        for hip, knee, ankle in LEGS:
+            if p.has((hip, knee, ankle)) and angle(p.xy(hip), p.xy(knee), p.xy(ankle)) > 135 and angle(s_mid, p.xy(hip), p.xy(knee)) < 125:
+                tags.add("bent_forward")
+                break
+    if tilt is not None and tilt > 50 and torso is not None and torso > 0 and p.has_shoulders and p.has_hips:
+        s_mid = p.mid(L_SH, R_SH)
+        for hip, knee, ankle in LEGS:
+            if p.has((hip, knee, ankle)) and angle(s_mid, p.xy(hip), p.xy(knee)) < 95 and p.xy(ankle)[1] > p.xy(hip)[1] + 0.30 * torso:
+                tags.add("bent_deep")
+                break
+    if p.has_shoulders and p.has_hips and torso is not None and torso > 0:
+        elbows_raised_back = (
+            p.has((L_EL, R_EL))
+            and p.xy(L_EL)[1] < p.mid(L_SH, R_SH)[1] + 0.25 * torso
+            and p.xy(R_EL)[1] < p.mid(L_SH, R_SH)[1] + 0.25 * torso
+        )
+        arched_posture = bool(
+            tags.intersection(
+                {"all_fours", "kneeling", "bent", "bent_forward", "bent_deep", "lying", "sitting_reclined"}
+            )
+        )
+        if p.face_pitch is not None and p.face_pitch > 15 and (
+            p.face_pitch >= 35 or arched_posture or elbows_raised_back
+        ):
+            tags.add("arched_back")
+        elif (
+            p.face_pitch is None
+            and p.has((0,))
+            and p.xy(0)[1] < p.mid(L_SH, R_SH)[1] - 0.32 * torso
+            and p.has((L_EL, R_EL, L_WR, R_WR))
+            and p.xy(L_EL)[1] < p.mid(L_HIP, R_HIP)[1] - 0.55 * torso
+            and p.xy(R_EL)[1] < p.mid(L_HIP, R_HIP)[1] - 0.55 * torso
+            and p.mid(L_SH, R_SH)[1] < p.mid(L_HIP, R_HIP)[1]
+            and p.xy(L_WR)[1] < p.mid(L_HIP, R_HIP)[1] - 0.1 * torso
+            and p.xy(R_WR)[1] < p.mid(L_HIP, R_HIP)[1] - 0.1 * torso
+            and "arms_up" not in tags
+        ):
+            if p.xy(L_WR)[1] < p.xy(L_EL)[1] or (
+                _dist(p.xy(L_EL), p.xy(R_EL)) < (sh_w or 0) * 1.15
+                and p.xy(L_EL)[1] < p.mid(L_SH, R_SH)[1] + 0.25 * torso
+                and p.xy(R_EL)[1] < p.mid(L_SH, R_SH)[1] + 0.25 * torso
+            ):
+                tags.add("arched_back")
+
+    lying = "lying" in tags
+    if lying and torso is not None and torso > 0:
+        wide_sh = sh_w is not None and sh_w >= 0.45 * torso
+        narrow_sh = sh_w is not None and sh_w < 0.40 * torso
+        face_up = (
+            is_frontal(p)
+            or (p.has((0, L_EYE, R_EYE)) and (p.face_yaw is None or abs(p.face_yaw) < 45))
+            or (exposed_chest and not exposed_buttocks)
+        )
+        face_down = (
+            is_back(p)
+            or (p.has_shoulders and p.face_yaw is None and all(p.p[i, 2] < 0.2 for i in (0, L_EYE, R_EYE)))
+            or (exposed_buttocks and not exposed_chest)
+        )
+        if wide_sh and face_up:
+            tags.add("lying_supine")
+        elif face_down:
+            tags.add("lying_prone")
+        if is_profile(p) or narrow_sh:
+            tags.add("lying_side")
+        for hip, knee, ankle in LEGS:
+            if p.has((hip, knee, ankle)) and angle(p.xy(hip), p.xy(knee), p.xy(ankle)) < 125:
+                tags.add("lying_legs_bent")
+                break
+        if p.has_hips:
+            ty = float(p.mid(L_HIP, R_HIP)[1]) - 0.35 * torso
+            if any(p.has((idx,)) and p.xy(idx)[1] < ty for idx in (L_KN, R_KN, L_AN, R_AN)):
+                tags.add("lying_legs_up")
+        if hip_w is not None and hip_w > 0 and p.has_shoulders and p.has_hips:
+            s_vec = p.mid(L_SH, R_SH) - p.mid(L_HIP, R_HIP)
+            slen = float(np.linalg.norm(s_vec))
+            if slen > 0:
+                nx, ny = float(-s_vec[1] / slen), float(s_vec[0] / slen)
+                k_sp = p.has((L_KN, R_KN)) and abs((p.xy(L_KN)[0] - p.xy(R_KN)[0]) * nx + (p.xy(L_KN)[1] - p.xy(R_KN)[1]) * ny) >= 1.45 * hip_w
+                a_sp = p.has((L_AN, R_AN)) and abs((p.xy(L_AN)[0] - p.xy(R_AN)[0]) * nx + (p.xy(L_AN)[1] - p.xy(R_AN)[1]) * ny) >= 1.45 * hip_w
+                if k_sp or a_sp:
+                    tags.add("lying_legs_spread")
+
+    if not all_fours and tilt is not None and 42 <= tilt <= 65 and torso is not None and torso > 0 and p.has_shoulders and p.has_hips:
+        if _has_supporting_arms(p, torso) or _has_horizontal_legs(p, torso):
+            tags.add("lying_propped")
+
+    if tilt is None or tilt <= 60:
+        yaw = p.face_yaw
+        if (yaw is not None and 25 <= abs(yaw) <= 60) or (
+            yaw is None and torso is not None and sh_w is not None and 0.35 * torso <= sh_w < 0.60 * torso
+            and (p.has((0,)) or p.has((L_EYE,)) or p.has((R_EYE,)))
+        ):
+            tags.add("three_quarter")
+        if "profile" in tags:
+            if yaw is not None:
+                if yaw < -60:
+                    tags.add("profile_left")
+                if yaw > 60:
+                    tags.add("profile_right")
+            elif p.has_shoulders and p.has((0,)):
+                sx = float(p.mid(L_SH, R_SH)[0])
+                nx = float(p.xy(0)[0])
+                if nx < sx:
+                    tags.add("profile_left")
+                elif nx > sx:
+                    tags.add("profile_right")
+        if torso is not None and sh_w is not None and sh_w < 0.55 * torso and yaw is not None and abs(yaw) < 45:
+            tags.add("over_shoulder")
+
+    if torso is not None and p.has_shoulders and p.has_hips and p.mid(L_SH, R_SH)[1] > p.mid(L_HIP, R_HIP)[1] + 0.25 * torso:
+        tags.add("upside_down")
+
+    if p.legs_possible and hip_w is not None and hip_w > 0:
+        if p.has((L_KN, R_KN, L_AN, R_AN)):
+            if _dist(p.xy(L_KN), p.xy(R_KN)) < 0.75 * hip_w and _dist(p.xy(L_AN), p.xy(R_AN)) < 0.90 * hip_w:
+                tags.add("legs_together")
+        if (p.has((L_KN, R_KN)) and _dist(p.xy(L_KN), p.xy(R_KN)) >= 1.35 * hip_w) or (
+            p.has((L_AN, R_AN)) and _dist(p.xy(L_AN), p.xy(R_AN)) >= 1.60 * hip_w
+        ):
+            tags.add("legs_apart")
+        if _legs_crossed(p, torso):
+            tags.add("legs_crossed")
+        if p.has((L_HIP, L_KN, L_AN, R_HIP, R_KN, R_AN)):
+            la = angle(p.xy(L_HIP), p.xy(L_KN), p.xy(L_AN))
+            ra = angle(p.xy(R_HIP), p.xy(R_KN), p.xy(R_AN))
+            if la < 125 and ra < 125:
+                tags.add("knees_bent")
+            if torso is not None and torso > 0:
+                if (la < 110 and ra > 145 and p.xy(R_KN)[1] - p.xy(L_KN)[1] > 0.25 * torso) or (
+                    ra < 110 and la > 145 and p.xy(L_KN)[1] - p.xy(R_KN)[1] > 0.25 * torso
+                ):
+                    tags.add("one_knee_up")
+        if torso is not None and torso > 0 and p.has_hips:
+            wide_k = p.has((L_KN, R_KN)) and angle(p.xy(L_KN), p.mid(L_HIP, R_HIP), p.xy(R_KN)) >= 120
+            wide_a = p.has((L_AN, R_AN)) and _dist(p.xy(L_AN), p.xy(R_AN)) >= 2.4 * torso
+            if wide_k or wide_a:
+                tags.add("splits_straddle")
+            if p.ankles_possible and p.has((L_AN, R_AN)):
+                hy = float(p.mid(L_HIP, R_HIP)[1])
+                l_hi = p.xy(L_AN)[1] < hy + 0.15 * torso
+                r_hi = p.xy(R_AN)[1] < hy + 0.15 * torso
+                l_dn = p.xy(L_AN)[1] > hy + 0.45 * torso
+                r_dn = p.xy(R_AN)[1] > hy + 0.45 * torso
+                if (l_hi and r_dn) or (r_hi and l_dn):
+                    tags.add("leg_raised")
+
+    if torso is not None and torso > 0 and p.has_shoulders:
+        head_pts = [p.xy(idx) for idx in (0, L_EYE, R_EYE, L_EAR, R_EAR) if p.has((idx,))]
+        if head_pts:
+            for w_idx in (L_WR, R_WR):
+                if p.has((w_idx,)) and any(_dist(p.xy(w_idx), hp) <= 0.35 * torso for hp in head_pts):
+                    tags.add("hand_to_face")
+                    break
+            if p.has((L_EL, R_EL, L_WR, R_WR)):
+                l_near = any(_dist(p.xy(L_WR), hp) <= 0.45 * torso for hp in head_pts)
+                r_near = any(_dist(p.xy(R_WR), hp) <= 0.45 * torso for hp in head_pts)
+                l_bent = angle(p.xy(L_SH), p.xy(L_EL), p.xy(L_WR)) < 115
+                r_bent = angle(p.xy(R_SH), p.xy(R_EL), p.xy(R_WR)) < 115
+                if l_near and r_near and l_bent and r_bent and sh_w is not None and _dist(p.xy(L_EL), p.xy(R_EL)) > sh_w:
+                    tags.add("hands_behind_head")
+        if p.has((L_WR, R_WR)):
+            lw, rw, ls, rs = p.xy(L_WR), p.xy(R_WR), p.xy(L_SH), p.xy(R_SH)
+            sm_y = float(p.mid(L_SH, R_SH)[1])
+            min_y = sm_y - 0.10 * torso
+            max_y = (float(p.mid(L_HIP, R_HIP)[1]) if p.has_hips else sm_y + torso) + 0.10 * torso
+            if min_y <= lw[1] <= max_y and min_y <= rw[1] <= max_y and _dist(lw, rs) < _dist(lw, ls) and _dist(rw, ls) < _dist(rw, rs):
+                tags.add("arms_crossed")
+            if _dist(lw, rw) < 0.28 * torso and lw[1] > sm_y and rw[1] > sm_y:
+                tags.add("hands_together")
+        if p.has((L_EL, R_EL, L_WR, R_WR)) and sh_w is not None:
+            l_dn = p.xy(L_WR)[1] > p.xy(L_SH)[1] + 0.55 * torso and angle(p.xy(L_SH), p.xy(L_EL), p.xy(L_WR)) > 145
+            r_dn = p.xy(R_WR)[1] > p.xy(R_SH)[1] + 0.55 * torso and angle(p.xy(R_SH), p.xy(R_EL), p.xy(R_WR)) > 145
+            if l_dn and r_dn and _dist(p.xy(L_WR), p.xy(R_WR)) < 1.6 * sh_w:
+                tags.add("arms_down")
+            if (lying or all_fours or sitting or "bent" in tags or "lying_propped" in tags) and (
+                p.xy(L_WR)[1] > p.xy(L_SH)[1] + 0.35 * torso
+                and p.xy(R_WR)[1] > p.xy(R_SH)[1] + 0.35 * torso
+                and angle(p.xy(L_SH), p.xy(L_EL), p.xy(L_WR)) > 135
+                and angle(p.xy(R_SH), p.xy(R_EL), p.xy(R_WR)) > 135
+            ):
+                tags.add("arms_supporting")
+        if p.legs_possible:
+            lc = rc = lot = rot = False
+            if p.has((L_HIP, L_KN, L_WR)):
+                lc = True
+                lot = p.xy(L_WR)[1] >= p.xy(L_HIP)[1] - 0.05 * torso and _point_to_segment_dist(p.xy(L_WR), p.xy(L_HIP), p.xy(L_KN)) <= 0.35 * torso
+            if p.has((R_HIP, R_KN, R_WR)):
+                rc = True
+                rot = p.xy(R_WR)[1] >= p.xy(R_HIP)[1] - 0.05 * torso and _point_to_segment_dist(p.xy(R_WR), p.xy(R_HIP), p.xy(R_KN)) <= 0.35 * torso
+            if (lc and rc and lot and rot) or (lc and not rc and lot) or (not lc and rc and rot):
+                tags.add("hands_on_thighs")
+
     return tags
 
 

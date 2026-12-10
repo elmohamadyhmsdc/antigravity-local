@@ -60,7 +60,9 @@ import 'domain/pose/body_categories.dart';
 import 'domain/pose/group_pose_matcher.dart';
 import 'domain/pose/equipment_library.dart';
 import 'domain/pose/exposed_matching.dart';
+import 'domain/pose/pose_auto_clusterer.dart';
 import 'domain/pose/pose_index.dart';
+import 'domain/pose/pose_semantics_backfill.dart';
 import 'domain/garments/garment_backfill.dart';
 import 'domain/sensitive/embedding_backfill.dart';
 import 'domain/sensitive/sensitive_backfill.dart';
@@ -579,6 +581,10 @@ final poseIndexProvider = Provider<PoseIndex>(
   (ref) => PoseIndex(ref.watch(databaseProvider)),
 );
 
+final poseAutoClustererProvider = Provider<PoseAutoClusterer>(
+  (ref) => PoseAutoClusterer(ref.watch(databaseProvider)),
+);
+
 final exposedMatcherProvider = Provider<ExposedMatcher>(
   (ref) => ExposedMatcher(ref.watch(databaseProvider)),
 );
@@ -682,6 +688,39 @@ final glintBackfillProgressProvider = StreamProvider<GlintBackfillProgress>((
   ref,
 ) async* {
   final backfill = ref.watch(glintBackfillProvider);
+  yield backfill.progress;
+  yield* backfill.stream;
+});
+
+final poseSemanticsKeepAliveProvider = Provider<ScanKeepAlive>(
+  (ref) => ForegroundServiceKeepAlive(
+    channelName: 'antigravity_pose_semantics_backfill',
+    channelDescription:
+        'Detailed position AI analysis progress while the screen is off.',
+  ),
+);
+
+final poseSemanticsBackfillProvider = Provider<PoseSemanticsBackfill>((ref) {
+  final backfill = PoseSemanticsBackfill(
+    db: ref.watch(databaseProvider),
+    files: ref.watch(fileStoreProvider),
+    media: ref.watch(mediaLibraryProvider),
+    videoFrames: Platform.isAndroid ? const AndroidVideoFrames() : null,
+    keepAlive: ref.watch(poseSemanticsKeepAliveProvider),
+    api: () => ref.read(mobileApiProvider),
+  );
+  ref.onDispose(backfill.dispose);
+  return backfill;
+});
+
+final poseSemanticsSummaryProvider = StreamProvider<PoseSemanticsSummary>(
+  (ref) => ref.watch(poseSemanticsBackfillProvider).watchSummary(),
+);
+
+final poseSemanticsProgressProvider = StreamProvider<PoseSemanticsProgress>((
+  ref,
+) async* {
+  final backfill = ref.watch(poseSemanticsBackfillProvider);
   yield backfill.progress;
   yield* backfill.stream;
 });

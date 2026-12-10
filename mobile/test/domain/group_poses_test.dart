@@ -92,6 +92,149 @@ void main() {
     test('one body has no multi-person tag', () {
       expect(multiPersonTags([member(200, 400, yaw: 0)]), isEmpty);
     });
+
+    test('duo requires exactly two bodies', () {
+      expect(
+        multiPersonTags([member(200, 400), member(500, 400)]),
+        contains(GroupTag.duo),
+      );
+      expect(
+        multiPersonTags([member(200, 400), member(500, 400), member(800, 400)]),
+        isNot(contains(GroupTag.duo)),
+      );
+    });
+
+    test('close_contact triggers on overlapping boxes or close torso centers', () {
+      // Overlapping boxes (IoU > 0.25)
+      expect(
+        multiPersonTags([
+          member(450, 400, width: 0.3),
+          member(510, 400, width: 0.3),
+        ]),
+        contains(GroupTag.closeContact),
+      );
+      // Close torso centers (< 0.85 * medianTorso = 340) even with narrower boxes
+      expect(
+        multiPersonTags([
+          member(400, 400, width: 0.08),
+          member(650, 400, width: 0.08),
+        ]),
+        contains(GroupTag.closeContact),
+      );
+      // Far apart -> no close_contact
+      expect(
+        multiPersonTags([
+          member(200, 400, width: 0.1),
+          member(800, 400, width: 0.1),
+        ]),
+        isNot(contains(GroupTag.closeContact)),
+      );
+    });
+
+    test('side_by_side_sitting and mixed_heights use pose posture rules', () {
+      Pose fullBody(double cx, {required bool sitting}) {
+        final pts = <int, List<double>>{
+          Kp.nose: [cx, 300],
+          Kp.lEye: [cx + 30, 280],
+          Kp.rEye: [cx - 30, 280],
+          Kp.lEar: [cx + 60, 290],
+          Kp.rEar: [cx - 60, 290],
+          Kp.lShoulder: [cx + 150, 400],
+          Kp.rShoulder: [cx - 150, 400],
+          Kp.lHip: [cx + 60, 800],
+          Kp.rHip: [cx - 60, 800],
+          Kp.lKnee: sitting ? [cx + 220, 820] : [cx + 60, 1050],
+          Kp.rKnee: sitting ? [cx + 140, 820] : [cx - 60, 1050],
+          Kp.lAnkle: sitting ? [cx + 220, 1080] : [cx + 60, 1300],
+          Kp.rAnkle: sitting ? [cx + 140, 1080] : [cx - 60, 1300],
+        };
+        return Pose([
+          for (var i = 0; i < 17; i++)
+            pts.containsKey(i) ? Pt(pts[i]![0], pts[i]![1], 0.9) : const Pt(0, 0, 0),
+        ], extent: 'full');
+      }
+
+      final sit1 = GroupMember(
+        box: (x: 0.1, y: 0.2, w: 0.2, h: 0.6),
+        pose: fullBody(200, sitting: true),
+      );
+      final sit2 = GroupMember(
+        box: (x: 0.6, y: 0.2, w: 0.2, h: 0.6),
+        pose: fullBody(700, sitting: true),
+      );
+      final stand1 = GroupMember(
+        box: (x: 0.6, y: 0.2, w: 0.2, h: 0.7),
+        pose: fullBody(700, sitting: false),
+      );
+
+      expect(
+        multiPersonTags([sit1, sit2]),
+        contains(GroupTag.sideBySideSitting),
+      );
+      expect(
+        multiPersonTags([sit1, sit2]),
+        isNot(contains(GroupTag.mixedHeights)),
+      );
+      expect(
+        multiPersonTags([sit1, stand1]),
+        contains(GroupTag.mixedHeights),
+      );
+      expect(
+        multiPersonTags([sit1, stand1]),
+        isNot(contains(GroupTag.sideBySideSitting)),
+      );
+    });
+
+    test('facing_each_other and one_behind_other', () {
+      // Left person (cx=300) looking right (yaw > 25), right person (cx=700) looking left (yaw < -25)
+      expect(
+        multiPersonTags([
+          member(300, 400, yaw: 65),
+          member(700, 400, yaw: -65),
+        ]),
+        contains(GroupTag.facingEachOther),
+      );
+      // Looking away from each other -> NOT facing_each_other
+      expect(
+        multiPersonTags([
+          member(300, 400, yaw: -65),
+          member(700, 400, yaw: 65),
+        ]),
+        isNot(contains(GroupTag.facingEachOther)),
+      );
+      // one_behind_other: horizontal overlap > 0.45 of min width and vertical shoulder offset > 0.20 * medianTorso
+      expect(
+        multiPersonTags([
+          member(500, 350, width: 0.2),
+          member(520, 500, width: 0.2),
+        ]),
+        contains(GroupTag.oneBehindOther),
+      );
+      // Missing keypoints never falsely emit interaction tags
+      final noPoseA = GroupMember(box: (x: 0.1, y: 0.2, w: 0.2, h: 0.5));
+      final noPoseB = GroupMember(box: (x: 0.7, y: 0.2, w: 0.2, h: 0.5));
+      expect(
+        multiPersonTags([noPoseA, noPoseB]),
+        equals({GroupTag.duo}),
+      );
+      // Mixed shoulder visibility (one has pixel pose, one only has normalized box) must not invert left/right
+      final leftWithPose = member(200, 400, yaw: 65);
+      final rightBoxOnly = GroupMember(
+        box: (x: 0.7, y: 0.2, w: 0.2, h: 0.5),
+        faceYaw: -65,
+      );
+      expect(
+        multiPersonTags([leftWithPose, rightBoxOnly]),
+        contains(GroupTag.facingEachOther),
+      );
+      expect(
+        multiPersonTags([
+          member(200, 400, yaw: -65),
+          GroupMember(box: (x: 0.7, y: 0.2, w: 0.2, h: 0.5), faceYaw: 65),
+        ]),
+        isNot(contains(GroupTag.facingEachOther)),
+      );
+    });
   });
 
   group('photos', () {
@@ -160,7 +303,8 @@ void main() {
 
         final photos = GroupPhotos(db);
         final tags = await photos.tagsByPhoto();
-        expect(tags.keys, [trio]);
+        expect(tags.keys, containsAll([trio, pair]));
+        expect(tags[pair], contains(GroupTag.duo));
         expect(tags[trio], containsAll([GroupTag.group, GroupTag.lineup]));
         expect(await photos.photosWith(GroupTag.group), [trio]);
         expect(await photos.photosWith(GroupTag.allFacing), isEmpty);

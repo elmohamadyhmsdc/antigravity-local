@@ -9718,6 +9718,12 @@ abstract class AppLocalizations {
   /// **'Upgrading bodies'**
   String get activityUpgradingBodies;
 
+  /// No description provided for @activityUpgradingPositions.
+  ///
+  /// In en, this message translates to:
+  /// **'Analyzing positions'**
+  String get activityUpgradingPositions;
+
   /// No description provided for @magicOrganizeTitle.
   ///
   /// In en, this message translates to:
@@ -10040,6 +10046,672 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Retry skipped'**
   String get upgradeRetrySkipped;
+
+  /// No description provided for @poseTagStandingStraight.
+  ///
+  /// In en, this message translates to:
+  /// **'Standing straight'**
+  String get poseTagStandingStraight;
+
+  /// No description provided for @poseTagStandingWide.
+  ///
+  /// In en, this message translates to:
+  /// **'Wide stance'**
+  String get poseTagStandingWide;
+
+  /// No description provided for @poseTagStandingLeaning.
+  ///
+  /// In en, this message translates to:
+  /// **'Leaning stance'**
+  String get poseTagStandingLeaning;
+
+  /// No description provided for @poseTagStandingStride.
+  ///
+  /// In en, this message translates to:
+  /// **'Stride / walking'**
+  String get poseTagStandingStride;
+
+  /// No description provided for @poseTagStandingOneLeg.
+  ///
+  /// In en, this message translates to:
+  /// **'One leg raised'**
+  String get poseTagStandingOneLeg;
+
+  /// No description provided for @poseTagSittingUpright.
+  ///
+  /// In en, this message translates to:
+  /// **'Sitting upright'**
+  String get poseTagSittingUpright;
+
+  /// No description provided for @poseTagSittingReclined.
+  ///
+  /// In en, this message translates to:
+  /// **'Reclined sitting'**
+  String get poseTagSittingReclined;
+
+  /// No description provided for @poseTagSittingForward.
+  ///
+  /// In en, this message translates to:
+  /// **'Leaning forward'**
+  String get poseTagSittingForward;
+
+  /// No description provided for @poseTagSittingLegsApart.
+  ///
+  /// In en, this message translates to:
+  /// **'Sitting legs apart'**
+  String get poseTagSittingLegsApart;
+
+  /// No description provided for @poseTagSittingLegsCrossed.
+  ///
+  /// In en, this message translates to:
+  /// **'Legs crossed'**
+  String get poseTagSittingLegsCrossed;
+
+  /// No description provided for @poseTagSittingFloor.
+  ///
+  /// In en, this message translates to:
+  /// **'Sitting on floor'**
+  String get poseTagSittingFloor;
+
+  /// No description provided for @poseTagLyingSupine.
+  ///
+  /// In en, this message translates to:
+  /// **'On back'**
+  String get poseTagLyingSupine;
+
+  /// No description provided for @poseTagLyingProne.
+  ///
+  /// In en, this message translates to:
+  /// **'On stomach'**
+  String get poseTagLyingProne;
+
+  /// No description provided for @poseTagLyingSide.
+  ///
+  /// In en, this message translates to:
+  /// **'On side'**
+  String get poseTagLyingSide;
+
+  /// No description provided for @poseTagLyingPropped.
+  ///
+  /// In en, this message translates to:
+  /// **'Propped up'**
+  String get poseTagLyingPropped;
+
+  /// No description provided for @poseTagLyingLegsBent.
+  ///
+  /// In en, this message translates to:
+  /// **'Lying legs bent'**
+  String get poseTagLyingLegsBent;
+
+  /// No description provided for @poseTagLyingLegsUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Legs raised'**
+  String get poseTagLyingLegsUp;
+
+  /// No description provided for @poseTagLyingLegsSpread.
+  ///
+  /// In en, this message translates to:
+  /// **'Lying legs apart'**
+  String get poseTagLyingLegsSpread;
+
+  /// No description provided for @poseTagBentForward.
+  ///
+  /// In en, this message translates to:
+  /// **'Bent forward'**
+  String get poseTagBentForward;
+
+  /// No description provided for @poseTagBentDeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep bend'**
+  String get poseTagBentDeep;
+
+  /// No description provided for @poseTagSquatting.
+  ///
+  /// In en, this message translates to:
+  /// **'Squatting'**
+  String get poseTagSquatting;
+
+  /// No description provided for @poseTagKneeling.
+  ///
+  /// In en, this message translates to:
+  /// **'Kneeling'**
+  String get poseTagKneeling;
+
+  /// No description provided for @poseTagAllFours.
+  ///
+  /// In en, this message translates to:
+  /// **'All fours'**
+  String get poseTagAllFours;
+
+  /// No description provided for @poseTagArchedBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Arched back'**
+  String get poseTagArchedBack;
+
+  /// No description provided for @poseTagThreeQuarter.
+  ///
+  /// In en, this message translates to:
+  /// **'Three-quarter'**
+  String get poseTagThreeQuarter;
+
+  /// No description provided for @poseTagProfileLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile left'**
+  String get poseTagProfileLeft;
+
+  /// No description provided for @poseTagProfileRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile right'**
+  String get poseTagProfileRight;
+
+  /// No description provided for @poseTagOverShoulder.
+  ///
+  /// In en, this message translates to:
+  /// **'Over shoulder'**
+  String get poseTagOverShoulder;
+
+  /// No description provided for @poseTagUpsideDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Upside down'**
+  String get poseTagUpsideDown;
+
+  /// No description provided for @poseTagLegsTogether.
+  ///
+  /// In en, this message translates to:
+  /// **'Legs together'**
+  String get poseTagLegsTogether;
+
+  /// No description provided for @poseTagLegsApart.
+  ///
+  /// In en, this message translates to:
+  /// **'Legs apart'**
+  String get poseTagLegsApart;
+
+  /// No description provided for @poseTagLegsCrossed.
+  ///
+  /// In en, this message translates to:
+  /// **'Legs crossed'**
+  String get poseTagLegsCrossed;
+
+  /// No description provided for @poseTagKneesBent.
+  ///
+  /// In en, this message translates to:
+  /// **'Knees bent'**
+  String get poseTagKneesBent;
+
+  /// No description provided for @poseTagOneKneeUp.
+  ///
+  /// In en, this message translates to:
+  /// **'One knee up'**
+  String get poseTagOneKneeUp;
+
+  /// No description provided for @poseTagSplitsStraddle.
+  ///
+  /// In en, this message translates to:
+  /// **'Splits / straddle'**
+  String get poseTagSplitsStraddle;
+
+  /// No description provided for @poseTagLegRaised.
+  ///
+  /// In en, this message translates to:
+  /// **'Leg raised'**
+  String get poseTagLegRaised;
+
+  /// No description provided for @poseTagHandsBehindHead.
+  ///
+  /// In en, this message translates to:
+  /// **'Hands behind head'**
+  String get poseTagHandsBehindHead;
+
+  /// No description provided for @poseTagArmsCrossed.
+  ///
+  /// In en, this message translates to:
+  /// **'Arms crossed'**
+  String get poseTagArmsCrossed;
+
+  /// No description provided for @poseTagHandToFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand to face'**
+  String get poseTagHandToFace;
+
+  /// No description provided for @poseTagHandsTogether.
+  ///
+  /// In en, this message translates to:
+  /// **'Hands together'**
+  String get poseTagHandsTogether;
+
+  /// No description provided for @poseTagArmsDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Arms down'**
+  String get poseTagArmsDown;
+
+  /// No description provided for @poseTagHandsOnThighs.
+  ///
+  /// In en, this message translates to:
+  /// **'Hands on thighs'**
+  String get poseTagHandsOnThighs;
+
+  /// No description provided for @poseTagArmsSupporting.
+  ///
+  /// In en, this message translates to:
+  /// **'Arms supporting'**
+  String get poseTagArmsSupporting;
+
+  /// No description provided for @poseTagExtentFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Full body'**
+  String get poseTagExtentFull;
+
+  /// No description provided for @poseTagExtentKnee.
+  ///
+  /// In en, this message translates to:
+  /// **'Knee-up'**
+  String get poseTagExtentKnee;
+
+  /// No description provided for @poseTagExtentUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'Upper body'**
+  String get poseTagExtentUpper;
+
+  /// No description provided for @poseTagExtentCloseup.
+  ///
+  /// In en, this message translates to:
+  /// **'Close-up'**
+  String get poseTagExtentCloseup;
+
+  /// No description provided for @groupTagDuo.
+  ///
+  /// In en, this message translates to:
+  /// **'Duo'**
+  String get groupTagDuo;
+
+  /// No description provided for @groupTagCloseContact.
+  ///
+  /// In en, this message translates to:
+  /// **'Close contact'**
+  String get groupTagCloseContact;
+
+  /// No description provided for @groupTagSideBySideSitting.
+  ///
+  /// In en, this message translates to:
+  /// **'Sitting together'**
+  String get groupTagSideBySideSitting;
+
+  /// No description provided for @groupTagMixedHeights.
+  ///
+  /// In en, this message translates to:
+  /// **'Mixed heights'**
+  String get groupTagMixedHeights;
+
+  /// No description provided for @groupTagFacingEachOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Facing each other'**
+  String get groupTagFacingEachOther;
+
+  /// No description provided for @groupTagOneBehindOther.
+  ///
+  /// In en, this message translates to:
+  /// **'One behind other'**
+  String get groupTagOneBehindOther;
+
+  /// No description provided for @poseAiOnBed.
+  ///
+  /// In en, this message translates to:
+  /// **'On bed'**
+  String get poseAiOnBed;
+
+  /// No description provided for @poseAiOnCouch.
+  ///
+  /// In en, this message translates to:
+  /// **'On couch'**
+  String get poseAiOnCouch;
+
+  /// No description provided for @poseAiOnChair.
+  ///
+  /// In en, this message translates to:
+  /// **'On chair'**
+  String get poseAiOnChair;
+
+  /// No description provided for @poseAiOnFloor.
+  ///
+  /// In en, this message translates to:
+  /// **'On floor'**
+  String get poseAiOnFloor;
+
+  /// No description provided for @poseAiAgainstWall.
+  ///
+  /// In en, this message translates to:
+  /// **'Against wall'**
+  String get poseAiAgainstWall;
+
+  /// No description provided for @poseAiInWater.
+  ///
+  /// In en, this message translates to:
+  /// **'In water'**
+  String get poseAiInWater;
+
+  /// No description provided for @poseAiMirrorSelfie.
+  ///
+  /// In en, this message translates to:
+  /// **'Mirror selfie'**
+  String get poseAiMirrorSelfie;
+
+  /// No description provided for @poseAiOutdoors.
+  ///
+  /// In en, this message translates to:
+  /// **'Outdoors'**
+  String get poseAiOutdoors;
+
+  /// No description provided for @poseAiKneeling.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: Kneeling'**
+  String get poseAiKneeling;
+
+  /// No description provided for @poseAiAllFours.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: All fours'**
+  String get poseAiAllFours;
+
+  /// No description provided for @poseAiSquatting.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: Squatting'**
+  String get poseAiSquatting;
+
+  /// No description provided for @poseAiLyingBack.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: On back'**
+  String get poseAiLyingBack;
+
+  /// No description provided for @poseAiLyingStomach.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: On stomach'**
+  String get poseAiLyingStomach;
+
+  /// No description provided for @poseAiLyingSide.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: On side'**
+  String get poseAiLyingSide;
+
+  /// No description provided for @poseAiBendingOver.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: Bending over'**
+  String get poseAiBendingOver;
+
+  /// No description provided for @poseAiSittingFloor.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: On floor'**
+  String get poseAiSittingFloor;
+
+  /// No description provided for @poseAiStraddling.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: Straddling'**
+  String get poseAiStraddling;
+
+  /// No description provided for @poseAiStretching.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: Stretching'**
+  String get poseAiStretching;
+
+  /// No description provided for @poseAiEmbracing.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: Embracing'**
+  String get poseAiEmbracing;
+
+  /// No description provided for @poseAiLookingBack.
+  ///
+  /// In en, this message translates to:
+  /// **'AI: Looking back'**
+  String get poseAiLookingBack;
+
+  /// No description provided for @poseFamilyStanding.
+  ///
+  /// In en, this message translates to:
+  /// **'Standing'**
+  String get poseFamilyStanding;
+
+  /// No description provided for @poseFamilySitting.
+  ///
+  /// In en, this message translates to:
+  /// **'Sitting'**
+  String get poseFamilySitting;
+
+  /// No description provided for @poseFamilyLying.
+  ///
+  /// In en, this message translates to:
+  /// **'Lying'**
+  String get poseFamilyLying;
+
+  /// No description provided for @poseFamilyLowBending.
+  ///
+  /// In en, this message translates to:
+  /// **'Low & Bending'**
+  String get poseFamilyLowBending;
+
+  /// No description provided for @poseFamilyOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other / Unclassified'**
+  String get poseFamilyOther;
+
+  /// No description provided for @poseFamilyUpperOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Upper Body Only'**
+  String get poseFamilyUpperOnly;
+
+  /// No description provided for @poseDimensionPosture.
+  ///
+  /// In en, this message translates to:
+  /// **'Posture'**
+  String get poseDimensionPosture;
+
+  /// No description provided for @poseDimensionOrientation.
+  ///
+  /// In en, this message translates to:
+  /// **'Orientation'**
+  String get poseDimensionOrientation;
+
+  /// No description provided for @poseDimensionLegs.
+  ///
+  /// In en, this message translates to:
+  /// **'Legs'**
+  String get poseDimensionLegs;
+
+  /// No description provided for @poseDimensionArms.
+  ///
+  /// In en, this message translates to:
+  /// **'Arms'**
+  String get poseDimensionArms;
+
+  /// No description provided for @poseDimensionFraming.
+  ///
+  /// In en, this message translates to:
+  /// **'Framing'**
+  String get poseDimensionFraming;
+
+  /// No description provided for @poseDimensionAiContext.
+  ///
+  /// In en, this message translates to:
+  /// **'AI Context'**
+  String get poseDimensionAiContext;
+
+  /// No description provided for @poseDimensionAiPosture.
+  ///
+  /// In en, this message translates to:
+  /// **'AI Posture'**
+  String get poseDimensionAiPosture;
+
+  /// No description provided for @poseClusterUnnamedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed Pose #{index}'**
+  String poseClusterUnnamedTitle(int index);
+
+  /// No description provided for @poseAutoGroupsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-discovered groups'**
+  String get poseAutoGroupsTitle;
+
+  /// No description provided for @poseSeeAllUnnamed.
+  ///
+  /// In en, this message translates to:
+  /// **'See all unnamed ({count})'**
+  String poseSeeAllUnnamed(int count);
+
+  /// No description provided for @poseUnnamedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed Auto-Poses'**
+  String get poseUnnamedTitle;
+
+  /// No description provided for @poseNameThisPose.
+  ///
+  /// In en, this message translates to:
+  /// **'Name this pose'**
+  String get poseNameThisPose;
+
+  /// No description provided for @poseHideGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide group'**
+  String get poseHideGroup;
+
+  /// No description provided for @poseMergeGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge into…'**
+  String get poseMergeGroup;
+
+  /// No description provided for @poseRefreshGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh auto-groups'**
+  String get poseRefreshGroups;
+
+  /// No description provided for @poseFiltersCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters ({count})'**
+  String poseFiltersCount(int count);
+
+  /// No description provided for @poseClearFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get poseClearFilters;
+
+  /// No description provided for @poseShowingOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing {shown} of {total} bodies'**
+  String poseShowingOf(int shown, int total);
+
+  /// No description provided for @poseSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search poses or descriptions…'**
+  String get poseSearchHint;
+
+  /// No description provided for @poseNamedPromoted.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved as “{name}”'**
+  String poseNamedPromoted(String name);
+
+  /// No description provided for @poseGroupHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Group hidden'**
+  String get poseGroupHidden;
+
+  /// No description provided for @poseSubPositionsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sub-positions'**
+  String get poseSubPositionsTitle;
+
+  /// No description provided for @poseNoClusters.
+  ///
+  /// In en, this message translates to:
+  /// **'No unnamed sub-groups here yet.'**
+  String get poseNoClusters;
+
+  /// No description provided for @poseSemanticsUpgradeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Detailed position AI upgrade (Florence-2)'**
+  String get poseSemanticsUpgradeTitle;
+
+  /// No description provided for @poseSemanticsUpgradeBadgeReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Florence-2 ready'**
+  String get poseSemanticsUpgradeBadgeReady;
+
+  /// No description provided for @poseSemanticsUpgradeNoBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'No scanned bodies to analyze yet.'**
+  String get poseSemanticsUpgradeNoBodies;
+
+  /// No description provided for @poseSemanticsUpgradeAllDone.
+  ///
+  /// In en, this message translates to:
+  /// **'All {total} bodies have AI position tags & summaries.'**
+  String poseSemanticsUpgradeAllDone(int total);
+
+  /// No description provided for @poseSemanticsUpgradeProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} bodies analyzed'**
+  String poseSemanticsUpgradeProgress(int done, int total);
+
+  /// No description provided for @poseSemanticsUpgradeNeedsPc.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your PC to analyze detailed positions & surfaces.'**
+  String get poseSemanticsUpgradeNeedsPc;
+
+  /// No description provided for @poseSemanticsUpgradeModelMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Florence-2 pose model is not installed on the PC.'**
+  String get poseSemanticsUpgradeModelMissing;
+
+  /// No description provided for @poseSemanticsUpgradeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade positions'**
+  String get poseSemanticsUpgradeStart;
+
+  /// No description provided for @poseSemanticsBrowseCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse Detailed Positions'**
+  String get poseSemanticsBrowseCta;
 }
 
 class _AppLocalizationsDelegate

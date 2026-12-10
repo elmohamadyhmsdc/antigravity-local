@@ -96,6 +96,13 @@
     "frontal",
     "standing"
    ],
+   "detailed_tags": [
+    "arms_down",
+    "extent_full",
+    "frontal",
+    "standing",
+    "standing_straight"
+   ],
    "feature": {
     "scale_source": "torso",
     "mask": 131071,
@@ -229,6 +236,13 @@
    ],
    "tags": [
     "bent",
+    "frontal"
+   ],
+   "detailed_tags": [
+    "arms_down",
+    "arms_supporting",
+    "bent",
+    "extent_full",
     "frontal"
    ],
    "feature": {
@@ -365,6 +379,11 @@
    "tags": [
     "frontal"
    ],
+   "detailed_tags": [
+    "arms_down",
+    "extent_upper",
+    "frontal"
+   ],
    "feature": {
     "scale_source": "torso",
     "mask": 131071,
@@ -499,6 +518,11 @@
    "tags": [
     "lying"
    ],
+   "detailed_tags": [
+    "extent_full",
+    "lying",
+    "lying_supine"
+   ],
    "feature": {
     "scale_source": "torso",
     "mask": 131071,
@@ -632,6 +656,17 @@
    ],
    "tags": [
     "lying"
+   ],
+   "detailed_tags": [
+    "extent_full",
+    "knees_bent",
+    "leg_raised",
+    "legs_apart",
+    "lying",
+    "lying_legs_bent",
+    "lying_legs_spread",
+    "lying_legs_up",
+    "lying_supine"
    ],
    "feature": {
     "scale_source": "torso",
@@ -768,6 +803,15 @@
     "frontal",
     "sitting"
    ],
+   "detailed_tags": [
+    "arms_down",
+    "arms_supporting",
+    "extent_full",
+    "frontal",
+    "knees_bent",
+    "sitting",
+    "sitting_upright"
+   ],
    "feature": {
     "scale_source": "torso",
     "mask": 131071,
@@ -902,6 +946,14 @@
    "tags": [
     "frontal",
     "sitting"
+   ],
+   "detailed_tags": [
+    "arms_down",
+    "arms_supporting",
+    "extent_full",
+    "frontal",
+    "sitting",
+    "sitting_upright"
    ],
    "feature": {
     "scale_source": "torso",
@@ -1039,6 +1091,15 @@
     "frontal",
     "standing"
    ],
+   "detailed_tags": [
+    "arms_up",
+    "extent_full",
+    "frontal",
+    "hand_to_face",
+    "hands_behind_head",
+    "standing",
+    "standing_straight"
+   ],
    "feature": {
     "scale_source": "torso",
     "mask": 131071,
@@ -1174,6 +1235,14 @@
     "frontal",
     "one_arm_up",
     "standing"
+   ],
+   "detailed_tags": [
+    "extent_full",
+    "frontal",
+    "hand_to_face",
+    "one_arm_up",
+    "standing",
+    "standing_straight"
    ],
    "feature": {
     "scale_source": "torso",
@@ -1311,6 +1380,13 @@
     "frontal",
     "standing"
    ],
+   "detailed_tags": [
+    "arms_spread",
+    "extent_full",
+    "frontal",
+    "standing",
+    "standing_straight"
+   ],
    "feature": {
     "scale_source": "torso",
     "mask": 131071,
@@ -1447,6 +1523,14 @@
     "hands_on_hips",
     "standing"
    ],
+   "detailed_tags": [
+    "extent_full",
+    "frontal",
+    "hands_on_hips",
+    "hands_on_thighs",
+    "standing",
+    "standing_straight"
+   ],
    "feature": {
     "scale_source": "torso",
     "mask": 131071,
@@ -1581,6 +1665,14 @@
    "tags": [
     "profile",
     "standing"
+   ],
+   "detailed_tags": [
+    "arms_down",
+    "extent_full",
+    "profile",
+    "profile_right",
+    "standing",
+    "standing_straight"
    ],
    "feature": {
     "scale_source": "torso",
@@ -1717,6 +1809,13 @@
     "back",
     "standing"
    ],
+   "detailed_tags": [
+    "arms_down",
+    "back",
+    "extent_full",
+    "standing",
+    "standing_straight"
+   ],
    "feature": {
     "scale_source": "torso",
     "mask": 131064,
@@ -1849,6 +1948,9 @@
     ]
    ],
    "tags": [],
+   "detailed_tags": [
+    "extent_upper"
+   ],
    "feature": {
     "scale_source": "shoulder",
     "mask": 2047,

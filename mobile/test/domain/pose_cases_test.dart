@@ -40,6 +40,13 @@ void main() {
         tierATags(pose).toList()..sort(),
         (c['tags'] as List<dynamic>).cast<String>(),
       );
+      if (c['detailed_tags'] != null) {
+        expect(
+          detailedPoseTags(pose).toList()..sort(),
+          (c['detailed_tags'] as List<dynamic>).cast<String>(),
+          reason: '${entry.key} detailed tags parity',
+        );
+      }
       final feature = buildPoseFeature(pose);
       final expected = c['feature'] as Map<String, dynamic>?;
       if (expected == null) {

@@ -447,6 +447,71 @@ def build_analyze_router(ctx, require_device: Callable) -> APIRouter:
             "embeddings": [None if v is None else encode_embedding(v) for v in vectors],
         })
 
+    @router.post("/v1/analyze/pose_semantics")
+    async def analyze_pose_semantics(
+        crops: list[UploadFile] = File(...),
+        _: dict = Depends(require_device),
+    ):
+        """Batched Florence-2 semantic pose tags and short summaries from 1..16 body crops."""
+        if not 1 <= len(crops) <= MAX_POSE_SEMANTICS_CROPS:
+            for upload in crops:
+                await upload.close()
+            raise bad_request(
+                f"send between 1 and {MAX_POSE_SEMANTICS_CROPS} body crops",
+                code="bad_request",
+            )
+        _require_pose_semantics_model(ctx)
+        ctx.gpu.require_free()
+        per_crop_limit = min(ctx.max_image_upload_bytes, 4 * 1024 * 1024)
+        raw_crops = []
+        try:
+            for upload in crops:
+                try:
+                    data = await upload.read(per_crop_limit + 1)
+                finally:
+                    await upload.close()
+                if len(data) > per_crop_limit:
+                    raise ApiError(413, "too_large", "A body crop is larger than the server accepts.")
+                if not data:
+                    raise bad_request("Empty crop upload.", code="bad_image")
+                raw_crops.append(data)
+        except Exception:
+            for upload in crops:
+                await upload.close()
+            raise
+
+        try:
+            def compute():
+                with ctx.compute_lock:
+                    ctx.gpu.require_free()
+                    return ctx.engines.compute_pose_semantics(raw_crops)
+
+            bodies = await run_in_threadpool(compute)
+        except MediaDecodeError as error:
+            raise bad_request(str(error), code="bad_image") from error
+        except FileNotFoundError as error:
+            raise ApiError(409, "model_missing", str(error)) from error
+        except ApiError:
+            raise
+        except MemoryError as error:
+            raise _out_of_memory() from error
+        except Exception:
+            log.exception("analyze pose_semantics failed")
+            raise ApiError(500, "internal", "Pose semantics analysis failed on the server.", retryable=True)
+
+        return JSONResponse({
+            "model_version": POSE_SEMANTICS_MODEL_VERSION,
+            "bodies": [
+                None
+                if item is None
+                else {
+                    "tags": list(item.get("tags") or []),
+                    "summary": str(item.get("summary") or ""),
+                }
+                for item in bodies
+            ],
+        })
+
     return router
 
 
@@ -484,6 +549,19 @@ def _require_glint_model(ctx=None) -> None:
         ready = face_embedder_v2.available()
     if not ready:
         raise ApiError(409, "model_missing", "The GlintR100 face model is not installed on this PC.")
+
+
+def _require_pose_semantics_model(ctx=None) -> None:
+    ready = getattr(getattr(ctx, "engines", None), "pose_semantics_ready", None)   # the test fakes set it
+    if ready is None:
+        import pose_semantics
+        ready = pose_semantics.model_available()
+    if not ready:
+        raise ApiError(409, "model_missing", "The Florence-2 pose-semantics model is not installed on this PC.")
+
+
+MAX_POSE_SEMANTICS_CROPS = 16
+POSE_SEMANTICS_MODEL_VERSION = 1
 
 
 MAX_GLINT_CROPS = 64

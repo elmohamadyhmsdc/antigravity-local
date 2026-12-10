@@ -34,6 +34,7 @@ String activityLabel(
     switch (kind) {
       ActivityUpgradeKind.faces => l10n.activityUpgradingFaces,
       ActivityUpgradeKind.bodies => l10n.activityUpgradingBodies,
+      ActivityUpgradeKind.positions => l10n.activityUpgradingPositions,
     },
     if (total > 0) '${(progress * 100).toInt()}%',
   ].join(' · '),

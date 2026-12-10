@@ -16,6 +16,7 @@ import '../../ui/feedback/tonal_skeleton.dart';
 import '../../ui/scaffolds/tab_root_scaffold.dart';
 import '../bodies/bodies_screen.dart';
 import '../bodies/equipment_screens.dart';
+import '../bodies/pose_family_screen.dart';
 import '../bodies/pose_visuals.dart';
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
@@ -29,30 +30,55 @@ typedef _Preview = ({
   int? id,
 });
 
-const _featuredPoses = [
-  PoseTag.standing,
-  PoseTag.sitting,
-  PoseTag.lying,
-  PoseTag.bent,
+const _featuredFamilies = [
+  PoseFamily.standing,
+  PoseFamily.sitting,
+  PoseFamily.lying,
+  PoseFamily.lowBending,
+  PoseFamily.other,
 ];
+
+final _semanticSearchCountProvider = FutureProvider.autoDispose
+    .family<int, String>((ref, query) async {
+      if (query.trim().isEmpty) return 0;
+      final res = await ref
+          .watch(poseIndexProvider)
+          .queryBodies(textQuery: query, limit: 1);
+      return res.total;
+    });
 
 final _previewsProvider = StreamProvider<List<_Preview>>((ref) {
   final db = ref.watch(databaseProvider);
   return db
       .customSelect(
         '''
-    WITH poses(tag) AS (VALUES ('standing'), ('sitting'), ('lying'), ('bent')),
+    WITH body_families AS (
+      SELECT b.id, b.crop_path,
+        CASE
+          WHEN EXISTS (SELECT 1 FROM body_pose_tags t WHERE t.body_id = b.id AND t.tag IN ('all_fours','ai_all_fours')) THEN 'low_bending'
+          WHEN EXISTS (SELECT 1 FROM body_pose_tags t WHERE t.body_id = b.id AND t.tag IN ('lying','lying_propped','ai_lying_back','ai_lying_stomach','ai_lying_side')) THEN 'lying'
+          WHEN EXISTS (SELECT 1 FROM body_pose_tags t WHERE t.body_id = b.id AND t.tag IN ('squatting','kneeling','bent','bent_forward','bent_deep','ai_kneeling','ai_squatting','ai_bending_over')) THEN 'low_bending'
+          WHEN EXISTS (SELECT 1 FROM body_pose_tags t WHERE t.body_id = b.id AND t.tag IN ('sitting','sitting_reclined','ai_sitting_floor')) THEN 'sitting'
+          WHEN EXISTS (SELECT 1 FROM body_pose_tags t WHERE t.body_id = b.id AND t.tag IN ('standing','standing_stride','standing_one_leg')) THEN 'standing'
+          WHEN EXISTS (SELECT 1 FROM body_pose_features f WHERE f.body_id = b.id AND f.visible_mask > 0) THEN 'other'
+          ELSE NULL
+        END AS family
+      FROM bodies b
+      WHERE b.hidden = 0 AND b.kind = 'person'
+    ),
     groups AS (
       SELECT MAX(b.crop_path) AS crop
       FROM bodies b JOIN media m ON m.id = b.media_id
       WHERE b.hidden = 0 AND b.kind = 'person' AND m.kind = 'photo'
       GROUP BY b.media_id HAVING COUNT(*) >= 3
     )
-    SELECT 'pose' AS kind, poses.tag AS name, MAX(b.crop_path) AS crop,
-           COUNT(b.id) AS count, NULL AS id
-    FROM poses LEFT JOIN body_pose_features p ON instr(p.tags, ',' || poses.tag || ',') > 0
-    LEFT JOIN bodies b ON b.id = p.body_id AND b.hidden = 0 AND b.kind = 'person'
-    GROUP BY poses.tag
+    SELECT 'pose' AS kind, family AS name, MAX(crop_path) AS crop,
+           COUNT(*) AS count, NULL AS id
+    FROM body_families
+    WHERE family IS NOT NULL
+    GROUP BY family
+    UNION ALL SELECT 'unnamedPoses', '', NULL,
+      (SELECT COUNT(*) FROM pose_auto_clusters WHERE status = 'unnamed'), NULL
     UNION ALL SELECT 'savedPose', c.name, b.crop_path,
       (SELECT COUNT(*) FROM body_pose_matches WHERE category_id = c.id AND state != 'rejected'),
       c.id FROM pose_categories c LEFT JOIN bodies b ON b.id = c.exemplar_body_id AND b.hidden = 0
@@ -236,6 +262,34 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           ),
         ));
       }
+      for (final tag in PoseTag.allWithAi) {
+        final label = poseLabel(l10n, tag);
+        if (label.toLowerCase().contains(term) ||
+            tag.toLowerCase().contains(term)) {
+          results.add((
+            label,
+            l10n.searchPoses,
+            Icons.accessibility_new,
+            () => context.push('${Routes.bodies}?poses=$tag'),
+          ));
+        }
+      }
+      final semanticCount =
+          ref.watch(_semanticSearchCountProvider(_query)).value ?? 0;
+      if (semanticCount > 0) {
+        results.add((
+          '${l10n.poseDimensionAiContext}: “$_query” ($semanticCount)',
+          l10n.searchPoses,
+          Icons.auto_awesome,
+          () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => PoseFamilyScreen(
+                initialSearchQuery: _query,
+              ),
+            ),
+          ),
+        ));
+      }
     }
 
     return TabRootScaffold(
@@ -300,15 +354,33 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             ),
             _Carousel(
               children: [
-                for (final tag in _featuredPoses)
+                for (final fam in _featuredFamilies)
                   _VisualTile(
-                    title: poseLabel(l10n, tag),
+                    title: poseFamilyLabel(l10n, fam.id),
                     preview: all
-                        .where((row) => row.key == 'pose' && row.name == tag)
+                        .where(
+                          (row) => row.key == 'pose' && row.name == fam.id,
+                        )
                         .firstOrNull,
-                    fallback: PoseDiagram(tag: tag),
-                    onTap: () => open('poses', query: {'pose': tag}),
+                    fallback: PoseDiagram(
+                      tag: switch (fam) {
+                        PoseFamily.standing => PoseTag.standing,
+                        PoseFamily.sitting => PoseTag.sitting,
+                        PoseFamily.lying => PoseTag.lying,
+                        PoseFamily.lowBending => PoseTag.bent,
+                        PoseFamily.other => null,
+                      },
+                    ),
+                    onTap: () => open('poses', query: {'family': fam.id}),
                   ),
+                _VisualTile(
+                  title: l10n.poseUnnamedTitle,
+                  preview: all
+                      .where((row) => row.key == 'unnamedPoses')
+                      .firstOrNull,
+                  fallback: const Icon(Icons.auto_awesome_outlined, size: 30),
+                  onTap: () => open('poses', query: {'family': 'unnamed'}),
+                ),
                 _VisualTile(
                   title: l10n.searchGroupPoses,
                   preview: all.where((row) => row.key == 'groups').firstOrNull,
