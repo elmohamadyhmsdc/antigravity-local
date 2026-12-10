@@ -24,7 +24,7 @@ WORKER_PYTHON = APP_DIR / "venv_ai" / "Scripts" / "python.exe"
 
 POSE_SEMANTICS_VERSION = 1
 MAX_POSE_CROPS = 16
-DEFAULT_IDLE_TIMEOUT_S = 120.0
+DEFAULT_IDLE_TIMEOUT_S = 60.0
 STARTUP_TIMEOUT_S = 240.0
 PER_IMAGE_TIMEOUT_S = 90.0
 RESULT_PREFIX = "@@pose_semantics "
@@ -318,6 +318,11 @@ class PoseSemanticsWorker:
 
         threading.Thread(target=_reader, daemon=True).start()
         self._proc = proc
+        try:
+            from mobile_api import process_guard
+            process_guard.attach_child(proc)
+        except Exception:
+            pass
         self._lines = line_queue
         self._warm = False
         return True

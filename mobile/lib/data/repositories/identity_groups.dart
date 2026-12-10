@@ -76,7 +76,7 @@ class IdentityGroupsRepository {
     if (autoOrganizer != null) {
       final members = await (db.select(db.persons)
         ..where((p) => p.groupId.equals(id) & p.kind.equals('person'))).get();
-      await autoOrganizer!.syncPeopleFolders(members.map((p) => p.id));
+      await autoOrganizer!.enqueuePeopleFolders(members.map((p) => p.id));
     }
   }
 
@@ -97,9 +97,7 @@ class IdentityGroupsRepository {
       }
     });
     if (autoOrganizer != null) {
-      for (final pId in people) {
-        await autoOrganizer!.syncPersonGroup(pId);
-      }
+      await autoOrganizer!.enqueuePeopleFolders(people);
     }
   }
 

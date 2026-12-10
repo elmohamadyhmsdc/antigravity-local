@@ -95,10 +95,11 @@ class SamplingTests(unittest.TestCase):
                 self.assertIsNone(gpus[0]["app_used_bytes"])
 
     def test_missing_or_failed_gpu_tools_do_not_break_monitoring(self):
-        with patch.object(rm.shutil, "which", return_value=None), patch.object(rm.Path, "is_file", return_value=False):
-            self.assertEqual(rm.sample_gpus(set())[0], [])
-        with patch.object(rm.shutil, "which", return_value="fixture-smi"):
-            self.assertEqual(rm.sample_gpus(set(), Mock(side_effect=OSError()))[0], [])
+        with patch.object(rm, "_sample_gpus_nvml", return_value=None):
+            with patch.object(rm.shutil, "which", return_value=None), patch.object(rm.Path, "is_file", return_value=False):
+                self.assertEqual(rm.sample_gpus(set())[0], [])
+            with patch.object(rm.shutil, "which", return_value="fixture-smi"):
+                self.assertEqual(rm.sample_gpus(set(), Mock(side_effect=OSError()))[0], [])
 
     def test_folder_sizes_deduplicate_hard_links(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -338,6 +339,43 @@ class IntegrationTests(unittest.TestCase):
                 runner.assert_not_called()
             finally:
                 studio.close()
+
+    def test_sample_gpus_prefers_nvml_without_spawning_nvidia_smi(self):
+        fake_gpus = [dict(index=0, uuid="GPU-nvml", name="RTX 4050", total_bytes=6144 * rm.MIB,
+                          used_bytes=1024 * rm.MIB, free_bytes=5120 * rm.MIB,
+                          utilization_percent=12.0, temperature_c=55.0, app_used_bytes=None)]
+        with patch.object(rm, "_sample_gpus_nvml", return_value=fake_gpus), \
+                patch.object(rm.subprocess, "run", side_effect=AssertionError("nvidia-smi must not be spawned")):
+            gpus, warning = rm.sample_gpus(set())
+        self.assertIsNone(warning)
+        self.assertEqual(gpus, fake_gpus)
+
+    def test_sample_gpus_falls_back_to_nvidia_smi_when_nvml_unavailable(self):
+        runner = Mock(side_effect=[
+            SimpleNamespace(returncode=0, stdout="0, GPU-test, Test GPU, 6144, 2000, 4144, 30, 50\n"),
+            SimpleNamespace(returncode=0, stdout="GPU-test, 11, 250\n"),
+        ])
+        with patch.object(rm, "_sample_gpus_nvml", return_value=None), \
+                patch.object(rm.shutil, "which", return_value="fixture-smi"):
+            gpus, warning = rm.sample_gpus({11}, runner)
+        self.assertIsNone(warning)
+        self.assertEqual(len(gpus), 1)
+        self.assertEqual(gpus[0]["app_used_bytes"], 250 * rm.MIB)
+
+    def test_default_poll_interval_is_at_least_15_seconds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertGreaterEqual(rm.ResourceMonitor(tmp).interval, 15.0)
+
+    def test_thermal_safety_alert_logged_at_90c(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            monitor = rm.ResourceMonitor(tmp)
+            hot_gpu = [dict(index=0, uuid="GPU-hot", name="RTX 4050", total_bytes=6144 * rm.MIB,
+                            used_bytes=2048 * rm.MIB, free_bytes=4096 * rm.MIB,
+                            utilization_percent=95.0, temperature_c=91.0, app_used_bytes=None)]
+            with patch.object(rm, "sample_memory", return_value=(dict(total_bytes=16 * 1024 * rm.MIB, available_bytes=8 * 1024 * rm.MIB, used_percent=50.0), 100 * rm.MIB, [], True, None)), \
+                    patch.object(rm, "sample_gpus", return_value=(hot_gpu, None)):
+                snap = monitor.snapshot()
+            self.assertTrue(any("temperature" in a.lower() for a in snap["alerts"]))
 
 
 if __name__ == "__main__":

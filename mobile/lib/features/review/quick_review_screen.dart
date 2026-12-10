@@ -370,7 +370,7 @@ class _QuickReviewScreenState extends ConsumerState<QuickReviewScreen> {
               tooltip: sorting ? l.sorting : l.magicOrganizeTitle,
               onPressed: sorting || _busy
                   ? null
-                  : () => runMagicOrganize(context, ref),
+                  : () => enqueueOrRunMagicOrganize(context, ref),
               icon: const Icon(Icons.auto_fix_high),
             ),
             TextButton(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
+import '../../domain/queue/pc_task_queue.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../features/review/magic_organize_flow.dart';
 import '../../features/review/review_screen.dart'
@@ -41,7 +42,9 @@ class ControlCenterSheet extends ConsumerWidget {
     final faces = ref.watch(glintBackfillProgressProvider).value;
     final bodies = ref.watch(bodyBackfillProgressProvider).value;
     final positions = ref.watch(poseSemanticsProgressProvider).value;
-    final organizing = ref.watch(manualSortRunningProvider);
+    final organizing =
+        ref.watch(manualSortRunningProvider) ||
+        ref.watch(magicOrganizeProgressProvider) != null;
     final recentJobs = (ref.watch(jobsProvider).value ?? const [])
         .where(
           (job) =>
@@ -50,7 +53,12 @@ class ControlCenterSheet extends ConsumerWidget {
               job.status == 'lost',
         )
         .take(2);
-    final canResumeUpgrade = server is ServerReady && scan?.isActive != true;
+    final queueState =
+        ref.watch(pcTaskQueueStateProvider).value ??
+        ref.read(pcTaskQueueProvider).state;
+    final anyActive =
+        scan?.isActive == true || queueState.isRunning || server is ServerBusy;
+    final canResumeUpgrade = server is ServerReady || server is ServerBusy;
 
     void open(String location) {
       final router = GoRouter.of(context);
@@ -85,22 +93,36 @@ class ControlCenterSheet extends ConsumerWidget {
             runSpacing: 6,
             children: [
               FilledButton.tonal(
-                onPressed: scan?.isActive == true
+                onPressed:
+                    scan?.isActive == true ||
+                        queueState.containsKind(PcTaskKind.scan)
                     ? null
                     : () {
                         if (session == null) {
                           open(Routes.pair);
                         } else {
-                          ref.read(scanEngineProvider).start();
+                          ref
+                              .read(pcTaskQueueProvider)
+                              .enqueue(PcTaskKind.scan);
                         }
                       },
-                child: Text(l10n.scanNow),
+                child: Text(
+                  anyActive && scan?.isActive != true
+                      ? l10n.queueScan
+                      : l10n.scanNow,
+                ),
               ),
               FilledButton.tonal(
-                onPressed: organizing
+                onPressed:
+                    organizing ||
+                        queueState.containsKind(PcTaskKind.magicOrganize)
                     ? null
-                    : () => runMagicOrganize(context, ref),
-                child: Text(l10n.magicOrganizeTitle),
+                    : () => enqueueOrRunMagicOrganize(context, ref),
+                child: Text(
+                  anyActive && !organizing
+                      ? l10n.queueMagicOrganize
+                      : l10n.magicOrganizeTitle,
+                ),
               ),
               FilledButton.tonal(
                 key: const Key('control-center-settings'),
@@ -109,6 +131,28 @@ class ControlCenterSheet extends ConsumerWidget {
               ),
             ],
           ),
+          if (queueState.waitingReason != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.hourglass_top_rounded, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      queueState.waitingReason!,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           Text(l10n.controlActiveWork, style: theme.textTheme.titleLarge),
           for (final task in tasks)
@@ -127,14 +171,34 @@ class ControlCenterSheet extends ConsumerWidget {
                   _ => 0,
                 },
                 onPause: switch (task) {
-                  ActivityScanning() =>
-                    () => ref.read(scanEngineProvider).pause(),
-                  ActivityUpgrade(kind: ActivityUpgradeKind.faces) =>
-                    () => ref.read(glintBackfillProvider).pause(),
-                  ActivityUpgrade(kind: ActivityUpgradeKind.bodies) =>
-                    () => ref.read(embeddingBackfillProvider).pause(),
-                  ActivityUpgrade(kind: ActivityUpgradeKind.positions) =>
-                    () => ref.read(poseSemanticsBackfillProvider).pause(),
+                  ActivityScanning() => () {
+                    if (queueState.current?.kind == PcTaskKind.scan) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(scanEngineProvider).pause();
+                    }
+                  },
+                  ActivityUpgrade(kind: ActivityUpgradeKind.faces) => () {
+                    if (queueState.current?.kind == PcTaskKind.faceUpgrade) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(glintBackfillProvider).pause();
+                    }
+                  },
+                  ActivityUpgrade(kind: ActivityUpgradeKind.bodies) => () {
+                    if (queueState.current?.kind == PcTaskKind.bodyUpgrade) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(embeddingBackfillProvider).pause();
+                    }
+                  },
+                  ActivityUpgrade(kind: ActivityUpgradeKind.positions) => () {
+                    if (queueState.current?.kind == PcTaskKind.poseSemantics) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(poseSemanticsBackfillProvider).pause();
+                    }
+                  },
                   _ => null,
                 },
                 onTap: task is ActivityJob
@@ -150,8 +214,9 @@ class ControlCenterSheet extends ConsumerWidget {
                 title: l10n.scanPaused,
                 progress: scan!.fraction ?? 0,
                 isPaused: true,
-                onResume: () =>
-                    ref.read(scanEngineProvider).start(enumerate: false),
+                onResume: () => ref
+                    .read(pcTaskQueueProvider)
+                    .enqueue(PcTaskKind.scan, enumerateScan: false),
               ),
             ),
           if (faces?.paused == true && faces?.running != true)
@@ -163,7 +228,9 @@ class ControlCenterSheet extends ConsumerWidget {
                 progress: faces!.fraction,
                 isPaused: true,
                 onResume: canResumeUpgrade
-                    ? () => ref.read(glintBackfillProvider).run()
+                    ? () => ref
+                          .read(pcTaskQueueProvider)
+                          .enqueue(PcTaskKind.faceUpgrade)
                     : null,
               ),
             ),
@@ -178,7 +245,9 @@ class ControlCenterSheet extends ConsumerWidget {
                     : 0.0,
                 isPaused: true,
                 onResume: canResumeUpgrade
-                    ? () => ref.read(embeddingBackfillProvider).runFullUpgrade()
+                    ? () => ref
+                          .read(pcTaskQueueProvider)
+                          .enqueue(PcTaskKind.bodyUpgrade)
                     : null,
               ),
             ),
@@ -191,11 +260,81 @@ class ControlCenterSheet extends ConsumerWidget {
                 progress: positions!.fraction,
                 isPaused: true,
                 onResume: canResumeUpgrade
-                    ? () => ref.read(poseSemanticsBackfillProvider).run()
+                    ? () => ref
+                          .read(pcTaskQueueProvider)
+                          .enqueue(PcTaskKind.poseSemantics)
                     : null,
               ),
             ),
+          if (queueState.queued.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.queueUpNext(queueState.queued.length),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                TextButton(
+                  key: const Key('control-center-clear-queue'),
+                  onPressed: () =>
+                      ref.read(pcTaskQueueProvider).clearQueued(),
+                  child: Text(l10n.queueClear),
+                ),
+              ],
+            ),
+            for (var idx = 0; idx < queueState.queued.length; idx++)
+              ListTile(
+                key: Key('queue-item-${queueState.queued[idx].id}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(
+                  radius: 12,
+                  child: Text('${idx + 1}', style: theme.textTheme.labelSmall),
+                ),
+                title: Text(
+                  _queueTaskLabel(l10n, queueState.queued[idx].kind),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (idx > 0)
+                      IconButton(
+                        key: Key('queue-move-up-${queueState.queued[idx].id}'),
+                        icon: const Icon(Icons.arrow_upward, size: 18),
+                        tooltip: l10n.queueMoveUp,
+                        onPressed: () => ref
+                            .read(pcTaskQueueProvider)
+                            .moveUp(queueState.queued[idx].id),
+                      ),
+                    IconButton(
+                      key: Key('queue-remove-${queueState.queued[idx].id}'),
+                      icon: const Icon(Icons.close, size: 18),
+                      tooltip: l10n.queueRemove,
+                      onPressed: () => ref
+                          .read(pcTaskQueueProvider)
+                          .removeQueued(queueState.queued[idx].id),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          if (queueState.pausedByUser &&
+              (queueState.queued.isNotEmpty || queueState.current != null)) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonal(
+                key: const Key('control-center-resume-queue'),
+                onPressed: () => ref.read(pcTaskQueueProvider).resumeQueue(),
+                child: Text(l10n.queueResume),
+              ),
+            ),
+          ],
           if (tasks.isEmpty &&
+              queueState.current == null &&
+              queueState.queued.isEmpty &&
               scan?.phase != ScanPhase.paused &&
               faces?.paused != true &&
               bodies?.paused != true &&
@@ -236,3 +375,11 @@ class ControlCenterSheet extends ConsumerWidget {
     );
   }
 }
+
+String _queueTaskLabel(AppLocalizations l10n, PcTaskKind kind) => switch (kind) {
+  PcTaskKind.scan => l10n.queueTaskScan,
+  PcTaskKind.faceUpgrade => l10n.queueTaskFaceUpgrade,
+  PcTaskKind.bodyUpgrade => l10n.queueTaskBodyUpgrade,
+  PcTaskKind.poseSemantics => l10n.queueTaskPoseSemantics,
+  PcTaskKind.magicOrganize => l10n.queueTaskMagicOrganize,
+};

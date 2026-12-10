@@ -145,10 +145,27 @@ final activeTasksProvider = Provider<List<ActivityState>>((ref) {
 
 final activityStateProvider = Provider<ActivityState>((ref) {
   final tasks = ref.watch(activeTasksProvider);
-  if (tasks.length > 1) {
-    return ActivityMultiple(primary: tasks.first, extraCount: tasks.length - 1);
+  final queueState = ref.watch(pcTaskQueueStateProvider).value;
+  final queuedCount = queueState?.queuedCount ?? 0;
+
+  if (tasks.isNotEmpty) {
+    final totalExtra = (tasks.length - 1) + queuedCount;
+    if (totalExtra > 0) {
+      return ActivityMultiple(
+        primary: tasks.first,
+        extraCount: totalExtra,
+        primaryDescription: queueState?.waitingReason,
+      );
+    }
+    return tasks.single;
   }
-  if (tasks.isNotEmpty) return tasks.single;
+
+  if (queueState != null && queueState.waitingReason != null) {
+    return ActivityMultiple(
+      primaryDescription: queueState.waitingReason,
+      extraCount: queuedCount,
+    );
+  }
 
   final jobs = ref.watch(jobsProvider).value ?? const <JobRow>[];
   for (final job in jobs) {

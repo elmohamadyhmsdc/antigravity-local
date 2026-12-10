@@ -47,7 +47,7 @@ String activityLabel(
     :final primary,
     :final extraCount,
   ) =>
-    '${primary == null ? (primaryDescription ?? l10n.statusRunning) : activityLabel(l10n, primary)} (+$extraCount)',
+    '${primary == null ? (primaryDescription ?? l10n.statusRunning) : activityLabel(l10n, primary)}${extraCount > 0 ? ' (+$extraCount)' : ''}',
   ActivityFailed(:final message) => message ?? l10n.statusFailed,
   ActivityIdle() => '',
 };

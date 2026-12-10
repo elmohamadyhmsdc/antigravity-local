@@ -541,7 +541,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
 
     final organizeButton = TextButton.icon(
       key: const Key('people-magic-organize'),
-      onPressed: sorting ? null : () => runMagicOrganize(context, ref),
+      onPressed: sorting ? null : () => enqueueOrRunMagicOrganize(context, ref),
       icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
       label: Text(
         sorting ? l10n.sorting : l10n.magicOrganizeTitle,

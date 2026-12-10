@@ -602,6 +602,9 @@ class TestEnv {
     scanKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
     glintKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
     poseSemanticsKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
+    pcTaskQueueKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
+    folderSyncKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
+    feedbackKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
     autoResumeScanProvider.overrideWithValue(false),
   ];
 

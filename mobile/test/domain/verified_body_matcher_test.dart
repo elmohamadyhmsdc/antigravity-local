@@ -328,4 +328,62 @@ void main() {
       );
     },
   );
+
+  test(
+    'caches BodyCollectSnapshot for repeat open and commitDecisions returns only newly linked media IDs',
+    () async {
+      final alice = await seedPerson(db, name: 'Alice');
+      final t0 = 1700000000000;
+      final m1 = await seedMedia(db, asset: 'cache_b1', takenAt: t0);
+      final m2 = await seedMedia(
+        db,
+        asset: 'cache_b2',
+        takenAt: t0 + 60 * 1000,
+      );
+      final m3 = await seedMedia(
+        db,
+        asset: 'cache_b3',
+        takenAt: t0 + 3 * 60 * 1000,
+      );
+
+      await _seedExposedBody(
+        db,
+        mediaId: m1,
+        personId: alice,
+        linkMethod: 'manual',
+        chest: _patchUnit(40),
+      );
+      await _seedExposedBody(
+        db,
+        mediaId: m2,
+        personId: alice,
+        linkMethod: 'manual',
+        chest: _patchUnit(40, 41, 0.05),
+      );
+      final cand = await _seedExposedBody(
+        db,
+        mediaId: m3,
+        chest: _patchUnit(40, 42, 0.1),
+      );
+
+      expect(matcher.peekCachedSnapshot(alice), isNull);
+      final first = await matcher.scanForPerson(alice);
+      expect(matcher.peekCachedSnapshot(alice), same(first));
+      final second = await matcher.scanForPerson(alice);
+      expect(identical(first, second), isTrue);
+
+      final decisions = await matcher.commitDecisions(
+        personId: alice,
+        acceptBodyIds: [cand],
+        rejectBodyIds: const [],
+      );
+      expect(decisions.linkedCount, 1);
+      expect(decisions.linkedMediaIds, {m3});
+      expect(await db.setting(PeopleRepository.feedbackRevisionKey), isNotNull);
+
+      final third = await matcher.scanForPerson(alice);
+      expect(identical(first, third), isFalse);
+      expect(third.totalCandidates, 0);
+    },
+  );
 }

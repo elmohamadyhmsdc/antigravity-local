@@ -62,6 +62,7 @@ class GlintBackfillProgress {
     this.skipped = 0,
     this.total = 0,
     this.lastError,
+    this.wasBusy = false,
   });
 
   final bool running;
@@ -71,6 +72,7 @@ class GlintBackfillProgress {
   final int skipped;
   final int total;
   final String? lastError;
+  final bool wasBusy;
 
   double get fraction =>
       total <= 0 ? 0.0 : ((upgraded + skipped) / total).clamp(0.0, 1.0);
@@ -84,6 +86,7 @@ class GlintBackfillProgress {
     int? total,
     String? lastError,
     bool clearError = false,
+    bool? wasBusy,
   }) {
     return GlintBackfillProgress(
       running: running ?? this.running,
@@ -93,6 +96,7 @@ class GlintBackfillProgress {
       skipped: skipped ?? this.skipped,
       total: total ?? this.total,
       lastError: clearError ? null : (lastError ?? this.lastError),
+      wasBusy: wasBusy ?? this.wasBusy,
     );
   }
 }
@@ -303,6 +307,7 @@ class GlintBackfill {
     var skipped = initial.skipped;
     final total = initial.total;
     String? lastError;
+    var wasBusy = false;
     _emit(
       GlintBackfillProgress(
         running: true,
@@ -519,6 +524,7 @@ class GlintBackfill {
         upgraded += batchResult.upgraded;
         if (batchResult.error != null) {
           lastError = batchResult.error;
+          wasBusy = batchResult.wasBusy;
           break;
         }
         _emit(
@@ -559,6 +565,7 @@ class GlintBackfill {
           skipped: skipped,
           total: total,
           lastError: lastError,
+          wasBusy: wasBusy,
         ),
       );
     }
@@ -587,7 +594,8 @@ class GlintBackfill {
     });
   }
 
-  Future<({int upgraded, String? error, bool decodedOriginals})> _submitBatch({
+  Future<({int upgraded, String? error, bool decodedOriginals, bool wasBusy})>
+  _submitBatch({
     required MobileApi client,
     required List<int> faceIds,
     required List<_PendingFaceRow> batchRows,
@@ -608,13 +616,19 @@ class GlintBackfill {
           error:
               'Server returned ${res.embeddings.length} embeddings for ${faceIds.length} crops.',
           decodedOriginals: false,
+          wasBusy: false,
         );
       }
       final batchUpgraded = await _saveEmbeddings(faceIds, res);
-      return (upgraded: batchUpgraded, error: null, decodedOriginals: false);
+      return (
+        upgraded: batchUpgraded,
+        error: null,
+        decodedOriginals: false,
+        wasBusy: false,
+      );
     } on ApiException catch (e) {
       if (_isPerCropImageError(e)) {
-        return _submitIsolated(
+        final isolated = await _submitIsolated(
           client: client,
           faceIds: faceIds,
           batchRows: batchRows,
@@ -624,13 +638,24 @@ class GlintBackfill {
           useInMemoryRegen: useInMemoryRegen,
           shouldContinue: shouldContinue,
         );
+        return (
+          upgraded: isolated.upgraded,
+          error: isolated.error,
+          decodedOriginals: isolated.decodedOriginals,
+          wasBusy: false,
+        );
       }
       final message = e.code == 'model_missing'
           ? 'GlintR100 model is not installed on your PC.'
           : e.message;
-      return (upgraded: 0, error: message, decodedOriginals: false);
+      return (
+        upgraded: 0,
+        error: message,
+        decodedOriginals: false,
+        wasBusy: e.isGpuBusy || e.isResourcePressure,
+      );
     } on Object catch (e) {
-      return (upgraded: 0, error: '$e', decodedOriginals: false);
+      return (upgraded: 0, error: '$e', decodedOriginals: false, wasBusy: false);
     }
   }
 

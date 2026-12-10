@@ -23,15 +23,10 @@ def _get_rmbg_session():
         return None
     try:
         from cuda_dll_dirs import add_nvidia_dll_dirs
+        from onnx_providers import create_inference_session
+
         add_nvidia_dll_dirs()
-        import onnxruntime as ort
-        so = ort.SessionOptions()
-        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        _RMBG_SESSION = ort.InferenceSession(
-            str(_RMBG_MODEL_PATH),
-            sess_options=so,
-            providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
-        )
+        _RMBG_SESSION = create_inference_session(str(_RMBG_MODEL_PATH), mem_limit_mb=1024)
         return _RMBG_SESSION
     except Exception as e:
         _RMBG_FAILED = True

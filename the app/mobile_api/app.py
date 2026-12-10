@@ -67,6 +67,7 @@ class ServerContext:
     discovery_port: int = 8445
     lan_discovery_ready: bool = False
     resources: object = None
+    gpu_coordinator: object = None
 
 
 def create_app(ctx: ServerContext) -> FastAPI:
@@ -76,8 +77,16 @@ def create_app(ctx: ServerContext) -> FastAPI:
         # Only scratch metadata is scanned here; never traverse the desktop library.
         ctx.resources = ResourceMonitor(app_dir, storage_root=ctx.workspace.root)
     ctx.gpu.resource_check = getattr(ctx.resources, 'scan_admission_reasons', ctx.resources.admission_reasons)
+    if ctx.probe is not None:
+        try:
+            ctx.probe.resources = ctx.resources
+        except Exception:
+            pass
     ctx.jobs_lock = threading.RLock()
     ctx.compute_lock = threading.RLock()
+    if getattr(ctx, 'gpu_coordinator', None) is None:
+        from .gpu_coordinator import GpuCoordinator
+        ctx.gpu_coordinator = GpuCoordinator()
     from .media_decode import DecoderProcess
     ctx.image_decoder = DecoderProcess()
     ctx.video_jobs = VideoJobs(ctx)

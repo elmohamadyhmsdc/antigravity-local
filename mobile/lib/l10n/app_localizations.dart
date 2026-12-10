@@ -10712,6 +10712,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Browse Detailed Positions'**
   String get poseSemanticsBrowseCta;
+
+  /// No description provided for @queueAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to queue'**
+  String get queueAdd;
+
+  /// No description provided for @queuePositionChip.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued (#{position})'**
+  String queuePositionChip(int position);
+
+  /// No description provided for @queueUpNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Up next ({count})'**
+  String queueUpNext(int count);
+
+  /// No description provided for @queueRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get queueRemove;
+
+  /// No description provided for @queueMoveUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get queueMoveUp;
+
+  /// No description provided for @queueClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get queueClear;
+
+  /// No description provided for @queueResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume queue'**
+  String get queueResume;
+
+  /// No description provided for @queueAddedSnack.
+  ///
+  /// In en, this message translates to:
+  /// **'Added to queue (#{position})'**
+  String queueAddedSnack(int position);
+
+  /// No description provided for @queueAlreadyQueuedSnack.
+  ///
+  /// In en, this message translates to:
+  /// **'Already in queue (#{position})'**
+  String queueAlreadyQueuedSnack(int position);
+
+  /// No description provided for @queueScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue scan'**
+  String get queueScan;
+
+  /// No description provided for @queueMagicOrganize.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue Magic Organize'**
+  String get queueMagicOrganize;
+
+  /// No description provided for @queueWaitingForPc.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for PC…'**
+  String get queueWaitingForPc;
+
+  /// No description provided for @queueTaskScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan photos'**
+  String get queueTaskScan;
+
+  /// No description provided for @queueTaskFaceUpgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade face accuracy'**
+  String get queueTaskFaceUpgrade;
+
+  /// No description provided for @queueTaskBodyUpgrade.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade body fingerprints'**
+  String get queueTaskBodyUpgrade;
+
+  /// No description provided for @queueTaskPoseSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Analyze body positions'**
+  String get queueTaskPoseSemantics;
+
+  /// No description provided for @queueTaskMagicOrganize.
+  ///
+  /// In en, this message translates to:
+  /// **'Magic Organize'**
+  String get queueTaskMagicOrganize;
 }
 
 class _AppLocalizationsDelegate

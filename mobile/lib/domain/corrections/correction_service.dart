@@ -253,7 +253,7 @@ class CorrectionService {
           targetPersonId,
         );
         if (autoOrganizer != null) {
-          await autoOrganizer!.syncMedia(f.mediaId);
+          await autoOrganizer!.enqueueMedia([f.mediaId]);
         }
         break;
 
@@ -266,7 +266,7 @@ class CorrectionService {
           targetPersonId,
         );
         if (autoOrganizer != null) {
-          await autoOrganizer!.syncMedia(b.mediaId);
+          await autoOrganizer!.enqueueMedia([b.mediaId]);
         }
         break;
 

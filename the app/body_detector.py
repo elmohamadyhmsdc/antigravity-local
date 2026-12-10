@@ -107,22 +107,21 @@ def ensure_model(key: str, log: Callable[[str], None] = print, models_dir: Path 
 
 
 def default_providers() -> list:
-    import onnxruntime as ort
-    if "CUDAExecutionProvider" in ort.get_available_providers():
-        return [("CUDAExecutionProvider", {"device_id": 0,
-                                           "arena_extend_strategy": "kSameAsRequested",
-                                           "gpu_mem_limit": 2 * 1024 ** 3}),
-                "CPUExecutionProvider"]
-    return ["CPUExecutionProvider"]
+    from onnx_providers import safe_onnx_providers
+
+    return safe_onnx_providers(mem_limit_mb=1024)
 
 
 def _session(path: Path, providers):
     import onnxruntime as ort
+    from onnx_providers import safe_session_options
+
+    so = safe_session_options()
     try:
-        return ort.InferenceSession(str(path), providers=providers)
+        return ort.InferenceSession(str(path), sess_options=so, providers=providers)
     except Exception:
         # A full GPU (e.g. a LoRA training job) shouldn't stop the gallery scan
-        return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        return ort.InferenceSession(str(path), sess_options=so, providers=["CPUExecutionProvider"])
 
 
 @dataclass

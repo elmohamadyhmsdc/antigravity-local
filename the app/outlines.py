@@ -217,8 +217,10 @@ class OutlineEngine:
         masker: Optional[Any] = None,
         rmbg_session: Optional[Any] = None,
     ):
+        from onnx_providers import safe_onnx_providers
+
         self.models_dir = Path(models_dir or MODELS_DIR)
-        self.providers = providers or ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        self.providers = providers if providers is not None else safe_onnx_providers(mem_limit_mb=1024)
 
         # Face parser
         self.masker = masker
@@ -265,21 +267,26 @@ class OutlineEngine:
             self.rmbg_session = None
 
     def _create_rmbg_session(self, providers):
-        so = ort.SessionOptions()
-        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        from onnx_providers import cuda_provider_options, safe_session_options
+
+        so = safe_session_options(enable_all_opt=True)
         # Outlines share a worker with several other models. Avoid retaining a
         # large host arena, or reserving oversized CUDA convolution workspaces.
-        so.enable_cpu_mem_arena = False
         so.enable_mem_pattern = False
-        providers = [
-            (provider, {"arena_extend_strategy": "kSameAsRequested",
-                        "cudnn_conv_algo_search": "HEURISTIC",
-                        "cudnn_conv_use_max_workspace": "0"})
-            if provider == "CUDAExecutionProvider" else provider
-            for provider in providers
-        ]
+        normalized = []
+        for provider in providers:
+            if provider == "CUDAExecutionProvider":
+                opts = cuda_provider_options(mem_limit_mb=1024)
+                opts["cudnn_conv_use_max_workspace"] = "0"
+                normalized.append(("CUDAExecutionProvider", opts))
+            elif isinstance(provider, tuple) and len(provider) == 2 and provider[0] == "CUDAExecutionProvider":
+                opts = dict(provider[1]) if isinstance(provider[1], dict) else cuda_provider_options(mem_limit_mb=1024)
+                opts["cudnn_conv_use_max_workspace"] = "0"
+                normalized.append(("CUDAExecutionProvider", opts))
+            else:
+                normalized.append(provider)
         return ort.InferenceSession(
-            str(self.models_dir / RMBG_FILE), sess_options=so, providers=providers
+            str(self.models_dir / RMBG_FILE), sess_options=so, providers=normalized
         )
 
     def _rmbg_inference(self, inp):

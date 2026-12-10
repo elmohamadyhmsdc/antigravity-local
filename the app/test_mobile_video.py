@@ -373,8 +373,19 @@ class VideoTests(unittest.TestCase):
         self.assertTrue(entered.wait(5))
         try:
             self.assertEqual(self.ctx.gpu.busy().job_id, job_id)
-            blocked = self.client.post("/v1/jobs", json={**self.body, "client_job_id": "second"}, headers=self.headers)
-            self.assertEqual(blocked.status_code, 503)
+            queued = self.client.post("/v1/jobs", json={**self.body, "client_job_id": "second"}, headers=self.headers)
+            self.assertEqual(queued.status_code, 201)
+            self.assertEqual(queued.json()["status"], "queued")
+            second_id = queued.json()["job_id"]
+            self.client.post(f"/v1/jobs/{second_id}/stop", headers=self.headers)
+            ok, enc = cv2.imencode(".png", np.full((32, 32, 3), 100, np.uint8))
+            self.assertTrue(ok)
+            blocked_img = self.client.post(
+                "/v1/analyze/image",
+                headers=self.headers,
+                files={"image": ("a.png", enc.tobytes(), "image/png")},
+            )
+            self.assertEqual(blocked_img.status_code, 503)
             self.assertEqual(self.client.delete(f"/v1/jobs/{job_id}", headers=self.headers).status_code, 409)
             self.client.post(f"/v1/jobs/{job_id}/stop", headers=self.headers)
         finally:

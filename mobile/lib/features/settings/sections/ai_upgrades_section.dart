@@ -7,6 +7,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../library_providers.dart';
 
 import '../../../domain/pose/pose_semantics_backfill.dart';
+import '../../../domain/queue/pc_task_queue.dart';
 import '../../../domain/scan/glint_backfill.dart';
 import '../../../domain/sensitive/embedding_backfill.dart';
 import '../../../providers.dart';
@@ -54,19 +55,23 @@ class _GlintUpgradeCard extends ConsumerWidget {
       ServerBusy(:final capabilities) => capabilities,
       _ => null,
     };
+    final queueState =
+        ref.watch(pcTaskQueueStateProvider).value ??
+        ref.read(pcTaskQueueProvider).state;
     final hasGlint = caps?.engines.faceGlintV2 ?? false;
-    final serverReady = serverStatus is ServerReady;
+    final serverReachable =
+        serverStatus is ServerReady || serverStatus is ServerBusy;
+    final otherBusy =
+        scanning || queueState.isRunning || serverStatus is ServerBusy;
     final total = summary?.total ?? progress.total;
     final upgraded = summary?.upgraded ?? progress.upgraded;
     final skipped = summary?.skipped ?? progress.skipped;
     final pending =
         summary?.pending ?? (total - upgraded - skipped).clamp(0, total);
+    final queuePos = queueState.positionOf(PcTaskKind.faceUpgrade);
+    final queuedTask = queueState.taskForKind(PcTaskKind.faceUpgrade);
     final canStart =
-        !progress.running &&
-        !scanning &&
-        serverReady &&
-        hasGlint &&
-        pending > 0;
+        !progress.running && serverReachable && hasGlint && pending > 0;
 
     final statusLine = total == 0
         ? l10n.glintUpgradeNoFaces
@@ -74,7 +79,7 @@ class _GlintUpgradeCard extends ConsumerWidget {
         ? l10n.glintUpgradeAllDone(total)
         : l10n.glintUpgradeProgress(upgraded, total);
 
-    final String? availabilityHint = serverStatus is! ServerReady
+    final String? availabilityHint = !serverReachable
         ? l10n.glintUpgradeNeedsPc
         : !hasGlint
         ? l10n.settingsFaceAccuracyUnavailable
@@ -139,28 +144,31 @@ class _GlintUpgradeCard extends ConsumerWidget {
             ],
             if (pending > 0 || progress.running) ...[
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (progress.running)
-                    OutlinedButton(
-                      key: const Key('settings-glint-pause'),
-                      onPressed: () => ref.read(glintBackfillProvider).pause(),
-                      child: Text(l10n.pause),
-                    )
-                  else
-                    FilledButton.tonal(
-                      key: const Key('settings-glint-start'),
-                      onPressed: canStart
-                          ? () => ref.read(glintBackfillProvider).run()
-                          : null,
-                      child: Text(
-                        progress.paused || progress.processed > 0
-                            ? l10n.resume
-                            : l10n.glintUpgradeStart,
-                      ),
-                    ),
-                ],
+              _UpgradeQueueActionRow(
+                running: progress.running,
+                pausedOrResumable: progress.paused || progress.processed > 0,
+                canStart: canStart,
+                otherBusy: otherBusy,
+                queuePos: queuePos,
+                queuedTask: queuedTask,
+                pauseKey: const Key('settings-glint-pause'),
+                startKey: const Key('settings-glint-start'),
+                startLabel: l10n.glintUpgradeStart,
+                onPause: () {
+                  if (queueState.current?.kind == PcTaskKind.faceUpgrade) {
+                    ref.read(pcTaskQueueProvider).pauseCurrent();
+                  } else {
+                    ref.read(glintBackfillProvider).pause();
+                  }
+                },
+                onEnqueue: () => _enqueueUpgrade(
+                  context,
+                  ref,
+                  PcTaskKind.faceUpgrade,
+                  otherBusy: otherBusy,
+                ),
+                onRemove: (id) =>
+                    ref.read(pcTaskQueueProvider).removeQueued(id),
               ),
             ] else if (total > 0 && pending == 0) ...[
               const SizedBox(height: 8),
@@ -174,13 +182,15 @@ class _GlintUpgradeCard extends ConsumerWidget {
                     if (skipped > 0)
                       TextButton(
                         key: const Key('settings-glint-retry-skipped'),
-                        onPressed: scanning || !serverReady || !hasGlint
+                        onPressed: !serverReachable || !hasGlint
                             ? null
-                            : () async {
-                                final worker = ref.read(glintBackfillProvider);
-                                await worker.resetSkipped();
-                                await worker.run();
-                              },
+                            : () => _enqueueUpgrade(
+                                context,
+                                ref,
+                                PcTaskKind.faceUpgrade,
+                                otherBusy: otherBusy,
+                                retrySkipped: true,
+                              ),
                         child: Text(l10n.upgradeRetrySkipped),
                       ),
                     FilledButton.tonalIcon(
@@ -189,10 +199,9 @@ class _GlintUpgradeCard extends ConsumerWidget {
                       label: Text(l10n.magicOrganizeAfterGlintCta),
                       onPressed:
                           ref.watch(manualSortRunningProvider) ||
-                              scanning ||
-                              !serverReady
+                              !serverReachable
                           ? null
-                          : () => runMagicOrganize(context, ref),
+                          : () => enqueueOrRunMagicOrganize(context, ref),
                     ),
                   ],
                 ),
@@ -223,21 +232,25 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
       ServerBusy(:final capabilities) => capabilities,
       _ => null,
     };
+    final queueState =
+        ref.watch(pcTaskQueueStateProvider).value ??
+        ref.read(pcTaskQueueProvider).state;
     final hasBodyModels =
         (caps?.engines.sensitiveDetection ?? false) &&
         (caps?.engines.bodyEmbeddings ?? false);
-    final serverReady = serverStatus is ServerReady;
+    final serverReachable =
+        serverStatus is ServerReady || serverStatus is ServerBusy;
+    final otherBusy =
+        scanning || queueState.isRunning || serverStatus is ServerBusy;
     final total = summary?.total ?? progress.total;
     final upgraded = summary?.upgraded ?? progress.upgraded;
     final skipped = summary?.skipped ?? progress.skipped;
     final pending =
         summary?.pending ?? (total - upgraded - skipped).clamp(0, total);
+    final queuePos = queueState.positionOf(PcTaskKind.bodyUpgrade);
+    final queuedTask = queueState.taskForKind(PcTaskKind.bodyUpgrade);
     final canStart =
-        !progress.running &&
-        !scanning &&
-        serverReady &&
-        hasBodyModels &&
-        pending > 0;
+        !progress.running && serverReachable && hasBodyModels && pending > 0;
 
     final statusLine = total == 0
         ? l10n.bodyUpgradeNoPhotos
@@ -245,7 +258,7 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
         ? l10n.bodyUpgradeAllDone(total)
         : l10n.bodyUpgradeProgress(upgraded, total);
 
-    final String? availabilityHint = serverStatus is! ServerReady
+    final String? availabilityHint = !serverReachable
         ? l10n.bodyUpgradeNeedsPc
         : !hasBodyModels
         ? l10n.settingsBodyAccuracyUnavailable
@@ -310,31 +323,31 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
             ],
             if (pending > 0 || progress.running) ...[
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (progress.running)
-                    OutlinedButton(
-                      key: const Key('settings-body-pause'),
-                      onPressed: () =>
-                          ref.read(embeddingBackfillProvider).pause(),
-                      child: Text(l10n.pause),
-                    )
-                  else
-                    FilledButton.tonal(
-                      key: const Key('settings-body-start'),
-                      onPressed: canStart
-                          ? () => ref
-                                .read(embeddingBackfillProvider)
-                                .runFullUpgrade()
-                          : null,
-                      child: Text(
-                        progress.paused || progress.processed > 0
-                            ? l10n.resume
-                            : l10n.bodyUpgradeStart,
-                      ),
-                    ),
-                ],
+              _UpgradeQueueActionRow(
+                running: progress.running,
+                pausedOrResumable: progress.paused || progress.processed > 0,
+                canStart: canStart,
+                otherBusy: otherBusy,
+                queuePos: queuePos,
+                queuedTask: queuedTask,
+                pauseKey: const Key('settings-body-pause'),
+                startKey: const Key('settings-body-start'),
+                startLabel: l10n.bodyUpgradeStart,
+                onPause: () {
+                  if (queueState.current?.kind == PcTaskKind.bodyUpgrade) {
+                    ref.read(pcTaskQueueProvider).pauseCurrent();
+                  } else {
+                    ref.read(embeddingBackfillProvider).pause();
+                  }
+                },
+                onEnqueue: () => _enqueueUpgrade(
+                  context,
+                  ref,
+                  PcTaskKind.bodyUpgrade,
+                  otherBusy: otherBusy,
+                ),
+                onRemove: (id) =>
+                    ref.read(pcTaskQueueProvider).removeQueued(id),
               ),
             ] else if (total > 0 && pending == 0) ...[
               const SizedBox(height: 8),
@@ -348,15 +361,15 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
                     if (skipped > 0)
                       TextButton(
                         key: const Key('settings-body-retry-skipped'),
-                        onPressed: scanning || !serverReady || !hasBodyModels
+                        onPressed: !serverReachable || !hasBodyModels
                             ? null
-                            : () async {
-                                final worker = ref.read(
-                                  embeddingBackfillProvider,
-                                );
-                                await worker.resetSkipped();
-                                await worker.runFullUpgrade();
-                              },
+                            : () => _enqueueUpgrade(
+                                context,
+                                ref,
+                                PcTaskKind.bodyUpgrade,
+                                otherBusy: otherBusy,
+                                retrySkipped: true,
+                              ),
                         child: Text(l10n.upgradeRetrySkipped),
                       ),
                     FilledButton.tonalIcon(
@@ -365,10 +378,9 @@ class _BodyFingerprintUpgradeCard extends ConsumerWidget {
                       label: Text(l10n.magicOrganizeAfterGlintCta),
                       onPressed:
                           ref.watch(manualSortRunningProvider) ||
-                              scanning ||
-                              !serverReady
+                              !serverReachable
                           ? null
-                          : () => runMagicOrganize(context, ref),
+                          : () => enqueueOrRunMagicOrganize(context, ref),
                     ),
                   ],
                 ),
@@ -399,19 +411,23 @@ class _PoseSemanticsUpgradeCard extends ConsumerWidget {
       ServerBusy(:final capabilities) => capabilities,
       _ => null,
     };
+    final queueState =
+        ref.watch(pcTaskQueueStateProvider).value ??
+        ref.read(pcTaskQueueProvider).state;
     final hasModel = caps?.engines.poseSemantics ?? false;
-    final serverReady = serverStatus is ServerReady;
+    final serverReachable =
+        serverStatus is ServerReady || serverStatus is ServerBusy;
+    final otherBusy =
+        scanning || queueState.isRunning || serverStatus is ServerBusy;
     final total = summary?.total ?? progress.total;
     final upgraded = summary?.upgraded ?? progress.upgraded;
     final skipped = summary?.skipped ?? progress.skipped;
     final pending =
         summary?.pending ?? (total - upgraded - skipped).clamp(0, total);
+    final queuePos = queueState.positionOf(PcTaskKind.poseSemantics);
+    final queuedTask = queueState.taskForKind(PcTaskKind.poseSemantics);
     final canStart =
-        !progress.running &&
-        !scanning &&
-        serverReady &&
-        hasModel &&
-        pending > 0;
+        !progress.running && serverReachable && hasModel && pending > 0;
 
     final statusLine = total == 0
         ? l10n.poseSemanticsUpgradeNoBodies
@@ -419,7 +435,7 @@ class _PoseSemanticsUpgradeCard extends ConsumerWidget {
         ? l10n.poseSemanticsUpgradeAllDone(total)
         : l10n.poseSemanticsUpgradeProgress(upgraded, total);
 
-    final String? availabilityHint = serverStatus is! ServerReady
+    final String? availabilityHint = !serverReachable
         ? l10n.poseSemanticsUpgradeNeedsPc
         : !hasModel
         ? l10n.poseSemanticsUpgradeModelMissing
@@ -484,29 +500,31 @@ class _PoseSemanticsUpgradeCard extends ConsumerWidget {
             ],
             if (pending > 0 || progress.running) ...[
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (progress.running)
-                    OutlinedButton(
-                      key: const Key('settings-pose-semantics-pause'),
-                      onPressed: () =>
-                          ref.read(poseSemanticsBackfillProvider).pause(),
-                      child: Text(l10n.pause),
-                    )
-                  else
-                    FilledButton.tonal(
-                      key: const Key('settings-pose-semantics-start'),
-                      onPressed: canStart
-                          ? () => ref.read(poseSemanticsBackfillProvider).run()
-                          : null,
-                      child: Text(
-                        progress.paused || progress.processed > 0
-                            ? l10n.resume
-                            : l10n.poseSemanticsUpgradeStart,
-                      ),
-                    ),
-                ],
+              _UpgradeQueueActionRow(
+                running: progress.running,
+                pausedOrResumable: progress.paused || progress.processed > 0,
+                canStart: canStart,
+                otherBusy: otherBusy,
+                queuePos: queuePos,
+                queuedTask: queuedTask,
+                pauseKey: const Key('settings-pose-semantics-pause'),
+                startKey: const Key('settings-pose-semantics-start'),
+                startLabel: l10n.poseSemanticsUpgradeStart,
+                onPause: () {
+                  if (queueState.current?.kind == PcTaskKind.poseSemantics) {
+                    ref.read(pcTaskQueueProvider).pauseCurrent();
+                  } else {
+                    ref.read(poseSemanticsBackfillProvider).pause();
+                  }
+                },
+                onEnqueue: () => _enqueueUpgrade(
+                  context,
+                  ref,
+                  PcTaskKind.poseSemantics,
+                  otherBusy: otherBusy,
+                ),
+                onRemove: (id) =>
+                    ref.read(pcTaskQueueProvider).removeQueued(id),
               ),
             ] else if (total > 0 && pending == 0) ...[
               const SizedBox(height: 8),
@@ -520,15 +538,15 @@ class _PoseSemanticsUpgradeCard extends ConsumerWidget {
                     if (skipped > 0)
                       TextButton(
                         key: const Key('settings-pose-semantics-retry-skipped'),
-                        onPressed: scanning || !serverReady || !hasModel
+                        onPressed: !serverReachable || !hasModel
                             ? null
-                            : () async {
-                                final worker = ref.read(
-                                  poseSemanticsBackfillProvider,
-                                );
-                                await worker.resetSkipped();
-                                await worker.run();
-                              },
+                            : () => _enqueueUpgrade(
+                                context,
+                                ref,
+                                PcTaskKind.poseSemantics,
+                                otherBusy: otherBusy,
+                                retrySkipped: true,
+                              ),
                         child: Text(l10n.upgradeRetrySkipped),
                       ),
                     FilledButton.tonalIcon(
@@ -544,6 +562,130 @@ class _PoseSemanticsUpgradeCard extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+Future<void> _enqueueUpgrade(
+  BuildContext context,
+  WidgetRef ref,
+  PcTaskKind kind, {
+  required bool otherBusy,
+  bool retrySkipped = false,
+}) async {
+  final l10n = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final queue = ref.read(pcTaskQueueProvider);
+  final existingPos = queue.state.positionOf(kind);
+  await queue.enqueue(kind, retrySkipped: retrySkipped);
+  final pos = queue.state.positionOf(kind) ?? 1;
+  if (otherBusy && messenger != null && messenger.mounted && pos > 0) {
+    messenger
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            existingPos != null
+                ? l10n.queueAlreadyQueuedSnack(pos)
+                : l10n.queueAddedSnack(pos),
+          ),
+        ),
+      );
+  }
+}
+
+class _UpgradeQueueActionRow extends StatelessWidget {
+  const _UpgradeQueueActionRow({
+    required this.running,
+    required this.pausedOrResumable,
+    required this.canStart,
+    required this.otherBusy,
+    required this.queuePos,
+    required this.queuedTask,
+    required this.pauseKey,
+    required this.startKey,
+    required this.startLabel,
+    required this.onPause,
+    required this.onEnqueue,
+    required this.onRemove,
+  });
+
+  final bool running;
+  final bool pausedOrResumable;
+  final bool canStart;
+  final bool otherBusy;
+  final int? queuePos;
+  final PcQueuedTask? queuedTask;
+  final Key pauseKey;
+  final Key startKey;
+  final String startLabel;
+  final VoidCallback onPause;
+  final VoidCallback onEnqueue;
+  final ValueChanged<String> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    if (running) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          OutlinedButton(
+            key: pauseKey,
+            onPressed: onPause,
+            child: Text(l10n.pause),
+          ),
+        ],
+      );
+    }
+    if (queuedTask?.status == PcTaskStatus.waitingForPc) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Chip(
+            visualDensity: VisualDensity.compact,
+            label: Text(l10n.queueWaitingForPc),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            key: pauseKey,
+            onPressed: onPause,
+            child: Text(l10n.pause),
+          ),
+        ],
+      );
+    }
+    if (queuePos != null && queuePos! > 0 && queuedTask != null) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Chip(
+            visualDensity: VisualDensity.compact,
+            label: Text(l10n.queuePositionChip(queuePos!)),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () => onRemove(queuedTask!.id),
+            child: Text(l10n.queueRemove),
+          ),
+        ],
+      );
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        FilledButton.tonal(
+          key: startKey,
+          onPressed: canStart ? onEnqueue : null,
+          child: Text(
+            otherBusy
+                ? l10n.queueAdd
+                : pausedOrResumable
+                ? l10n.resume
+                : startLabel,
+          ),
+        ),
+      ],
     );
   }
 }

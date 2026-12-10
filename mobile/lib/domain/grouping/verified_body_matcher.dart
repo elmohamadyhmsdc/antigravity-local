@@ -79,6 +79,18 @@ class BodyCollectSnapshot {
       sameSession.length + strongMatch.length + possible.length;
 }
 
+class BodyDecisionsResult {
+  const BodyDecisionsResult({
+    required this.linkedCount,
+    required this.rejectedCount,
+    this.linkedMediaIds = const {},
+  });
+
+  final int linkedCount;
+  final int rejectedCount;
+  final Set<int> linkedMediaIds;
+}
+
 class BodyCollectCommitResult {
   const BodyCollectCommitResult({
     required this.linkedCount,
@@ -237,20 +249,34 @@ class _ScoredBodyMatch {
 
 Float32List? _unitFloat32(Uint8List? blob, int expectedDim) {
   if (blob == null || blob.lengthInBytes != expectedDim * 4) return null;
-  final copy = Uint8List.fromList(blob);
-  final raw = copy.buffer.asFloat32List();
+  final Float32List raw;
+  if (Endian.host == Endian.little) {
+    if ((blob.offsetInBytes & 3) == 0) {
+      raw = Float32List.view(blob.buffer, blob.offsetInBytes, expectedDim);
+    } else {
+      raw = Uint8List.fromList(blob).buffer.asFloat32List(0, expectedDim);
+    }
+  } else {
+    final view = ByteData.sublistView(blob);
+    final tmp = Float32List(expectedDim);
+    for (var i = 0; i < expectedDim; i++) {
+      tmp[i] = view.getFloat32(i * 4, Endian.little);
+    }
+    raw = tmp;
+  }
   var normSq = 0.0;
-  for (var i = 0; i < raw.length; i++) {
+  for (var i = 0; i < expectedDim; i++) {
     final v = raw[i];
     if (!v.isFinite) return null;
     normSq += v * v;
   }
   if (normSq <= 1e-12) return null;
   final inv = 1.0 / math.sqrt(normSq);
-  for (var i = 0; i < raw.length; i++) {
-    raw[i] = raw[i] * inv;
+  final out = Float32List(expectedDim);
+  for (var i = 0; i < expectedDim; i++) {
+    out[i] = raw[i] * inv;
   }
-  return raw;
+  return out;
 }
 
 Float32List? _unitOsnet(Uint8List? blob) {
@@ -272,8 +298,21 @@ Float32List? _unitOsnet(Uint8List? blob) {
 }
 
 double _dot(Float32List a, Float32List b) {
+  final len = a.length;
+  if (len == b.length &&
+      (len & 3) == 0 &&
+      (a.offsetInBytes & 15) == 0 &&
+      (b.offsetInBytes & 15) == 0) {
+    final va = Float32x4List.view(a.buffer, a.offsetInBytes, len >> 2);
+    final vb = Float32x4List.view(b.buffer, b.offsetInBytes, len >> 2);
+    var acc = Float32x4.zero();
+    for (var i = 0; i < va.length; i++) {
+      acc += va[i] * vb[i];
+    }
+    return (acc.x + acc.y + acc.z + acc.w).clamp(-1.0, 1.0);
+  }
   var s = 0.0;
-  for (var i = 0; i < a.length; i++) {
+  for (var i = 0; i < len; i++) {
     s += a[i] * b[i];
   }
   return s.clamp(-1.0, 1.0);
@@ -570,6 +609,128 @@ class _EvalEntry {
   final List<BodyMatchReason> reasons;
 }
 
+_EvalEntry? _evalCandidateAgainstProfile({
+  required _CandidateBodyData cand,
+  required _PersonBodyProfile prof,
+  required Set<int> inFrame,
+  required List<_SessionEvent> allEvents,
+  required Map<int, Set<int>> videoOwners,
+  required int sessionWindowMs,
+}) {
+  if (!prof.hasAnyVisual) return null;
+  if (cand.rejectedPids.contains(prof.pid)) return null;
+  if (inFrame.contains(prof.pid)) return null;
+  if (cand.distinctBodyIds.isNotEmpty &&
+      prof.anchorBodyIds.any(cand.distinctBodyIds.contains)) {
+    return null;
+  }
+
+  final sChest = (cand.chest != null && prof.chestModel != null)
+      ? _scorePatch(cand.chest!, prof.chestModel!)
+      : null;
+  final sButtocks = (cand.buttocks != null && prof.buttocksModel != null)
+      ? _scorePatch(cand.buttocks!, prof.buttocksModel!)
+      : null;
+  final sOsnet = (cand.osnet != null && prof.osnetMembers.isNotEmpty)
+      ? _scoreOsnet(cand.osnet!, prof.osnetMembers)
+      : null;
+  if (sChest == null && sButtocks == null && sOsnet == null) return null;
+
+  final vBest = math.max(sChest ?? 0.0, sButtocks ?? 0.0);
+  final dSkin = _skinDistance(cand.morphology.skinToneLab, prof.skinToneLab);
+  final skinVeto = dSkin != null && dSkin > 18.0;
+  final skinMatch = dSkin != null && dSkin <= 8.5;
+
+  var morphVeto = false;
+  if (cand.morphology.scaleSource == 'kpts') {
+    if (cand.morphology.breastSpanRatio != null &&
+        prof.breastSpanMedian != null) {
+      final a = cand.morphology.breastSpanRatio!;
+      final b = prof.breastSpanMedian!;
+      if (math.max(a, b) > 0 && (a - b).abs() / math.max(a, b) > 0.45) {
+        morphVeto = true;
+      }
+    }
+    final lowerSrc =
+        cand.morphology.lowerScaleSource ?? cand.morphology.scaleSource;
+    if (lowerSrc == 'kpts' &&
+        cand.morphology.buttocksSpanRatio != null &&
+        prof.buttocksSpanMedian != null) {
+      final a = cand.morphology.buttocksSpanRatio!;
+      final b = prof.buttocksSpanMedian!;
+      if (math.max(a, b) > 0 && (a - b).abs() / math.max(a, b) > 0.45) {
+        morphVeto = true;
+      }
+    }
+  }
+
+  final moleMatches = _maxMoleMatches(
+    cand.morphology.microMarks,
+    prof.markSets,
+  );
+  final hasMoleMatch = moleMatches >= 2;
+
+  final inSameVideo =
+      cand.isVideo &&
+      cand.mediaId != null &&
+      prof.videoMediaIds.contains(cand.mediaId!);
+  final inSessionWindow =
+      inSameVideo ||
+      _hasTimeWithin(prof.sessionTimes, cand.takenAt, sessionWindowMs);
+  final solePersonInSession =
+      inSessionWindow &&
+      !_otherPersonInSession(
+        allEvents: allEvents,
+        videoOwners: videoOwners,
+        mediaId: cand.mediaId,
+        isVideo: cand.isVideo,
+        takenAt: cand.takenAt,
+        excludingPid: prof.pid,
+        windowMs: sessionWindowMs,
+      );
+
+  var score = vBest > 0 ? vBest : (sOsnet ?? 0.0);
+  if (sChest != null && sButtocks != null) {
+    score = math.max(score, 0.5 * sChest + 0.5 * sButtocks + 0.04);
+  }
+  if (skinMatch) score += 0.03;
+  if (hasMoleMatch) score += 0.05;
+  if (sOsnet != null && sOsnet >= 0.78 && vBest >= 0.65) score += 0.04;
+  if (solePersonInSession) score += 0.04;
+  if (skinVeto || morphVeto) score -= 0.25;
+  score = score.clamp(0.0, 1.0);
+
+  final reasons = <BodyMatchReason>[
+    if (inSameVideo)
+      BodyMatchReason.sameVideo
+    else if (inSessionWindow)
+      BodyMatchReason.sameSession,
+    if (sChest != null && sChest >= 0.62) BodyMatchReason.chestMatch,
+    if (sButtocks != null && sButtocks >= 0.62) BodyMatchReason.lowerMatch,
+    if (sOsnet != null && sOsnet >= 0.72) BodyMatchReason.osnetMatch,
+    if (skinMatch) BodyMatchReason.skinMatch,
+    if (hasMoleMatch) BodyMatchReason.molesMatch,
+  ];
+
+  return _EvalEntry(
+    pid: prof.pid,
+    score: score,
+    vBest: vBest,
+    sChest: sChest,
+    sButtocks: sButtocks,
+    sOsnet: sOsnet,
+    dSkin: dSkin,
+    skinVeto: skinVeto,
+    morphVeto: morphVeto,
+    skinMatch: skinMatch,
+    hasMoleMatch: hasMoleMatch,
+    inSameVideo: inSameVideo,
+    inSessionWindow: inSessionWindow,
+    solePersonInSession: solePersonInSession,
+    reasons: reasons,
+  );
+}
+
 List<_ScoredBodyMatch> _evaluateBodiesIsolate({
   required List<_PersonBodyProfile> profiles,
   required List<_CandidateBodyData> candidates,
@@ -580,6 +741,14 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
   int sessionWindowMs = bodySessionWindowMs,
 }) {
   if (profiles.isEmpty || candidates.isEmpty) return const [];
+  final _PersonBodyProfile? targetProf = targetPersonId == null
+      ? null
+      : profiles.where((p) => p.pid == targetPersonId).firstOrNull;
+  if (targetPersonId != null &&
+      (targetProf == null || !targetProf.hasAnyVisual)) {
+    return const [];
+  }
+
   final out = <_ScoredBodyMatch>[];
 
   for (final cand in candidates) {
@@ -589,132 +758,71 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
     final frameKey = cand.mediaId == null
         ? null
         : '${cand.mediaId}:${cand.frameNumber ?? ''}';
-    final inFrame = frameKey == null ? const <int>{} : (framePeople[frameKey] ?? const <int>{});
+    final inFrame = frameKey == null
+        ? const <int>{}
+        : (framePeople[frameKey] ?? const <int>{});
 
-    final evals = <_EvalEntry>[];
-    for (final prof in profiles) {
-      if (!prof.hasAnyVisual) continue;
-      if (cand.rejectedPids.contains(prof.pid)) continue;
-      if (inFrame.contains(prof.pid)) continue;
-      if (cand.distinctBodyIds.isNotEmpty &&
-          prof.anchorBodyIds.any(cand.distinctBodyIds.contains)) {
-        continue;
-      }
-
-      final sChest = (cand.chest != null && prof.chestModel != null)
-          ? _scorePatch(cand.chest!, prof.chestModel!)
-          : null;
-      final sButtocks = (cand.buttocks != null && prof.buttocksModel != null)
-          ? _scorePatch(cand.buttocks!, prof.buttocksModel!)
-          : null;
-      final sOsnet = (cand.osnet != null && prof.osnetMembers.isNotEmpty)
-          ? _scoreOsnet(cand.osnet!, prof.osnetMembers)
-          : null;
-      if (sChest == null && sButtocks == null && sOsnet == null) continue;
-
-      final vBest = math.max(sChest ?? 0.0, sButtocks ?? 0.0);
-      final dSkin = _skinDistance(cand.morphology.skinToneLab, prof.skinToneLab);
-      final skinVeto = dSkin != null && dSkin > 18.0;
-      final skinMatch = dSkin != null && dSkin <= 8.5;
-
-      var morphVeto = false;
-      if (cand.morphology.scaleSource == 'kpts') {
-        if (cand.morphology.breastSpanRatio != null &&
-            prof.breastSpanMedian != null) {
-          final a = cand.morphology.breastSpanRatio!;
-          final b = prof.breastSpanMedian!;
-          if (math.max(a, b) > 0 && (a - b).abs() / math.max(a, b) > 0.45) {
-            morphVeto = true;
-          }
-        }
-        final lowerSrc =
-            cand.morphology.lowerScaleSource ?? cand.morphology.scaleSource;
-        if (lowerSrc == 'kpts' &&
-            cand.morphology.buttocksSpanRatio != null &&
-            prof.buttocksSpanMedian != null) {
-          final a = cand.morphology.buttocksSpanRatio!;
-          final b = prof.buttocksSpanMedian!;
-          if (math.max(a, b) > 0 && (a - b).abs() / math.max(a, b) > 0.45) {
-            morphVeto = true;
-          }
-        }
-      }
-
-      final moleMatches = _maxMoleMatches(
-        cand.morphology.microMarks,
-        prof.markSets,
+    late final _EvalEntry chosen;
+    late final List<_EvalEntry> evals;
+    if (targetProf != null) {
+      // Target-first fast path: skip all rival evaluations for the ~99% of
+      // bodies that cannot qualify for any band on the target person.
+      final targetEval = _evalCandidateAgainstProfile(
+        cand: cand,
+        prof: targetProf,
+        inFrame: inFrame,
+        allEvents: allEvents,
+        videoOwners: videoOwners,
+        sessionWindowMs: sessionWindowMs,
       );
-      final hasMoleMatch = moleMatches >= 2;
+      if (targetEval == null || targetEval.skinVeto) continue;
+      final couldBeSession =
+          targetEval.inSessionWindow &&
+          (targetEval.vBest >= 0.58 || (targetEval.sOsnet ?? 0.0) >= 0.68);
+      final couldBeStrong =
+          !targetEval.morphVeto &&
+          (targetEval.vBest >= 0.76 ||
+              (targetEval.sChest != null &&
+                  targetEval.sButtocks != null &&
+                  targetEval.sChest! >= 0.68 &&
+                  targetEval.sButtocks! >= 0.68) ||
+              (targetEval.hasMoleMatch && targetEval.vBest >= 0.62) ||
+              (targetEval.sOsnet != null && targetEval.sOsnet! >= 0.80));
+      final couldBePossible =
+          targetEval.vBest >= 0.64 || (targetEval.sOsnet ?? 0.0) >= 0.74;
+      if (!couldBeSession && !couldBeStrong && !couldBePossible) continue;
 
-      final inSameVideo =
-          cand.isVideo &&
-          cand.mediaId != null &&
-          prof.videoMediaIds.contains(cand.mediaId!);
-      final inSessionWindow =
-          inSameVideo || _hasTimeWithin(prof.sessionTimes, cand.takenAt, sessionWindowMs);
-      final solePersonInSession =
-          inSessionWindow &&
-          !_otherPersonInSession(
-            allEvents: allEvents,
-            videoOwners: videoOwners,
-            mediaId: cand.mediaId,
-            isVideo: cand.isVideo,
-            takenAt: cand.takenAt,
-            excludingPid: prof.pid,
-            windowMs: sessionWindowMs,
-          );
-
-      var score = vBest > 0 ? vBest : (sOsnet ?? 0.0);
-      if (sChest != null && sButtocks != null) {
-        score = math.max(score, 0.5 * sChest + 0.5 * sButtocks + 0.04);
+      chosen = targetEval;
+      evals = [targetEval];
+      for (final prof in profiles) {
+        if (prof.pid == targetProf.pid) continue;
+        final rivalEval = _evalCandidateAgainstProfile(
+          cand: cand,
+          prof: prof,
+          inFrame: inFrame,
+          allEvents: allEvents,
+          videoOwners: videoOwners,
+          sessionWindowMs: sessionWindowMs,
+        );
+        if (rivalEval != null) evals.add(rivalEval);
       }
-      if (skinMatch) score += 0.03;
-      if (hasMoleMatch) score += 0.05;
-      if (sOsnet != null && sOsnet >= 0.78 && vBest >= 0.65) score += 0.04;
-      if (solePersonInSession) score += 0.04;
-      if (skinVeto || morphVeto) score -= 0.25;
-      score = score.clamp(0.0, 1.0);
-
-      final reasons = <BodyMatchReason>[
-        if (inSameVideo)
-          BodyMatchReason.sameVideo
-        else if (inSessionWindow)
-          BodyMatchReason.sameSession,
-        if (sChest != null && sChest >= 0.62) BodyMatchReason.chestMatch,
-        if (sButtocks != null && sButtocks >= 0.62) BodyMatchReason.lowerMatch,
-        if (sOsnet != null && sOsnet >= 0.72) BodyMatchReason.osnetMatch,
-        if (skinMatch) BodyMatchReason.skinMatch,
-        if (hasMoleMatch) BodyMatchReason.molesMatch,
-      ];
-
-      evals.add(
-        _EvalEntry(
-          pid: prof.pid,
-          score: score,
-          vBest: vBest,
-          sChest: sChest,
-          sButtocks: sButtocks,
-          sOsnet: sOsnet,
-          dSkin: dSkin,
-          skinVeto: skinVeto,
-          morphVeto: morphVeto,
-          skinMatch: skinMatch,
-          hasMoleMatch: hasMoleMatch,
-          inSameVideo: inSameVideo,
-          inSessionWindow: inSessionWindow,
-          solePersonInSession: solePersonInSession,
-          reasons: reasons,
-        ),
-      );
+    } else {
+      evals = <_EvalEntry>[];
+      for (final prof in profiles) {
+        final e = _evalCandidateAgainstProfile(
+          cand: cand,
+          prof: prof,
+          inFrame: inFrame,
+          allEvents: allEvents,
+          videoOwners: videoOwners,
+          sessionWindowMs: sessionWindowMs,
+        );
+        if (e != null) evals.add(e);
+      }
+      if (evals.isEmpty) continue;
+      evals.sort((a, b) => b.score.compareTo(a.score));
+      chosen = evals.first;
     }
-
-    if (evals.isEmpty) continue;
-    evals.sort((a, b) => b.score.compareTo(a.score));
-
-    final chosen = targetPersonId == null
-        ? evals.first
-        : evals.where((e) => e.pid == targetPersonId).firstOrNull;
-    if (chosen == null) continue;
 
     // Modality-specific runner-up margins against all OTHER verified people.
     var bestRivalScore = 0.0;
@@ -801,7 +909,9 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
         score: chosen.score,
         margin: margin,
         isAuto: isAuto,
-        isStrongSuggestion: isStrong || (chosen.inSessionWindow && !chosen.skinVeto && chosen.vBest >= 0.64),
+        isStrongSuggestion:
+            isStrong ||
+            (chosen.inSessionWindow && !chosen.skinVeto && chosen.vBest >= 0.64),
         band: band,
         reasons: chosen.reasons,
         chestScore: chosen.sChest,
@@ -835,6 +945,190 @@ Future<List<_ScoredBodyMatch>> _runEvaluateBodies({
   ),
 );
 
+class _RawAnchorBodyRow {
+  const _RawAnchorBodyRow({
+    required this.id,
+    required this.ownerId,
+    required this.chestBlob,
+    required this.buttocksBlob,
+    required this.osnetBlob,
+    required this.morphologyJson,
+  });
+
+  final int id;
+  final int ownerId;
+  final Uint8List? chestBlob;
+  final Uint8List? buttocksBlob;
+  final Uint8List? osnetBlob;
+  final String? morphologyJson;
+}
+
+class _RawCandidateBodyRow {
+  const _RawCandidateBodyRow({
+    required this.id,
+    required this.mediaId,
+    required this.frameNumber,
+    required this.cropPath,
+    required this.takenAt,
+    required this.isVideo,
+    required this.timestampMs,
+    required this.chestBlob,
+    required this.buttocksBlob,
+    required this.osnetBlob,
+    required this.morphologyJson,
+    required this.rejectedPids,
+    required this.distinctBodyIds,
+  });
+
+  final int id;
+  final int? mediaId;
+  final int? frameNumber;
+  final String? cropPath;
+  final int? takenAt;
+  final bool isVideo;
+  final int? timestampMs;
+  final Uint8List? chestBlob;
+  final Uint8List? buttocksBlob;
+  final Uint8List? osnetBlob;
+  final String? morphologyJson;
+  final Set<int> rejectedPids;
+  final Set<int> distinctBodyIds;
+}
+
+({List<_PersonBodyProfile> profiles, Map<int, int> confirmedCountByPid})
+_buildBodyProfilesWork({
+  required Set<int> verifiedIds,
+  required List<_RawAnchorBodyRow> anchors,
+  required Map<int, List<int>> sortedTimesByPid,
+  required Map<int, Set<int>> videoIdsByPid,
+}) {
+  final chestsByPid = <int, List<Float32List>>{};
+  final buttocksByPid = <int, List<Float32List>>{};
+  final osnetsByPid = <int, List<Float32List>>{};
+  final skinL = <int, List<double>>{};
+  final skinA = <int, List<double>>{};
+  final skinB = <int, List<double>>{};
+  final breastSpans = <int, List<double>>{};
+  final buttocksSpans = <int, List<double>>{};
+  final markSetsByPid = <int, List<List<(double, double)>>>{};
+  final anchorIdsByPid = <int, Set<int>>{};
+  final confirmedCountByPid = <int, int>{};
+
+  for (final r in anchors) {
+    final pid = r.ownerId;
+    if (!verifiedIds.contains(pid)) continue;
+    confirmedCountByPid[pid] = (confirmedCountByPid[pid] ?? 0) + 1;
+    anchorIdsByPid.putIfAbsent(pid, () => {}).add(r.id);
+    final c = _unitFloat32(r.chestBlob, patchEmbeddingDim);
+    if (c != null) chestsByPid.putIfAbsent(pid, () => []).add(c);
+    final bt = _unitFloat32(r.buttocksBlob, patchEmbeddingDim);
+    if (bt != null) buttocksByPid.putIfAbsent(pid, () => []).add(bt);
+    final os = _unitOsnet(r.osnetBlob);
+    if (os != null) osnetsByPid.putIfAbsent(pid, () => []).add(os);
+    final morph = _parseMorphology(r.morphologyJson);
+    if (morph.skinToneLab != null) {
+      skinL.putIfAbsent(pid, () => []).add(morph.skinToneLab![0]);
+      skinA.putIfAbsent(pid, () => []).add(morph.skinToneLab![1]);
+      skinB.putIfAbsent(pid, () => []).add(morph.skinToneLab![2]);
+    }
+    if (morph.scaleSource == 'kpts' && morph.breastSpanRatio != null) {
+      breastSpans.putIfAbsent(pid, () => []).add(morph.breastSpanRatio!);
+    }
+    final lowerSrc = morph.lowerScaleSource ?? morph.scaleSource;
+    if (lowerSrc == 'kpts' && morph.buttocksSpanRatio != null) {
+      buttocksSpans.putIfAbsent(pid, () => []).add(morph.buttocksSpanRatio!);
+    }
+    if (morph.microMarks.length >= 2) {
+      final list = markSetsByPid.putIfAbsent(pid, () => []);
+      if (list.length < 40) list.add(morph.microMarks);
+    }
+  }
+
+  final profiles = <_PersonBodyProfile>[];
+  for (final pid in verifiedIds) {
+    final chestModel = _buildPatchModel(chestsByPid[pid] ?? const []);
+    final buttocksModel = _buildPatchModel(buttocksByPid[pid] ?? const []);
+    final osnetMembers = _diverseSample(osnetsByPid[pid] ?? const [], cap: 80);
+    if (chestModel == null && buttocksModel == null && osnetMembers.isEmpty) {
+      continue;
+    }
+    final ls = skinL[pid];
+    final labMedian = (ls != null && ls.length >= 2)
+        ? [_median(ls), _median(skinA[pid]!), _median(skinB[pid]!)]
+        : null;
+    final bSpans = breastSpans[pid];
+    final lSpans = buttocksSpans[pid];
+    profiles.add(
+      _PersonBodyProfile(
+        pid: pid,
+        chestModel: chestModel,
+        buttocksModel: buttocksModel,
+        osnetMembers: osnetMembers,
+        skinToneLab: labMedian,
+        breastSpanMedian: (bSpans != null && bSpans.length >= 3)
+            ? _median(bSpans)
+            : null,
+        buttocksSpanMedian: (lSpans != null && lSpans.length >= 3)
+            ? _median(lSpans)
+            : null,
+        markSets: markSetsByPid[pid] ?? const [],
+        sessionTimes: sortedTimesByPid[pid] ?? const [],
+        videoMediaIds: videoIdsByPid[pid] ?? const {},
+        anchorBodyIds: anchorIdsByPid[pid] ?? const {},
+      ),
+    );
+  }
+  return (profiles: profiles, confirmedCountByPid: confirmedCountByPid);
+}
+
+List<_CandidateBodyData> _parseCandidateBodiesWork(
+  List<_RawCandidateBodyRow> rows,
+) {
+  final out = <_CandidateBodyData>[];
+  for (final r in rows) {
+    final chest = _unitFloat32(r.chestBlob, patchEmbeddingDim);
+    final buttocks = _unitFloat32(r.buttocksBlob, patchEmbeddingDim);
+    final osnet = _unitOsnet(r.osnetBlob);
+    if (chest == null && buttocks == null && osnet == null) continue;
+    out.add(
+      _CandidateBodyData(
+        bodyId: r.id,
+        mediaId: r.mediaId,
+        frameNumber: r.frameNumber,
+        cropPath: r.cropPath,
+        takenAt: r.takenAt,
+        isVideo: r.isVideo,
+        timestampMs: r.timestampMs,
+        chest: chest,
+        buttocks: buttocks,
+        osnet: osnet,
+        morphology: _parseMorphology(r.morphologyJson),
+        rejectedPids: r.rejectedPids,
+        distinctBodyIds: r.distinctBodyIds,
+      ),
+    );
+  }
+  return out;
+}
+
+class _BodyMatcherContext {
+  const _BodyMatcherContext({
+    required this.verifiedIds,
+    required this.profiles,
+    required this.allEvents,
+    required this.videoOwners,
+    required this.framePeople,
+    required this.confirmedCountByPid,
+  });
+
+  final Set<int> verifiedIds;
+  final List<_PersonBodyProfile> profiles;
+  final List<_SessionEvent> allEvents;
+  final Map<int, Set<int>> videoOwners;
+  final Map<String, Set<int>> framePeople;
+  final Map<int, int> confirmedCountByPid;
+}
+
 /// On-device Multi-Signal Verified Body & Exposed-Region Fingerprint Matcher.
 ///
 /// Combines DINOv2 exposed-region embeddings (`chest_embedding`, `buttocks_embedding`),
@@ -843,8 +1137,32 @@ Future<List<_ScoredBodyMatch>> _runEvaluateBodies({
 class VerifiedBodyMatcher {
   VerifiedBodyMatcher(this._db, {this.sessionWindowMs = bodySessionWindowMs});
 
+  static const _maxSnapshotCacheEntries = 16;
+
   final AppDatabase _db;
   final int sessionWindowMs;
+
+  ({String stamp, _BodyMatcherContext ctx})? _cachedContext;
+  ({String stamp, List<_CandidateBodyData> candidates})? _cachedCandidates;
+  final Map<String, ({String stamp, BodyCollectSnapshot snapshot})>
+      _snapshotCache = {};
+
+  /// Returns the last computed [BodyCollectSnapshot] for [personId] synchronously.
+  BodyCollectSnapshot? peekCachedSnapshot(
+    int personId, {
+    int maxCandidates = 300,
+  }) => _snapshotCache['$personId:$maxCandidates']?.snapshot;
+
+  /// Clears cached body snapshots (for [personId] only, or all caches when omitted).
+  void invalidateCache({int? personId}) {
+    if (personId != null) {
+      _snapshotCache.removeWhere((k, _) => k.startsWith('$personId:'));
+      return;
+    }
+    _snapshotCache.clear();
+    _cachedContext = null;
+    _cachedCandidates = null;
+  }
 
   static const _confirmedBodyOwnerSql = '''
     COALESCE(
@@ -859,16 +1177,84 @@ class VerifiedBodyMatcher {
     )
   ''';
 
-  Future<
-    ({
-      List<_PersonBodyProfile> profiles,
-      List<_SessionEvent> allEvents,
-      Map<int, Set<int>> videoOwners,
-      Map<String, Set<int>> framePeople,
-      int targetConfirmedBodies,
-    })
-  >
-  _loadContext({int? includePersonId}) async {
+  Future<String> _computeBodyStamp() async {
+    final row = await _db
+        .customSelect(
+          '''
+          SELECT
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(id), 0) || ':' ||
+                    COALESCE(SUM(CASE WHEN TRIM(COALESCE(name, '')) != '' THEN id ELSE 0 END), 0) || ':' ||
+                    COALESCE(SUM(hidden), 0) || ':' || COALESCE(SUM(grouping_locked), 0)
+             FROM persons WHERE kind = 'person') AS p_sig,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(COALESCE(person_id, 0)), 0) || ':' || COALESCE(SUM(id), 0)
+             FROM bodies) AS b_all,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(id), 0)
+             FROM bodies WHERE person_id IS NULL) AS b_unassigned,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(id), 0)
+             FROM bodies WHERE face_id IS NULL) AS b_faceless,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(COALESCE(person_id, 0)), 0) || ':' || COALESCE(SUM(id), 0)
+             FROM faces) AS f_all,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(face_id), 0)
+             FROM face_confirmations) AS fc_sig,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(face_id), 0)
+             FROM review_doubtful) AS rd_sig,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(body_id + person_id), 0)
+             FROM body_rejections) AS br_sig,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(body_a + body_b), 0)
+             FROM body_distinct) AS bd_sig,
+            (SELECT COUNT(*) FROM media WHERE body_embedding_version != 0) AS be_sig,
+            (SELECT value FROM settings WHERE key = ?1) AS fb_sig
+          ''',
+          variables: [Variable.withString(PeopleRepository.feedbackRevisionKey)],
+          readsFrom: {
+            _db.persons,
+            _db.bodies,
+            _db.faces,
+            _db.faceConfirmations,
+            _db.reviewDoubtful,
+            _db.bodyRejections,
+            _db.bodyDistinct,
+            _db.media,
+            _db.settings,
+          },
+        )
+        .getSingle();
+    return [
+      row.readNullable<String>('p_sig') ?? '',
+      row.readNullable<String>('b_all') ?? '',
+      row.readNullable<String>('b_unassigned') ?? '',
+      row.readNullable<String>('b_faceless') ?? '',
+      row.readNullable<String>('f_all') ?? '',
+      row.readNullable<String>('fc_sig') ?? '',
+      row.readNullable<String>('rd_sig') ?? '',
+      row.readNullable<String>('br_sig') ?? '',
+      row.readNullable<String>('bd_sig') ?? '',
+      '${row.read<int>('be_sig')}',
+      row.readNullable<String>('fb_sig') ?? '',
+    ].join('|');
+  }
+
+  void _storeSnapshot(String key, String stamp, BodyCollectSnapshot snapshot) {
+    _snapshotCache.remove(key);
+    _snapshotCache[key] = (stamp: stamp, snapshot: snapshot);
+    while (_snapshotCache.length > _maxSnapshotCacheEntries) {
+      _snapshotCache.remove(_snapshotCache.keys.first);
+    }
+  }
+
+  Future<_BodyMatcherContext> _loadContext({
+    int? includePersonId,
+    String? stamp,
+  }) async {
+    final cached = _cachedContext;
+    if (stamp != null &&
+        cached != null &&
+        cached.stamp == stamp &&
+        (includePersonId == null ||
+            cached.ctx.verifiedIds.contains(includePersonId))) {
+      return cached.ctx;
+    }
+
     // 1. Verified person IDs (named OR has confirmed face OR has manual body; plus targetPersonId if given).
     final verifiedRows = await _db
         .customSelect(
@@ -895,13 +1281,16 @@ class VerifiedBodyMatcher {
         .get();
     final verifiedIds = {for (final r in verifiedRows) r.read<int>('id')};
     if (verifiedIds.isEmpty) {
-      return (
-        profiles: const <_PersonBodyProfile>[],
-        allEvents: const <_SessionEvent>[],
-        videoOwners: const <int, Set<int>>{},
-        framePeople: const <String, Set<int>>{},
-        targetConfirmedBodies: 0,
+      const empty = _BodyMatcherContext(
+        verifiedIds: {},
+        profiles: [],
+        allEvents: [],
+        videoOwners: {},
+        framePeople: {},
+        confirmedCountByPid: {},
       );
+      if (stamp != null) _cachedContext = (stamp: stamp, ctx: empty);
+      return empty;
     }
 
     // 2. Confirmed bodies of verified people.
@@ -921,54 +1310,20 @@ class VerifiedBodyMatcher {
         )
         .get();
 
-    final chestsByPid = <int, List<Float32List>>{};
-    final buttocksByPid = <int, List<Float32List>>{};
-    final osnetsByPid = <int, List<Float32List>>{};
-    final skinL = <int, List<double>>{};
-    final skinA = <int, List<double>>{};
-    final skinB = <int, List<double>>{};
-    final breastSpans = <int, List<double>>{};
-    final buttocksSpans = <int, List<double>>{};
-    final markSetsByPid = <int, List<List<(double, double)>>>{};
-    final anchorIdsByPid = <int, Set<int>>{};
-    var targetConfirmedCount = 0;
-
+    final rawAnchors = <_RawAnchorBodyRow>[];
     for (final r in anchorRows) {
       final pid = r.readNullable<int>('owner_id');
       if (pid == null || !verifiedIds.contains(pid)) continue;
-      if (includePersonId != null && pid == includePersonId) {
-        targetConfirmedCount++;
-      }
-      anchorIdsByPid.putIfAbsent(pid, () => {}).add(r.read<int>('id'));
-      final c = _unitFloat32(
-        r.readNullable<Uint8List>('chest_embedding'),
-        patchEmbeddingDim,
+      rawAnchors.add(
+        _RawAnchorBodyRow(
+          id: r.read<int>('id'),
+          ownerId: pid,
+          chestBlob: r.readNullable<Uint8List>('chest_embedding'),
+          buttocksBlob: r.readNullable<Uint8List>('buttocks_embedding'),
+          osnetBlob: r.readNullable<Uint8List>('osnet_v1'),
+          morphologyJson: r.readNullable<String>('morphology'),
+        ),
       );
-      if (c != null) chestsByPid.putIfAbsent(pid, () => []).add(c);
-      final bt = _unitFloat32(
-        r.readNullable<Uint8List>('buttocks_embedding'),
-        patchEmbeddingDim,
-      );
-      if (bt != null) buttocksByPid.putIfAbsent(pid, () => []).add(bt);
-      final os = _unitOsnet(r.readNullable<Uint8List>('osnet_v1'));
-      if (os != null) osnetsByPid.putIfAbsent(pid, () => []).add(os);
-      final morph = _parseMorphology(r.readNullable<String>('morphology'));
-      if (morph.skinToneLab != null) {
-        skinL.putIfAbsent(pid, () => []).add(morph.skinToneLab![0]);
-        skinA.putIfAbsent(pid, () => []).add(morph.skinToneLab![1]);
-        skinB.putIfAbsent(pid, () => []).add(morph.skinToneLab![2]);
-      }
-      if (morph.scaleSource == 'kpts' && morph.breastSpanRatio != null) {
-        breastSpans.putIfAbsent(pid, () => []).add(morph.breastSpanRatio!);
-      }
-      final lowerSrc = morph.lowerScaleSource ?? morph.scaleSource;
-      if (lowerSrc == 'kpts' && morph.buttocksSpanRatio != null) {
-        buttocksSpans.putIfAbsent(pid, () => []).add(morph.buttocksSpanRatio!);
-      }
-      if (morph.microMarks.length >= 2) {
-        final list = markSetsByPid.putIfAbsent(pid, () => []);
-        if (list.length < 40) list.add(morph.microMarks);
-      }
     }
 
     // 3. All known person sightings across photos/videos (faces + confirmed bodies)
@@ -1023,52 +1378,49 @@ class VerifiedBodyMatcher {
     }
     allEvents.sort((a, b) => a.takenAt.compareTo(b.takenAt));
 
-    final profiles = <_PersonBodyProfile>[];
-    for (final pid in verifiedIds) {
-      final chestModel = _buildPatchModel(chestsByPid[pid] ?? const []);
-      final buttocksModel = _buildPatchModel(buttocksByPid[pid] ?? const []);
-      final osnetMembers = _diverseSample(osnetsByPid[pid] ?? const [], cap: 80);
-      if (chestModel == null && buttocksModel == null && osnetMembers.isEmpty) {
-        continue;
-      }
-      final ls = skinL[pid];
-      final labMedian = (ls != null && ls.length >= 2)
-          ? [_median(ls), _median(skinA[pid]!), _median(skinB[pid]!)]
-          : null;
-      final bSpans = breastSpans[pid];
-      final lSpans = buttocksSpans[pid];
-      final times = (timesByPid[pid] ?? const <int>{}).toList()..sort();
-      profiles.add(
-        _PersonBodyProfile(
-          pid: pid,
-          chestModel: chestModel,
-          buttocksModel: buttocksModel,
-          osnetMembers: osnetMembers,
-          skinToneLab: labMedian,
-          breastSpanMedian: (bSpans != null && bSpans.length >= 3)
-              ? _median(bSpans)
-              : null,
-          buttocksSpanMedian: (lSpans != null && lSpans.length >= 3)
-              ? _median(lSpans)
-              : null,
-          markSets: markSetsByPid[pid] ?? const [],
-          sessionTimes: times,
-          videoMediaIds: videoIdsByPid[pid] ?? const {},
-          anchorBodyIds: anchorIdsByPid[pid] ?? const {},
-        ),
-      );
-    }
+    final sortedTimesByPid = <int, List<int>>{
+      for (final MapEntry(key: pid, value: set) in timesByPid.entries)
+        pid: set.toList()..sort(),
+    };
 
-    return (
-      profiles: profiles,
+    final built = rawAnchors.length > 50
+        ? await Isolate.run(
+            () => _buildBodyProfilesWork(
+              verifiedIds: verifiedIds,
+              anchors: rawAnchors,
+              sortedTimesByPid: sortedTimesByPid,
+              videoIdsByPid: videoIdsByPid,
+            ),
+          )
+        : _buildBodyProfilesWork(
+            verifiedIds: verifiedIds,
+            anchors: rawAnchors,
+            sortedTimesByPid: sortedTimesByPid,
+            videoIdsByPid: videoIdsByPid,
+          );
+
+    final ctx = _BodyMatcherContext(
+      verifiedIds: verifiedIds,
+      profiles: built.profiles,
       allEvents: allEvents,
       videoOwners: videoOwners,
       framePeople: framePeople,
-      targetConfirmedBodies: targetConfirmedCount,
+      confirmedCountByPid: built.confirmedCountByPid,
     );
+    if (stamp != null) {
+      _cachedContext = (stamp: stamp, ctx: ctx);
+    }
+    return ctx;
   }
 
-  Future<List<_CandidateBodyData>> _loadUnassignedCandidates() async {
+  Future<List<_CandidateBodyData>> _loadUnassignedCandidates({
+    String? stamp,
+  }) async {
+    final cached = _cachedCandidates;
+    if (stamp != null && cached != null && cached.stamp == stamp) {
+      return cached.candidates;
+    }
+
     final rejRows = await _db
         .customSelect(
           "SELECT r.body_id, r.person_id FROM body_rejections r JOIN bodies b ON b.id = r.body_id WHERE b.kind = 'person'",
@@ -1107,36 +1459,30 @@ class VerifiedBodyMatcher {
         )
         .get();
 
-    final out = <_CandidateBodyData>[];
-    for (final r in rows) {
-      final id = r.read<int>('id');
-      final chest = _unitFloat32(
-        r.readNullable<Uint8List>('chest_embedding'),
-        patchEmbeddingDim,
-      );
-      final buttocks = _unitFloat32(
-        r.readNullable<Uint8List>('buttocks_embedding'),
-        patchEmbeddingDim,
-      );
-      final osnet = _unitOsnet(r.readNullable<Uint8List>('osnet_v1'));
-      if (chest == null && buttocks == null && osnet == null) continue;
-      out.add(
-        _CandidateBodyData(
-          bodyId: id,
+    final rawRows = <_RawCandidateBodyRow>[
+      for (final r in rows)
+        _RawCandidateBodyRow(
+          id: r.read<int>('id'),
           mediaId: r.readNullable<int>('media_id'),
           frameNumber: r.readNullable<int>('frame_number'),
           cropPath: r.readNullable<String>('crop_path'),
           takenAt: r.readNullable<int>('taken_at'),
           isVideo: r.readNullable<String>('media_kind') == 'video',
           timestampMs: r.readNullable<int>('timestamp_ms'),
-          chest: chest,
-          buttocks: buttocks,
-          osnet: osnet,
-          morphology: _parseMorphology(r.readNullable<String>('morphology')),
-          rejectedPids: rejectedByBody[id] ?? const {},
-          distinctBodyIds: distinctByBody[id] ?? const {},
+          chestBlob: r.readNullable<Uint8List>('chest_embedding'),
+          buttocksBlob: r.readNullable<Uint8List>('buttocks_embedding'),
+          osnetBlob: r.readNullable<Uint8List>('osnet_v1'),
+          morphologyJson: r.readNullable<String>('morphology'),
+          rejectedPids: rejectedByBody[r.read<int>('id')] ?? const {},
+          distinctBodyIds: distinctByBody[r.read<int>('id')] ?? const {},
         ),
-      );
+    ];
+
+    final out = rawRows.length > 100
+        ? await Isolate.run(() => _parseCandidateBodiesWork(rawRows))
+        : _parseCandidateBodiesWork(rawRows);
+    if (stamp != null) {
+      _cachedCandidates = (stamp: stamp, candidates: out);
     }
     return out;
   }
@@ -1150,9 +1496,11 @@ class VerifiedBodyMatcher {
       'AND NOT EXISTS (SELECT 1 FROM persons p WHERE p.id = bodies.person_id AND p.grouping_locked = 1)',
       updates: {_db.bodies},
     );
-    final ctx = await _loadContext();
+    invalidateCache();
+    final stamp = await _computeBodyStamp();
+    final ctx = await _loadContext(stamp: stamp);
     if (ctx.profiles.isEmpty) return 0;
-    final candidates = await _loadUnassignedCandidates();
+    final candidates = await _loadUnassignedCandidates(stamp: stamp);
     if (candidates.isEmpty) return 0;
 
     final scored = await _runEvaluateBodies(
@@ -1166,8 +1514,8 @@ class VerifiedBodyMatcher {
     final autoMatches = scored.where((m) => m.isAuto).toList();
     if (autoMatches.isEmpty) return 0;
 
-    return _db.transaction(() async {
-      var linked = 0;
+    final linked = await _db.transaction(() async {
+      var count = 0;
       final usedFramePerson = <String>{};
       for (final m in autoMatches) {
         final key = m.mediaId == null
@@ -1188,7 +1536,7 @@ class VerifiedBodyMatcher {
           updates: {_db.bodies},
         );
         if (updated > 0) {
-          linked += updated;
+          count += updated;
           await _db.customUpdate(
             'DELETE FROM review_body_links WHERE body_id = ?',
             variables: [Variable.withInt(m.bodyId)],
@@ -1196,8 +1544,10 @@ class VerifiedBodyMatcher {
           );
         }
       }
-      return linked;
+      return count;
     });
+    if (linked > 0) invalidateCache();
+    return linked;
   }
 
   /// Refreshes review-only exposed body suggestions (`method = 'exposed_body'`) for verified people.
@@ -1207,9 +1557,10 @@ class VerifiedBodyMatcher {
       "DELETE FROM review_body_links WHERE method = 'exposed_body'",
       updates: {_db.reviewBodyLinks},
     );
-    final ctx = await _loadContext();
+    final stamp = await _computeBodyStamp();
+    final ctx = await _loadContext(stamp: stamp);
     if (ctx.profiles.isEmpty) return 0;
-    final candidates = await _loadUnassignedCandidates();
+    final candidates = await _loadUnassignedCandidates(stamp: stamp);
     if (candidates.isEmpty) return 0;
 
     final scored = await _runEvaluateBodies(
@@ -1258,28 +1609,40 @@ class VerifiedBodyMatcher {
     int personId, {
     int maxCandidates = 300,
   }) async {
-    final ctx = await _loadContext(includePersonId: personId);
+    final cacheKey = '$personId:$maxCandidates';
+    final stamp = await _computeBodyStamp();
+    final cachedSnap = _snapshotCache[cacheKey];
+    if (cachedSnap != null && cachedSnap.stamp == stamp) {
+      return cachedSnap.snapshot;
+    }
+
+    final ctx = await _loadContext(includePersonId: personId, stamp: stamp);
+    final targetConfirmedBodies = ctx.confirmedCountByPid[personId] ?? 0;
     final hasFingerprint = ctx.profiles.any((p) => p.pid == personId);
     if (!hasFingerprint) {
-      return BodyCollectSnapshot(
+      final snap = BodyCollectSnapshot(
         personId: personId,
-        confirmedBodyCount: ctx.targetConfirmedBodies,
+        confirmedBodyCount: targetConfirmedBodies,
         hasBodyFingerprint: false,
         sameSession: const [],
         strongMatch: const [],
         possible: const [],
       );
+      _storeSnapshot(cacheKey, stamp, snap);
+      return snap;
     }
-    final candidates = await _loadUnassignedCandidates();
+    final candidates = await _loadUnassignedCandidates(stamp: stamp);
     if (candidates.isEmpty) {
-      return BodyCollectSnapshot(
+      final snap = BodyCollectSnapshot(
         personId: personId,
-        confirmedBodyCount: ctx.targetConfirmedBodies,
+        confirmedBodyCount: targetConfirmedBodies,
         hasBodyFingerprint: true,
         sameSession: const [],
         strongMatch: const [],
         possible: const [],
       );
+      _storeSnapshot(cacheKey, stamp, snap);
+      return snap;
     }
 
     final scored = await _runEvaluateBodies(
@@ -1327,19 +1690,22 @@ class VerifiedBodyMatcher {
       }
     }
 
-    return BodyCollectSnapshot(
+    final snapshot = BodyCollectSnapshot(
       personId: personId,
-      confirmedBodyCount: ctx.targetConfirmedBodies,
+      confirmedBodyCount: targetConfirmedBodies,
       hasBodyFingerprint: true,
       sameSession: sameSession,
       strongMatch: strongMatch,
       possible: possible,
     );
+    _storeSnapshot(cacheKey, stamp, snapshot);
+    return snapshot;
   }
 
-  /// Commits manual body accept/reject decisions from Smart Collect -> Bodies & Exposed,
-  /// triggers active-learning feedback, and returns the updated snapshot.
-  Future<BodyCollectCommitResult> commitBatch({
+  /// Commits manual body accept/reject decisions immediately in SQLite,
+  /// triggers persistent active-learning feedback, and enqueues ONLY the
+  /// affected media IDs into the durable background folder-sync queue.
+  Future<BodyDecisionsResult> commitDecisions({
     required int personId,
     required List<int> acceptBodyIds,
     required List<int> rejectBodyIds,
@@ -1347,6 +1713,7 @@ class VerifiedBodyMatcher {
   }) async {
     var linked = 0;
     var rejected = 0;
+    final acceptedIds = <int>[];
 
     await _db.transaction(() async {
       for (final bodyId in acceptBodyIds) {
@@ -1360,6 +1727,7 @@ class VerifiedBodyMatcher {
         );
         if (n > 0) {
           linked += n;
+          acceptedIds.add(bodyId);
           await _db.customUpdate(
             'DELETE FROM review_body_links WHERE body_id = ?',
             variables: [Variable.withInt(bodyId)],
@@ -1390,21 +1758,65 @@ class VerifiedBodyMatcher {
       }
     });
 
+    final linkedMediaIds = <int>{};
+    if (acceptedIds.isNotEmpty) {
+      for (var i = 0; i < acceptedIds.length; i += 400) {
+        final chunk = acceptedIds.sublist(
+          i,
+          math.min(i + 400, acceptedIds.length),
+        );
+        final marks = List.filled(chunk.length, '?').join(',');
+        final rows = await _db
+            .customSelect(
+              'SELECT DISTINCT media_id FROM bodies WHERE id IN ($marks) AND media_id IS NOT NULL',
+              variables: [for (final id in chunk) Variable.withInt(id)],
+              readsFrom: {_db.bodies},
+            )
+            .get();
+        for (final r in rows) {
+          linkedMediaIds.add(r.read<int>('media_id'));
+        }
+      }
+    }
+
     if (linked > 0 || rejected > 0) {
       await _db.putSetting(
         PeopleRepository.feedbackRevisionKey,
         DateTime.now().microsecondsSinceEpoch.toString(),
       );
-      if (peopleRepo != null && linked > 0) {
-        // Re-sync auto-organized folders if enabled for the affected person.
-        await peopleRepo.autoOrganizer?.syncPersonGroup(personId);
+      if (peopleRepo != null && linkedMediaIds.isNotEmpty) {
+        // Persist only the newly-linked media to the durable background sync queue
+        // so Confirm & Link returns immediately and moves continue across restarts.
+        await peopleRepo.autoOrganizer?.enqueueMedia(linkedMediaIds);
       }
     }
 
-    final snapshot = await scanForPerson(personId);
-    return BodyCollectCommitResult(
+    invalidateCache();
+    return BodyDecisionsResult(
       linkedCount: linked,
       rejectedCount: rejected,
+      linkedMediaIds: linkedMediaIds,
+    );
+  }
+
+  /// Commits manual body accept/reject decisions from Smart Collect -> Bodies & Exposed,
+  /// triggers active-learning feedback, and returns the updated snapshot.
+  Future<BodyCollectCommitResult> commitBatch({
+    required int personId,
+    required List<int> acceptBodyIds,
+    required List<int> rejectBodyIds,
+    PeopleRepository? peopleRepo,
+  }) async {
+    final decisions = await commitDecisions(
+      personId: personId,
+      acceptBodyIds: acceptBodyIds,
+      rejectBodyIds: rejectBodyIds,
+      peopleRepo: peopleRepo,
+    );
+    final snapshot = await scanForPerson(personId);
+    return BodyCollectCommitResult(
+      linkedCount: decisions.linkedCount,
+      rejectedCount: decisions.rejectedCount,
       snapshot: snapshot,
     );
   }

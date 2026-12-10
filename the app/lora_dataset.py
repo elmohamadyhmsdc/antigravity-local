@@ -283,12 +283,10 @@ class WD14Tagger:
             print(f"[TAGGER] model or tags file missing ({model_path}, {tags_path}); auto-tagging disabled")
             return
         try:
-            import onnxruntime as ort
             import csv
+            from onnx_providers import create_inference_session
 
-            so = ort.SessionOptions()
-            self.session = ort.InferenceSession(str(model_path), sess_options=so,
-                                                 providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+            self.session = create_inference_session(str(model_path), mem_limit_mb=1024)
             self._input_name = self.session.get_inputs()[0].name
             self._input_size = self.session.get_inputs()[0].shape[1]  # NHWC, e.g. 448
             with open(tags_path, newline="", encoding="utf-8") as f:

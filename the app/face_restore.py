@@ -68,10 +68,11 @@ class FaceRestorer:
             print(f"[RESTORE] model not found: {model_path} (restoration disabled)")
             return
 
-        providers = providers or ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        from onnx_providers import safe_onnx_providers, safe_session_options
+
+        providers = providers if providers is not None else safe_onnx_providers(mem_limit_mb=1536)
         try:
-            so = ort.SessionOptions()
-            so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            so = safe_session_options(enable_all_opt=True)
             self.session = ort.InferenceSession(model_path, sess_options=so, providers=providers)
             self._introspect()
             self.available = True

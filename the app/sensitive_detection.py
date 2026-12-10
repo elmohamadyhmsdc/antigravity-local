@@ -68,13 +68,16 @@ class SensitiveDetector:
         if not Path(model_path).is_file():
             raise FileNotFoundError(f"NudeNet model not installed: {model_path}")
         import onnxruntime as ort
+        from onnx_providers import safe_session_options
+
         if providers is None:
             from body_detector import default_providers
             providers = default_providers()
+        so = safe_session_options()
         try:
-            self.session = ort.InferenceSession(str(model_path), providers=providers)
+            self.session = ort.InferenceSession(str(model_path), sess_options=so, providers=providers)
         except Exception:  # a full GPU must not stop the scan
-            self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+            self.session = ort.InferenceSession(str(model_path), sess_options=so, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
 
     def detect(self, img_bgr: np.ndarray) -> List[Dict]:

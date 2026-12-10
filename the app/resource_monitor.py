@@ -94,7 +94,105 @@ def _number(value):
         return None
 
 
-def sample_gpus(pids, runner=subprocess.run):
+_NVML_LOCK = threading.Lock()
+_NVML_CLIENT = None
+_NVML_UNAVAILABLE = False
+
+
+class _NvmlClient:
+    """Minimal ctypes wrapper around nvml.dll to query GPU telemetry without spawning nvidia-smi.exe."""
+
+    def __init__(self, lib):
+        import ctypes
+        self._ctypes = ctypes
+        self.lib = lib
+
+    @classmethod
+    def get(cls):
+        global _NVML_CLIENT, _NVML_UNAVAILABLE
+        if _NVML_UNAVAILABLE:
+            return None
+        if _NVML_CLIENT is not None:
+            return _NVML_CLIENT
+        with _NVML_LOCK:
+            if _NVML_CLIENT is not None or _NVML_UNAVAILABLE:
+                return _NVML_CLIENT
+            try:
+                import ctypes
+                lib = None
+                for candidate in (r"C:\Windows\System32\nvml.dll", "nvml.dll"):
+                    try:
+                        lib = ctypes.CDLL(candidate)
+                        break
+                    except OSError:
+                        continue
+                if lib is None or lib.nvmlInit_v2() != 0:
+                    _NVML_UNAVAILABLE = True
+                    return None
+                _NVML_CLIENT = cls(lib)
+                return _NVML_CLIENT
+            except Exception:
+                _NVML_UNAVAILABLE = True
+                return None
+
+    def sample(self):
+        ctypes = self._ctypes
+
+        class _Memory(ctypes.Structure):
+            _fields_ = [("total", ctypes.c_uint64), ("free", ctypes.c_uint64), ("used", ctypes.c_uint64)]
+
+        class _Utilization(ctypes.Structure):
+            _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
+
+        count = ctypes.c_uint()
+        if self.lib.nvmlDeviceGetCount_v2(ctypes.byref(count)) != 0:
+            return None
+        gpus = []
+        for idx in range(count.value):
+            handle = ctypes.c_void_p()
+            if self.lib.nvmlDeviceGetHandleByIndex_v2(idx, ctypes.byref(handle)) != 0:
+                continue
+            name_buf = ctypes.create_string_buffer(96)
+            uuid_buf = ctypes.create_string_buffer(96)
+            name = name_buf.value.decode("utf-8", errors="replace") if self.lib.nvmlDeviceGetName(handle, name_buf, 96) == 0 else f"GPU {idx}"
+            uuid = uuid_buf.value.decode("utf-8", errors="replace") if self.lib.nvmlDeviceGetUUID(handle, uuid_buf, 96) == 0 else f"GPU-{idx}"
+            mem = _Memory()
+            if self.lib.nvmlDeviceGetMemoryInfo(handle, ctypes.byref(mem)) != 0:
+                continue
+            util = _Utilization()
+            util_pct = float(util.gpu) if self.lib.nvmlDeviceGetUtilizationRates(handle, ctypes.byref(util)) == 0 else None
+            temp = ctypes.c_uint()
+            temp_c = float(temp.value) if self.lib.nvmlDeviceGetTemperature(handle, 0, ctypes.byref(temp)) == 0 else None
+            gpus.append(dict(
+                index=idx,
+                uuid=uuid,
+                name=name,
+                total_bytes=int(mem.total),
+                used_bytes=int(mem.used),
+                free_bytes=int(mem.free),
+                utilization_percent=util_pct,
+                temperature_c=temp_c,
+                app_used_bytes=None,
+            ))
+        return gpus
+
+
+def _sample_gpus_nvml():
+    client = _NvmlClient.get()
+    if client is None:
+        return None
+    try:
+        return client.sample()
+    except Exception:
+        return None
+
+
+def sample_gpus(pids, runner=None):
+    if runner is None:
+        nvml_gpus = _sample_gpus_nvml()
+        if nvml_gpus is not None:
+            return nvml_gpus, None if nvml_gpus else "NVIDIA telemetry is unavailable."
+        runner = subprocess.run
     exe = shutil.which("nvidia-smi")
     if exe is None:
         candidate = Path(r"C:\Windows\System32\nvidia-smi.exe")
@@ -251,7 +349,7 @@ def folder_usage(roots, budget_seconds=0.15):
 
 
 class ResourceMonitor:
-    def __init__(self, app_dir=APP_DIR, *, storage_root=None, interval=5.0):
+    def __init__(self, app_dir=APP_DIR, *, storage_root=None, interval=15.0):
         self.app_dir = Path(app_dir)
         self.storage_root = Path(storage_root) if storage_root else self.app_dir
         self.interval = interval
@@ -338,6 +436,8 @@ class ResourceMonitor:
             for gpu in gpus:
                 if gpu["total_bytes"] and gpu["used_bytes"] / gpu["total_bytes"] >= .9:
                     alerts.append(f"GPU {gpu['index']} VRAM usage is at least 90%.")
+                if gpu.get("temperature_c") is not None and gpu["temperature_c"] >= 90:
+                    alerts.append(f"GPU {gpu['index']} temperature is high ({gpu['temperature_c']:.0f} C).")
             snapshot = dict(sampled_at=stamp, ram=ram, app_ram_bytes=app_ram,
                             processes_complete=complete, processes=processes, gpus=gpus, disk=disk,
                             app_storage_bytes=self._folder[0], storage_complete=self._folder[1],

@@ -40,11 +40,13 @@ def load_face_analyzer():
 
     add_nvidia_dll_dirs()
     from insightface.app import FaceAnalysis
+    from onnx_providers import safe_onnx_providers
+
     face_dir = Path.home()/'.insightface/models/buffalo_l'
     if not all((face_dir/name).is_file() for name in ('det_10g.onnx', 'w600k_r50.onnx', '1k3d68.onnx')):
         raise FileNotFoundError('Local buffalo_l face models are incomplete. Downloads are disabled.')
     app = FaceAnalysis(name="buffalo_l", allowed_modules=["detection", "recognition", "landmark_3d_68"],
-                       providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+                       providers=safe_onnx_providers(mem_limit_mb=1024))
     app.prepare(ctx_id=0, det_size=[(128, 128), (640, 640)])
     return app
 
@@ -67,7 +69,19 @@ class InsightEngines:
         from .scan_worker import ScanWorker
         self._scan_worker = ScanWorker(log) if isolate_scans else None
 
+    def _unload_pose_semantics_locked(self):
+        import sys
+        ps_mod = sys.modules.get("pose_semantics")
+        if ps_mod is not None and hasattr(ps_mod, "unload_worker"):
+            ps_mod.unload_worker()
+
+    def _unload_scan_worker_locked(self):
+        if self._scan_worker is not None:
+            self._scan_worker.close()
+            self._scan_worker = None
+
     def _get_scan_worker(self):
+        self._unload_pose_semantics_locked()
         if self._scan_worker is None and getattr(self, "_isolate_scans", False):
             from .scan_worker import ScanWorker
             self._scan_worker = ScanWorker(self._log)
@@ -96,6 +110,7 @@ class InsightEngines:
             worker = self._get_scan_worker()
             if worker is not None:
                 return worker.analyze(img, options)
+            self._unload_pose_semantics_locked()
             self.load(faces=True)  # character mode also needs faces (real-face filter)
             res = analysis.analyze_frame(self._face_app, self._body, img, options)
             if res.bodies and options.detect_bodies and not self._reid_unavailable:
@@ -220,12 +235,14 @@ class InsightEngines:
 
     def compute_equipment(self, img, bodies: list) -> list:
         with self._lock:
+            self._unload_pose_semantics_locked()
             from equipment_detection import detect_equipment
             return detect_equipment(img, bodies)
 
     def compute_garments(self, img, bodies: list) -> list:
         """Roadmap Phase 7: WD14 garment scores per body (list of tag lists, in order). Raw evidence only."""
         with self._lock:
+            self._unload_pose_semantics_locked()
             if getattr(self, "_garment_tagger", None) is None:
                 from garment_tags import GarmentTagger
                 self._garment_tagger = GarmentTagger()
@@ -256,11 +273,6 @@ class InsightEngines:
                 for idx, vec in zip(valid_indices, vectors):
                     results[idx] = vec
             return results
-
-    def compute_pose_semantics(self, crops: list) -> list:
-        with self._lock:
-            import pose_semantics
-            return pose_semantics.compute_pose_semantics(crops)
 
     def compute_outlines(self, img, targets: list) -> list:
         with self._lock:
@@ -318,12 +330,39 @@ class InsightEngines:
             return results
 
     def compute_pose_semantics(self, crops: list) -> list:
+        import gc
         with self._lock:
+            self._unload_scan_worker_locked()
+            if not self._isolate_scans:
+                cleared = any(
+                    x is not None
+                    for x in (
+                        self._face_app,
+                        self._body,
+                        self._outline_engine,
+                        self._sensitive_detector,
+                        self._embedder,
+                        self._body_reid,
+                        self._glint_embedder,
+                    )
+                )
+                self._face_app = None
+                self._body = None
+                self._outline_engine = None
+                self._sensitive_detector = None
+                self._embedder = None
+                self._body_reid = None
+                if self._glint_embedder is not None:
+                    self._glint_embedder.unload()
+                    self._glint_embedder = None
+                if cleared:
+                    gc.collect()
             import pose_semantics
             return pose_semantics.compute_pose_semantics(crops)
 
     def targeted_analyze(self, img, target_kind: str, roi=None, prompt: str = "", high_res: bool = True) -> list:
         with self._lock:
+            self._unload_pose_semantics_locked()
             if target_kind == "anime_face":
                 worker = self._get_scan_worker()
                 if worker is not None:
@@ -490,6 +529,23 @@ class CapabilityProbe:
         if time.time() - stamp < self._gpu_ttl:
             return cached
         info = None
+        resources = getattr(self, "resources", None)
+        if resources is not None:
+            try:
+                snap = getattr(resources, "_snapshot", None) or resources.snapshot()
+                if isinstance(snap, dict) and "gpus" in snap:
+                    gpus = snap.get("gpus")
+                    if gpus:
+                        g = gpus[0]
+                        info = {
+                            "name": g.get("name", "NVIDIA GPU"),
+                            "vram_total_mb": int(g["total_bytes"] // (1024 * 1024)),
+                            "vram_free_mb": int(g["free_bytes"] // (1024 * 1024)),
+                        }
+                    self._gpu_cache = (time.time(), info)
+                    return info
+            except Exception:
+                info = None
         exe = _nvidia_smi()
         if exe:
             try:

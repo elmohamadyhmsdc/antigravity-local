@@ -27,11 +27,12 @@ import 'data/repositories/media_action_source.dart';
 import 'data/repositories/video_actions_repository.dart';
 import 'data/repositories/people_repository.dart';
 import 'data/repositories/video_scan_coverage.dart';
-import 'data/db/app_database.dart' show MediaRow;
+import 'data/db/app_database.dart' show MediaRow, SettingsCompanion;
 import 'data/repositories/identity_groups.dart';
 import 'data/platform/media_organizer.dart';
 import 'domain/organization/person_media_organizer.dart';
 import 'domain/organization/dynamic_auto_organizer.dart';
+import 'domain/organization/background_folder_sync_queue.dart';
 import 'data/repositories/character_repository.dart';
 import 'data/repositories/kind_corrections.dart';
 import 'data/repositories/review_questions.dart';
@@ -58,6 +59,8 @@ import 'domain/marks/body_marks.dart';
 import 'domain/marks/patch_cutter.dart';
 import 'domain/pose/body_categories.dart';
 import 'domain/pose/group_pose_matcher.dart';
+import 'domain/queue/pc_task_queue.dart';
+import 'ui/activity/activity_state_provider.dart' show magicOrganizeProgressProvider;
 import 'domain/pose/equipment_library.dart';
 import 'domain/pose/exposed_matching.dart';
 import 'domain/pose/pose_auto_clusterer.dart';
@@ -508,6 +511,14 @@ final Provider<ScanEngine> scanEngineProvider = Provider<ScanEngine>((ref) {
         : _en.scanNotificationText(p.done + p.failed, p.total, p.facesFound),
     afterRun: () async {
       await ref.read(cropCacheProvider).evict();
+      if (ref.mounted) {
+        unawaited(
+          ref
+              .read(backgroundFolderSyncQueueProvider)
+              .resumeIfPending()
+              .then((_) {}, onError: (_) {}),
+        );
+      }
       // Roadmap section 8.3: photos scanned before the feature get their regions in the background,
       // only while no scan runs, the user did not pause, and the PC is ready.
       Future<void>.delayed(const Duration(seconds: 10), () async {
@@ -725,6 +736,142 @@ final poseSemanticsProgressProvider = StreamProvider<PoseSemanticsProgress>((
   yield* backfill.stream;
 });
 
+final pcTaskQueueKeepAliveProvider = Provider<ScanKeepAlive>(
+  (ref) => ForegroundServiceKeepAlive(
+    channelName: 'antigravity_pc_task_queue',
+    channelDescription: 'Sequential PC task queue progress while the screen is off.',
+  ),
+);
+
+final pcTaskQueueProvider = Provider<PcTaskQueue>((ref) {
+  final db = ref.watch(databaseProvider);
+  final queue = PcTaskQueue(
+    readSetting: () async {
+      final row = await (db.select(
+        db.settings,
+      )..where((s) => s.key.equals(PcTaskQueue.settingKey))).getSingleOrNull();
+      return row?.value;
+    },
+    writeSetting: (value) async {
+      await db.into(db.settings).insertOnConflictUpdate(
+        SettingsCompanion.insert(key: PcTaskQueue.settingKey, value: value),
+      );
+    },
+    checkPcAvailability: () {
+      final status = ref.read(serverStatusProvider).value;
+      if (status is ServerReady) return PcAvailability.ready;
+      if (status is ServerBusy) return PcAvailability.busy;
+      return PcAvailability.offline;
+    },
+    runTask: (task) async {
+      switch (task.kind) {
+        case PcTaskKind.scan:
+          final engine = ref.read(scanEngineProvider);
+          if (engine.isRunning) {
+            await engine.stream.firstWhere((p) => !p.isActive);
+          } else {
+            await engine.start(enumerate: task.enumerateScan);
+          }
+          final p = engine.progress;
+          if (p.phase == ScanPhase.paused) {
+            if (p.pauseReason == PauseReason.pcBusy) {
+              return PcTaskExecutionResult.busy(p.message);
+            }
+            if (p.pauseReason == PauseReason.offline) {
+              return PcTaskExecutionResult.offline(p.message);
+            }
+            if (p.pauseReason == PauseReason.user) {
+              return const PcTaskExecutionResult.paused();
+            }
+            return PcTaskExecutionResult.failed(p.message ?? 'Scan paused');
+          }
+          return const PcTaskExecutionResult.completed();
+        case PcTaskKind.faceUpgrade:
+          final glint = ref.read(glintBackfillProvider);
+          if (task.retrySkipped) {
+            await glint.resetSkipped();
+          }
+          final res = await glint.run();
+          if (res.wasBusy) return PcTaskExecutionResult.busy(res.lastError);
+          if (res.paused) return const PcTaskExecutionResult.paused();
+          if (res.lastError != null) {
+            return PcTaskExecutionResult.failed(res.lastError!);
+          }
+          return const PcTaskExecutionResult.completed();
+        case PcTaskKind.bodyUpgrade:
+          final body = ref.read(embeddingBackfillProvider);
+          if (task.retrySkipped) {
+            await body.resetSkipped();
+          }
+          final res = await body.runFullUpgrade();
+          if (res.wasBusy) return PcTaskExecutionResult.busy(res.lastError);
+          if (res.paused) return const PcTaskExecutionResult.paused();
+          if (res.lastError != null) {
+            return PcTaskExecutionResult.failed(res.lastError!);
+          }
+          return const PcTaskExecutionResult.completed();
+        case PcTaskKind.poseSemantics:
+          final pose = ref.read(poseSemanticsBackfillProvider);
+          if (task.retrySkipped) {
+            await pose.resetSkipped();
+          }
+          final res = await pose.run();
+          if (res.wasBusy) return PcTaskExecutionResult.busy(res.lastError);
+          if (res.paused) return const PcTaskExecutionResult.paused();
+          if (res.lastError != null) {
+            return PcTaskExecutionResult.failed(res.lastError!);
+          }
+          return const PcTaskExecutionResult.completed();
+        case PcTaskKind.magicOrganize:
+          final progressNotifier = ref.read(
+            magicOrganizeProgressProvider.notifier,
+          );
+          try {
+            progressNotifier.update(
+              const MagicOrganizeProgress(
+                stage: MagicOrganizeStage.preparing,
+                step: 1,
+              ),
+            );
+            final service = ref.read(magicOrganizeServiceProvider);
+            final result = await service.run(onProgress: progressNotifier.update);
+            if (!result.skipped) {
+              ref.read(groupingCascadeNoticeProvider.notifier).dismiss();
+            }
+            return const PcTaskExecutionResult.completed();
+          } finally {
+            progressNotifier.update(null);
+          }
+      }
+    },
+    pauseTask: (kind) async {
+      switch (kind) {
+        case PcTaskKind.scan:
+          ref.read(scanEngineProvider).pause();
+        case PcTaskKind.faceUpgrade:
+          ref.read(glintBackfillProvider).pause();
+        case PcTaskKind.bodyUpgrade:
+          ref.read(embeddingBackfillProvider).pause();
+        case PcTaskKind.poseSemantics:
+          ref.read(poseSemanticsBackfillProvider).pause();
+        case PcTaskKind.magicOrganize:
+          break;
+      }
+    },
+    keepAlive: ref.watch(pcTaskQueueKeepAliveProvider),
+  );
+  ref.listen(serverStatusProvider, (_, _) => queue.notifyPcStatusChanged());
+  unawaited(queue.restore());
+  ref.onDispose(queue.dispose);
+  return queue;
+});
+
+final pcTaskQueueStateProvider = StreamProvider<PcTaskQueueState>((ref) async* {
+  final queue = ref.watch(pcTaskQueueProvider);
+  yield queue.state;
+  yield* queue.stream;
+});
+
 final backupServiceProvider = Provider<BackupService>(
   (ref) => BackupService(
     db: ref.watch(databaseProvider),
@@ -824,6 +971,22 @@ final organizeRootProvider = FutureProvider.autoDispose<String>((ref) async {
       : PersonMediaOrganizer.dcimRoot;
 });
 
+final folderSyncKeepAliveProvider = Provider<ScanKeepAlive>(
+  (ref) => ForegroundServiceKeepAlive(
+    channelName: 'antigravity_folder_sync',
+    channelDescription:
+        'Organizing confirmed photos into folders in the background.',
+  ),
+);
+
+final feedbackKeepAliveProvider = Provider<ScanKeepAlive>(
+  (ref) => ForegroundServiceKeepAlive(
+    channelName: 'antigravity_active_learning',
+    channelDescription:
+        'Applying confirmed face & body decisions in the background.',
+  ),
+);
+
 final dynamicAutoOrganizerProvider = Provider<DynamicAutoOrganizer>((ref) {
   return DynamicAutoOrganizer(
     db: ref.watch(databaseProvider),
@@ -840,7 +1003,29 @@ final dynamicAutoOrganizerProvider = Provider<DynamicAutoOrganizer>((ref) {
       scan.deferOrganization(ids);
       return true;
     },
+    enqueueMediaHandler: (ids) async {
+      if (!ref.mounted) return;
+      await ref.read(backgroundFolderSyncQueueProvider).enqueueMedia(ids);
+    },
+    enqueuePeopleHandler: (ids) async {
+      if (!ref.mounted) return;
+      await ref.read(backgroundFolderSyncQueueProvider).enqueuePeople(ids);
+    },
   );
+});
+
+final backgroundFolderSyncQueueProvider = Provider<BackgroundFolderSyncQueue>((
+  ref,
+) {
+  final queue = BackgroundFolderSyncQueue(
+    db: ref.watch(databaseProvider),
+    autoOrganizer: ref.watch(dynamicAutoOrganizerProvider),
+    keepAlive: ref.watch(folderSyncKeepAliveProvider),
+    isScanRunning: () =>
+        ref.read(scanEngineLinkProvider).engine?.isRunning == true,
+  );
+  ref.onDispose(queue.dispose);
+  return queue;
 });
 
 final bodyLinkGuardProvider = Provider<BodyLinkGuard>((ref) {

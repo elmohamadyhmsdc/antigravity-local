@@ -4,12 +4,59 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/api/api_exception.dart';
 import '../../domain/cleanup/background_faces.dart';
 import '../../domain/grouping/magic_organize.dart';
+import '../../domain/queue/pc_task_queue.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
 import '../../ui/activity/activity_presentation.dart';
 import '../../ui/activity/activity_state_provider.dart';
 import 'review_screen.dart' show manualSortRunningProvider;
+
+/// Enqueues Magic Organize when PC/scan/queue is busy, or runs it directly when idle.
+Future<MagicOrganizeResult?> enqueueOrRunMagicOrganize(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final l10n = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final queue = ref.read(pcTaskQueueProvider);
+  final queueState = queue.state;
+  final scanning = ref.read(scanProgressProvider).value?.isActive == true;
+  final facesRunning =
+      ref.read(glintBackfillProgressProvider).value?.running == true;
+  final bodiesRunning =
+      ref.read(bodyBackfillProgressProvider).value?.running == true;
+  final positionsRunning =
+      ref.read(poseSemanticsProgressProvider).value?.running == true;
+  final serverBusy = ref.read(serverStatusProvider).value is ServerBusy;
+
+  if (queueState.isRunning ||
+      queueState.queued.isNotEmpty ||
+      scanning ||
+      facesRunning ||
+      bodiesRunning ||
+      positionsRunning ||
+      serverBusy) {
+    final already = queueState.positionOf(PcTaskKind.magicOrganize);
+    final task = await queue.enqueue(PcTaskKind.magicOrganize);
+    final pos = queue.state.positionOf(task.kind) ?? 1;
+    if (messenger.mounted) {
+      messenger
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              already != null
+                  ? l10n.queueAlreadyQueuedSnack(pos)
+                  : l10n.queueAddedSnack(pos),
+            ),
+          ),
+        );
+    }
+    return null;
+  }
+  return runMagicOrganize(context, ref);
+}
 
 /// Runs the one-tap Magic Organize flow with live stage progress and an actionable
 /// before/after summary (including Undo for hidden background faces).

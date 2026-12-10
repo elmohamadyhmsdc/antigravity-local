@@ -77,6 +77,7 @@ class BodyBackfillProgress {
     this.processed = 0,
     this.syntheticBodiesCreated = 0,
     this.lastError,
+    this.wasBusy = false,
   });
 
   final bool running;
@@ -87,6 +88,7 @@ class BodyBackfillProgress {
   final int processed;
   final int syntheticBodiesCreated;
   final String? lastError;
+  final bool wasBusy;
 
   int get pending => (total - upgraded - skipped).clamp(0, total);
 }
@@ -333,6 +335,7 @@ class EmbeddingBackfill {
     var processed = 0;
     var syntheticCreated = 0;
     String? lastError;
+    var wasBusy = false;
     final skipped = <int>{};
     var summary = await countUpgradeSummary();
     _emit(
@@ -419,8 +422,9 @@ class EmbeddingBackfill {
                 'Body embedding model (NudeNet / DINOv2) is not installed on the PC.';
             break;
           }
-          if (e.code == 'gpu_busy' || e.retryable) {
+          if (e.code == 'gpu_busy' || e.isResourcePressure || e.retryable) {
             lastError = e.message;
+            wasBusy = e.isGpuBusy || e.isResourcePressure;
             break;
           }
           if (_isPerPhotoImageError(e)) {
@@ -450,6 +454,7 @@ class EmbeddingBackfill {
           processed: processed,
           syntheticBodiesCreated: syntheticCreated,
           lastError: lastError,
+          wasBusy: wasBusy,
         ),
       );
     }

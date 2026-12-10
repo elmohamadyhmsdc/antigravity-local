@@ -82,7 +82,16 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       return;
     }
     _sortingFeedback = true;
+    final keepAlive = ref.read(feedbackKeepAliveProvider);
+    var keepAliveStarted = false;
     try {
+      try {
+        await keepAlive.start(
+          title: 'Updating library',
+          text: 'Applying your confirmed faces & bodies…',
+        );
+        keepAliveStarted = true;
+      } catch (_) {}
       final db = ref.read(databaseProvider);
       final settings = await ref.read(appSettingsProvider).load();
       final reviewRepo = ref.read(reviewRepositoryProvider);
@@ -125,6 +134,11 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       debugPrint('Grouping after confirmation failed (${error.runtimeType}).');
       _retryAfter = DateTime.now().add(const Duration(minutes: 2));
     } finally {
+      if (keepAliveStarted) {
+        try {
+          await keepAlive.stop();
+        } catch (_) {}
+      }
       _sortingFeedback = false;
       if (mounted) _scheduleFeedback();
     }
@@ -144,10 +158,19 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       );
       // a scan is persistent: if the app was killed mid-scan, carry on where it stopped
       Future<void>.microtask(() {
-        if (mounted && ref.read(sessionProvider) != null) {
+        if (!mounted) return;
+        // Resume any pending background folder moves from prior confirm/link/merge actions.
+        unawaited(
+          ref
+              .read(backgroundFolderSyncQueueProvider)
+              .resumeIfPending()
+              .then((_) {}, onError: (_) {}),
+        );
+        if (ref.read(sessionProvider) != null) {
           ref.read(scanEngineProvider).resumeIfInterrupted();
           ref.read(jobTrackerProvider).start();
         }
+        _scheduleFeedback();
       });
     }
   }

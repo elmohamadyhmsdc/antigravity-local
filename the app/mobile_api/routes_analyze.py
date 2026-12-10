@@ -132,6 +132,8 @@ def build_analyze_router(ctx, require_device: Callable) -> APIRouter:
             raise bad_request(str(error), code="bad_image") from error
         except ApiError:
             raise
+        except MemoryError as error:
+            raise _out_of_memory() from error
         except Exception:
             log.exception("analyze outlines failed")
             raise ApiError(500, "internal", "Outline computation failed on the server.", retryable=True)
@@ -217,6 +219,8 @@ def build_analyze_router(ctx, require_device: Callable) -> APIRouter:
             raise bad_request(str(error), code="bad_image") from error
         except ApiError:
             raise
+        except MemoryError as error:
+            raise _out_of_memory() from error
         except Exception:
             log.exception("analyze sensitive failed")
             raise ApiError(500, "internal", "Sensitive-region detection failed on the server.", retryable=True)
@@ -260,6 +264,8 @@ def build_analyze_router(ctx, require_device: Callable) -> APIRouter:
             raise bad_request(str(error), code="bad_image") from error
         except ApiError:
             raise
+        except MemoryError as error:
+            raise _out_of_memory() from error
         except Exception:
             log.exception("analyze garments failed")
             raise ApiError(500, "internal", "Garment tagging failed on the server.", retryable=True)
@@ -301,6 +307,8 @@ def build_analyze_router(ctx, require_device: Callable) -> APIRouter:
             raise bad_request(str(error), code="bad_image") from error
         except ApiError:
             raise
+        except MemoryError as error:
+            raise _out_of_memory() from error
         except Exception:
             log.exception("equipment recognition failed")
             raise ApiError(500, "internal", "Equipment recognition failed. Try again.", retryable=True)
@@ -356,6 +364,8 @@ def build_analyze_router(ctx, require_device: Callable) -> APIRouter:
             detections = await run_in_threadpool(compute)
         except ApiError:
             raise
+        except MemoryError as error:
+            raise _out_of_memory() from error
         except Exception:
             log.exception("targeted analyze failed")
             raise ApiError(500, "internal", "Targeted analysis failed.", retryable=True)

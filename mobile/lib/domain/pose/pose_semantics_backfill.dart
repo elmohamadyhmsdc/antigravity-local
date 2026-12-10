@@ -55,6 +55,7 @@ class PoseSemanticsProgress {
     this.skipped = 0,
     this.total = 0,
     this.lastError,
+    this.wasBusy = false,
   });
 
   final bool running;
@@ -64,6 +65,7 @@ class PoseSemanticsProgress {
   final int skipped;
   final int total;
   final String? lastError;
+  final bool wasBusy;
 
   double get fraction =>
       total <= 0 ? 0.0 : ((upgraded + skipped) / total).clamp(0.0, 1.0);
@@ -77,6 +79,7 @@ class PoseSemanticsProgress {
     int? total,
     String? lastError,
     bool clearError = false,
+    bool? wasBusy,
   }) {
     return PoseSemanticsProgress(
       running: running ?? this.running,
@@ -86,6 +89,7 @@ class PoseSemanticsProgress {
       skipped: skipped ?? this.skipped,
       total: total ?? this.total,
       lastError: clearError ? null : (lastError ?? this.lastError),
+      wasBusy: wasBusy ?? this.wasBusy,
     );
   }
 }
@@ -235,6 +239,7 @@ class PoseSemanticsBackfill {
     var skipped = initial.skipped;
     final total = initial.total;
     String? lastError;
+    var wasBusy = false;
     _emit(
       PoseSemanticsProgress(
         running: true,
@@ -444,6 +449,7 @@ class PoseSemanticsBackfill {
         skipped += batchResult.skipped;
         if (batchResult.error != null) {
           lastError = batchResult.error;
+          wasBusy = batchResult.wasBusy;
           break;
         }
         _emit(
@@ -484,6 +490,7 @@ class PoseSemanticsBackfill {
           skipped: skipped,
           total: total,
           lastError: lastError,
+          wasBusy: wasBusy,
         ),
       );
     }
@@ -517,7 +524,7 @@ class PoseSemanticsBackfill {
     db.markTablesUpdated({db.bodies});
   }
 
-  Future<({int upgraded, int skipped, String? error, bool decodedOriginals})>
+  Future<({int upgraded, int skipped, String? error, bool decodedOriginals, bool wasBusy})>
   _submitBatch({
     required MobileApi client,
     required List<int> bodyIds,
@@ -536,6 +543,7 @@ class PoseSemanticsBackfill {
           error:
               'Server returned ${res.bodies.length} bodies for ${bodyIds.length} crops.',
           decodedOriginals: false,
+          wasBusy: false,
         );
       }
       final saved = await _saveResults(bodyIds, res);
@@ -544,10 +552,11 @@ class PoseSemanticsBackfill {
         skipped: saved.skipped,
         error: null,
         decodedOriginals: false,
+        wasBusy: false,
       );
     } on ApiException catch (e) {
       if (_isPerCropImageError(e)) {
-        return _submitIsolated(
+        final isolated = await _submitIsolated(
           client: client,
           bodyIds: bodyIds,
           batchRows: batchRows,
@@ -555,6 +564,13 @@ class PoseSemanticsBackfill {
           crops: crops,
           useInMemoryRegen: useInMemoryRegen,
           shouldContinue: shouldContinue,
+        );
+        return (
+          upgraded: isolated.upgraded,
+          skipped: isolated.skipped,
+          error: isolated.error,
+          decodedOriginals: isolated.decodedOriginals,
+          wasBusy: false,
         );
       }
       final message = e.code == 'model_missing'
@@ -565,9 +581,16 @@ class PoseSemanticsBackfill {
         skipped: 0,
         error: message,
         decodedOriginals: false,
+        wasBusy: e.isGpuBusy || e.isResourcePressure,
       );
     } on Object catch (e) {
-      return (upgraded: 0, skipped: 0, error: '$e', decodedOriginals: false);
+      return (
+        upgraded: 0,
+        skipped: 0,
+        error: '$e',
+        decodedOriginals: false,
+        wasBusy: false,
+      );
     }
   }
 

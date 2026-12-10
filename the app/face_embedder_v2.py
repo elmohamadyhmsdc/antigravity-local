@@ -16,6 +16,7 @@ MODEL_ID = "glintr100@1"
 EMBEDDING_DIM = 512
 INPUT_SIZE = 112
 MAX_BATCH = 64
+GPU_MAX_BATCH = 16
 DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "models" / "eval" / "glintr100.onnx"
 
 # Standard InsightFace ArcFace 112x112 5-point reference template
@@ -111,14 +112,10 @@ class GlintR100Embedder:
     def __init__(
         self,
         model_path: Union[str, Path] = DEFAULT_MODEL_PATH,
-        providers: Optional[Sequence[str]] = None,
+        providers: Optional[Sequence[Any]] = None,
     ):
         self.model_path = Path(model_path)
-        self._providers = (
-            list(providers)
-            if providers is not None
-            else ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        )
+        self._providers = list(providers) if providers is not None else None
         self._session = None
         self._input_name: Optional[str] = None
         self._output_name: Optional[str] = None
@@ -142,13 +139,21 @@ class GlintR100Embedder:
         except ImportError:
             pass
         import onnxruntime as ort
+        from onnx_providers import create_inference_session, safe_session_options
 
-        opts = ort.SessionOptions()
         # glintr100.onnx declares static output [1, 512] but emits [N, 512] at runtime; silence harmless warning.
-        opts.log_severity_level = 3
-        avail = set(ort.get_available_providers())
-        chosen = [p for p in self._providers if p in avail] or ["CPUExecutionProvider"]
-        self._session = ort.InferenceSession(str(self.model_path), sess_options=opts, providers=chosen)
+        if self._providers is None:
+            self._session = create_inference_session(
+                str(self.model_path), mem_limit_mb=768, log_severity_level=3
+            )
+        else:
+            opts = safe_session_options(log_severity_level=3)
+            avail = set(ort.get_available_providers())
+            chosen = [
+                p for p in self._providers
+                if (p[0] if isinstance(p, tuple) else p) in avail
+            ] or ["CPUExecutionProvider"]
+            self._session = ort.InferenceSession(str(self.model_path), sess_options=opts, providers=chosen)
         self._input_name = self._session.get_inputs()[0].name
         self._output_name = self._session.get_outputs()[0].name
 
@@ -160,9 +165,11 @@ class GlintR100Embedder:
             return np.zeros((0, EMBEDDING_DIM), dtype="<f4")
         self._ensure_session()
         assert self._session is not None
+        active_providers = self._session.get_providers() if hasattr(self._session, "get_providers") else []
+        chunk_size = GPU_MAX_BATCH if "CUDAExecutionProvider" in active_providers else MAX_BATCH
         chunks: List[np.ndarray] = []
-        for start in range(0, len(crops_with_kps), MAX_BATCH):
-            batch_items = crops_with_kps[start : start + MAX_BATCH]
+        for start in range(0, len(crops_with_kps), chunk_size):
+            batch_items = crops_with_kps[start : start + chunk_size]
             tensor = np.stack([align_face_112(img, kps) for img, kps in batch_items], axis=0)
             raw = self._session.run([self._output_name], {self._input_name: tensor})[0]
             arr = np.asarray(raw, dtype=np.float32).reshape(len(batch_items), EMBEDDING_DIM)

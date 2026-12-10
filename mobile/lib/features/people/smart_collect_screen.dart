@@ -48,6 +48,7 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
   final Set<int> _mergedRadarIds = {};
   bool _rejectUncheckedAlmostCertain = true;
   int _generation = 0;
+  int _bodyGeneration = 0;
 
   bool get _busy => _saving || _merging;
   bool get _canEditFaces => !_busy && !_loading && !_faceLoadFailed;
@@ -55,28 +56,59 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    final cached = ref
+        .read(personCollectorServiceProvider)
+        .peekCachedSnapshot(widget.personId);
+    if (cached != null) {
+      _snapshot = cached;
+      _loading = false;
+      _selectedFaces.addAll(cached.almostCertain.map((c) => c.faceId));
+    }
+    final cachedBodies = ref
+        .read(verifiedBodyMatcherProvider)
+        .peekCachedSnapshot(widget.personId);
+    if (cachedBodies != null) {
+      _bodySnapshot = cachedBodies;
+      if (_bodyBand == BodyCollectBand.sameSession &&
+          cachedBodies.sameSession.isEmpty &&
+          cachedBodies.strongMatch.isNotEmpty) {
+        _bodyBand = BodyCollectBand.strongMatch;
+      }
+      _selectedBodies.addAll(cachedBodies.sameSession.map((c) => c.bodyId));
+    }
+    _load(silent: cached != null);
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool silent = false}) async {
     final version = ++_generation;
-    setState(() {
-      _loading = true;
-      _faceLoadFailed = false;
-      _bodySnapshot = null;
-      _bodyLoading = false;
-      _bodyLoadFailed = false;
-      _selectedBodies.clear();
-    });
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _faceLoadFailed = false;
+        _bodySnapshot = null;
+        _bodyLoading = false;
+        _bodyLoadFailed = false;
+        _selectedBodies.clear();
+      });
+    }
     try {
       final snapshot = await ref
           .read(personCollectorServiceProvider)
           .scanForPerson(widget.personId)
           .timeout(_searchTimeout);
       if (!mounted || version != _generation) return;
-      _applySnapshot(snapshot);
+      if (silent && identical(snapshot, _snapshot)) return;
+      _applySnapshot(snapshot, preserveSelection: silent && _snapshot != null);
+      if (silent && !_showBodies) {
+        setState(() {
+          _bodySnapshot = null;
+          _bodyLoadFailed = false;
+          _selectedBodies.clear();
+        });
+      }
     } catch (_) {
       if (!mounted || version != _generation) return;
+      if (silent && _snapshot != null) return;
       setState(() {
         _loading = false;
         _faceLoadFailed = true;
@@ -84,21 +116,30 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     }
   }
 
-  Future<void> _loadBodies() async {
-    if (_bodyLoading) return;
+  Future<void> _loadBodies({bool silent = false}) async {
+    if (_bodyLoading && !silent) return;
     final version = _generation;
-    setState(() {
-      _bodyLoading = true;
-      _bodyLoadFailed = false;
-      _bodySnapshot = null;
-      _selectedBodies.clear();
-    });
+    final bodyVersion = ++_bodyGeneration;
+    if (!silent) {
+      setState(() {
+        _bodyLoading = true;
+        _bodyLoadFailed = false;
+        _bodySnapshot = null;
+        _selectedBodies.clear();
+      });
+    }
     try {
       final bodySnapshot = await ref
           .read(verifiedBodyMatcherProvider)
           .scanForPerson(widget.personId)
           .timeout(_searchTimeout);
-      if (!mounted || version != _generation) return;
+      if (!mounted ||
+          version != _generation ||
+          bodyVersion != _bodyGeneration) {
+        return;
+      }
+      if (silent && identical(bodySnapshot, _bodySnapshot)) return;
+      final prev = _bodySnapshot;
       setState(() {
         _bodyLoading = false;
         _bodySnapshot = bodySnapshot;
@@ -107,10 +148,32 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
             bodySnapshot.strongMatch.isNotEmpty) {
           _bodyBand = BodyCollectBand.strongMatch;
         }
-        _selectedBodies.addAll(bodySnapshot.sameSession.map((c) => c.bodyId));
+        if (silent && prev != null) {
+          final validIds = {
+            ...bodySnapshot.sameSession.map((c) => c.bodyId),
+            ...bodySnapshot.strongMatch.map((c) => c.bodyId),
+            ...bodySnapshot.possible.map((c) => c.bodyId),
+          };
+          final prevSameSession = {for (final c in prev.sameSession) c.bodyId};
+          _selectedBodies.retainWhere(validIds.contains);
+          for (final c in bodySnapshot.sameSession) {
+            if (!prevSameSession.contains(c.bodyId)) {
+              _selectedBodies.add(c.bodyId);
+            }
+          }
+        } else {
+          _selectedBodies
+            ..clear()
+            ..addAll(bodySnapshot.sameSession.map((c) => c.bodyId));
+        }
       });
     } catch (_) {
-      if (!mounted || version != _generation) return;
+      if (!mounted ||
+          version != _generation ||
+          bodyVersion != _bodyGeneration) {
+        return;
+      }
+      if (silent && _bodySnapshot != null) return;
       setState(() {
         _bodyLoading = false;
         _bodyLoadFailed = true;
@@ -118,17 +181,82 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     }
   }
 
-  void _applySnapshot(CollectSnapshot snapshot) {
+  void _applySnapshot(
+    CollectSnapshot snapshot, {
+    bool preserveSelection = false,
+  }) {
+    final prev = _snapshot;
     setState(() {
       _snapshot = snapshot;
       _loading = false;
-      _selectedFaces
-        ..clear()
-        ..addAll(snapshot.almostCertain.map((c) => c.faceId));
+      if (preserveSelection && prev != null) {
+        final validIds = {
+          ...snapshot.almostCertain.map((c) => c.faceId),
+          ...snapshot.likely.map((c) => c.faceId),
+          ...snapshot.toughAngles.map((c) => c.faceId),
+        };
+        final prevAlmost = {for (final c in prev.almostCertain) c.faceId};
+        _selectedFaces.retainWhere(validIds.contains);
+        for (final c in snapshot.almostCertain) {
+          if (!prevAlmost.contains(c.faceId)) {
+            _selectedFaces.add(c.faceId);
+          }
+        }
+      } else {
+        _selectedFaces
+          ..clear()
+          ..addAll(snapshot.almostCertain.map((c) => c.faceId));
+      }
       _selectedRadarIds.clear();
       _mergedRadarIds.clear();
     });
   }
+
+  CollectSnapshot _removeFacesFromSnapshot(
+    CollectSnapshot snapshot,
+    Set<int> removedIds, {
+    int addedCount = 0,
+  }) => CollectSnapshot(
+    personId: snapshot.personId,
+    personKind: snapshot.personKind,
+    totalAssigned: snapshot.totalAssigned + addedCount,
+    almostCertain: [
+      for (final c in snapshot.almostCertain)
+        if (!removedIds.contains(c.faceId)) c,
+    ],
+    likely: [
+      for (final c in snapshot.likely)
+        if (!removedIds.contains(c.faceId)) c,
+    ],
+    toughAngles: [
+      for (final c in snapshot.toughAngles)
+        if (!removedIds.contains(c.faceId)) c,
+    ],
+    mergeRadar: snapshot.mergeRadar,
+    rivalNames: snapshot.rivalNames,
+  );
+
+  BodyCollectSnapshot _removeBodiesFromSnapshot(
+    BodyCollectSnapshot snapshot,
+    Set<int> removedIds, {
+    int addedLinked = 0,
+  }) => BodyCollectSnapshot(
+    personId: snapshot.personId,
+    confirmedBodyCount: snapshot.confirmedBodyCount + addedLinked,
+    hasBodyFingerprint: snapshot.hasBodyFingerprint,
+    sameSession: [
+      for (final c in snapshot.sameSession)
+        if (!removedIds.contains(c.bodyId)) c,
+    ],
+    strongMatch: [
+      for (final c in snapshot.strongMatch)
+        if (!removedIds.contains(c.bodyId)) c,
+    ],
+    possible: [
+      for (final c in snapshot.possible)
+        if (!removedIds.contains(c.bodyId)) c,
+    ],
+  );
 
   List<BodyCollectCandidate> _bodyCandidatesFor(
     BodyCollectSnapshot snapshot,
@@ -146,23 +274,31 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     final acceptIds = _selectedBodies.toList();
     if (acceptIds.isEmpty) return;
 
+    _bodyGeneration++;
     setState(() => _saving = true);
     final l10n = AppLocalizations.of(context);
     try {
       final result = await ref
           .read(verifiedBodyMatcherProvider)
-          .commitBatch(
+          .commitDecisions(
             personId: widget.personId,
             acceptBodyIds: acceptIds,
             rejectBodyIds: const [],
             peopleRepo: peopleRepositoryFor(ref, snapshot.personKind),
           );
       if (!mounted) return;
+      final acceptSet = acceptIds.toSet();
+      final nextSnapshot = _removeBodiesFromSnapshot(
+        bodySnapshot,
+        acceptSet,
+        addedLinked: result.linkedCount,
+      );
       setState(() {
-        _bodySnapshot = result.snapshot;
+        _saving = false;
+        _bodySnapshot = nextSnapshot;
         _selectedBodies
-          ..clear()
-          ..addAll(result.snapshot.sameSession.map((c) => c.bodyId));
+          ..removeAll(acceptSet)
+          ..addAll(nextSnapshot.sameSession.map((c) => c.bodyId));
       });
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -171,18 +307,19 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
             content: Text(
               l10n.smartCollectBodiesAddedSummary(
                 result.linkedCount,
-                result.snapshot.sameSession.length,
+                nextSnapshot.sameSession.length,
               ),
             ),
           ),
         );
+      // Silently refresh active-learning body matches in the background without blocking UI.
+      unawaited(_loadBodies(silent: true));
     } catch (e) {
       if (!mounted) return;
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -196,28 +333,31 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         .toList();
     if (inBand.isEmpty) return;
 
+    _bodyGeneration++;
     setState(() => _saving = true);
     try {
-      final result = await ref
+      await ref
           .read(verifiedBodyMatcherProvider)
-          .commitBatch(
+          .commitDecisions(
             personId: widget.personId,
             acceptBodyIds: const [],
             rejectBodyIds: inBand,
             peopleRepo: peopleRepositoryFor(ref, snapshot.personKind),
           );
       if (!mounted) return;
+      final removedSet = inBand.toSet();
       setState(() {
-        _bodySnapshot = result.snapshot;
-        _selectedBodies.removeAll(inBand);
+        _saving = false;
+        _bodySnapshot = _removeBodiesFromSnapshot(bodySnapshot, removedSet);
+        _selectedBodies.removeAll(removedSet);
       });
+      unawaited(_loadBodies(silent: true));
     } catch (e) {
       if (!mounted) return;
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -267,19 +407,32 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     final acceptIds = _selectedFaces.toList();
     if (acceptIds.isEmpty && rejectIds.isEmpty) return;
 
+    _generation++;
     setState(() => _saving = true);
     final l10n = AppLocalizations.of(context);
     try {
       final result = await ref
           .read(personCollectorServiceProvider)
-          .commitBatch(
+          .commitDecisions(
             personId: widget.personId,
             acceptFaceIds: acceptIds,
             rejectFaceIds: rejectIds,
             peopleRepo: peopleRepositoryFor(ref, snapshot.personKind),
           );
       if (!mounted) return;
-      _applySnapshot(result.snapshot);
+      final removedIds = {...acceptIds, ...rejectIds};
+      final nextSnapshot = _removeFacesFromSnapshot(
+        snapshot,
+        removedIds,
+        addedCount: result.addedCount,
+      );
+      setState(() {
+        _saving = false;
+        _snapshot = nextSnapshot;
+        _selectedFaces
+          ..removeAll(removedIds)
+          ..addAll(nextSnapshot.almostCertain.map((c) => c.faceId));
+      });
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -287,18 +440,19 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
             content: Text(
               l10n.smartCollectAddedSummary(
                 result.addedCount,
-                result.snapshot.almostCertain.length,
+                nextSnapshot.almostCertain.length,
               ),
             ),
           ),
         );
+      // Silently refresh active-learning matches in the background without blocking UI.
+      unawaited(_load(silent: true));
     } catch (e) {
       if (!mounted) return;
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -311,25 +465,31 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
         .toList();
     if (inBand.isEmpty) return;
 
+    _generation++;
     setState(() => _saving = true);
     try {
-      final result = await ref
+      await ref
           .read(personCollectorServiceProvider)
-          .commitBatch(
+          .commitDecisions(
             personId: widget.personId,
             acceptFaceIds: const [],
             rejectFaceIds: inBand,
             peopleRepo: peopleRepositoryFor(ref, snapshot.personKind),
           );
       if (!mounted) return;
-      _applySnapshot(result.snapshot);
+      final removedSet = inBand.toSet();
+      setState(() {
+        _saving = false;
+        _snapshot = _removeFacesFromSnapshot(snapshot, removedSet);
+        _selectedFaces.removeAll(removedSet);
+      });
+      unawaited(_load(silent: true));
     } catch (e) {
       if (!mounted) return;
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -464,7 +624,19 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
             tooltip: l10n.retry,
             onPressed: _busy || _loading || (_showBodies && _bodyLoading)
                 ? null
-                : (_showBodies ? _loadBodies : _load),
+                : () {
+                    if (_showBodies) {
+                      ref
+                          .read(verifiedBodyMatcherProvider)
+                          .invalidateCache(personId: widget.personId);
+                      _loadBodies();
+                    } else {
+                      ref
+                          .read(personCollectorServiceProvider)
+                          .invalidateCache(personId: widget.personId);
+                      _load();
+                    }
+                  },
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -555,10 +727,13 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                                 ? null
                                 : (v) {
                                     setState(() => _showBodies = v.first);
-                                    if (_showBodies &&
-                                        bodySnapshot == null &&
-                                        !_bodyLoadFailed) {
-                                      _loadBodies();
+                                    if (_showBodies) {
+                                      if (bodySnapshot == null &&
+                                          !_bodyLoadFailed) {
+                                        _loadBodies();
+                                      } else if (bodySnapshot != null) {
+                                        _loadBodies(silent: true);
+                                      }
                                     }
                                   },
                           ),

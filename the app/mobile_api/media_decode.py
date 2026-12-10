@@ -65,6 +65,8 @@ class DecoderProcess:
                         self.stderr = None
                     raise
                 self.process = process
+                from . import process_guard
+                process_guard.attach_child(process)
                 self.responses = responses
 
                 def read():

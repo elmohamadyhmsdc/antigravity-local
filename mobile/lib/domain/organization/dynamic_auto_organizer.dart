@@ -20,6 +20,8 @@ class DynamicAutoOrganizer {
     this.masterResolver = const MasterPersonResolver(),
     this.enabled,
     this.deferWhileScanning,
+    this.enqueueMediaHandler,
+    this.enqueuePeopleHandler,
   });
 
   final AppDatabase db;
@@ -28,6 +30,51 @@ class DynamicAutoOrganizer {
   final MasterPersonResolver masterResolver;
   final Future<bool> Function()? enabled;
   final bool Function(Iterable<int> mediaIds)? deferWhileScanning;
+  final Future<void> Function(Iterable<int> mediaIds)? enqueueMediaHandler;
+  final Future<void> Function(Iterable<int> personIds)? enqueuePeopleHandler;
+
+  Future<bool> isEnabled() async => await enabled?.call() ?? true;
+
+  bool get hasDurableQueue =>
+      enqueueMediaHandler != null || enqueuePeopleHandler != null;
+
+  /// Persists [mediaIds] to the durable background sync queue when configured,
+  /// returning immediately so UI actions never block on MediaStore moves.
+  /// Falls back to direct sync when no background queue is attached (e.g. unit tests).
+  Future<void> enqueueMedia(Iterable<int> mediaIds) async {
+    final ids = mediaIds.toSet();
+    if (ids.isEmpty) return;
+    final handler = enqueueMediaHandler;
+    if (handler != null) {
+      await handler(ids);
+      return;
+    }
+    if (ids.length == 1) {
+      await syncMedia(ids.first);
+    } else {
+      await syncBatch(ids);
+    }
+  }
+
+  /// Persists [personId] to the durable background sync queue when configured.
+  Future<void> enqueuePersonGroup(int personId) =>
+      enqueuePeopleFolders([personId]);
+
+  /// Persists [personIds] to the durable background sync queue when configured.
+  Future<void> enqueuePeopleFolders(Iterable<int> personIds) async {
+    final ids = personIds.toSet();
+    if (ids.isEmpty) return;
+    final handler = enqueuePeopleHandler;
+    if (handler != null) {
+      await handler(ids);
+      return;
+    }
+    if (ids.length == 1) {
+      await syncPersonGroup(ids.first);
+    } else {
+      await syncPeopleFolders(ids);
+    }
+  }
 
   /// Syncs one media item and its sidecar to its target folder.
   Future<OriginalMoveResult?> syncMedia(

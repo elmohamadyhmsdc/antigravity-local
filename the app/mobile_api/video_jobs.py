@@ -35,16 +35,33 @@ def stamp():
 class VideoJobs:
     def __init__(self, ctx, capture_factory=None):
         self.ctx = ctx
+        if getattr(ctx, "gpu_coordinator", None) is None:
+            from .gpu_coordinator import GpuCoordinator
+            ctx.gpu_coordinator = GpuCoordinator()
         self.capture = capture_factory or (lambda path: IsolatedCapture(path, ctx.max_image_px))
         self.lock = threading.RLock()
         self.jobs = video_journal.recover(ctx)
         self.threads = {}
+        self.wake = threading.Event()
+        self.closing = threading.Event()
+        self._dispatcher = None
+        for job_id, job in self.jobs.items():
+            if job.get("status") == "queued":
+                self.ctx.gpu_coordinator.enqueue(job_id)
+                self._ensure_dispatcher()
+                self.wake.set()
+
+    def _ensure_dispatcher(self):
+        if self._dispatcher is None or not self._dispatcher.is_alive():
+            self._dispatcher = threading.Thread(target=self._dispatch, name="mobile-video-dispatch", daemon=True)
+            self._dispatcher.start()
 
     def busy(self):
         with self.lock:
-            for job in self.jobs.values():
-                if job["status"] in ("running", "queued"):
-                    return Busy(job["job_id"], "analyze_video", "mobile")
+            for status in ("running", "queued"):
+                for job in self.jobs.values():
+                    if job["status"] == status:
+                        return Busy(job["job_id"], "analyze_video", "mobile")
         return None
 
     def _owned(self, job_id, device):
@@ -61,6 +78,7 @@ class VideoJobs:
     def _expire(self):
         for job_id, job in list(self.jobs.items()):
             if job["status"] not in ("queued", "running") and time.time() - job["touched"] > 86400:
+                self.ctx.gpu_coordinator.cancel(job_id)
                 self.ctx.workspace.purge_job(job_id)
                 del self.jobs[job_id]
                 self.threads.pop(job_id, None)
@@ -99,7 +117,6 @@ class VideoJobs:
                     if job["request"] != body:
                         raise ApiError(409, "job_conflict", "This client_job_id was used with different inputs.")
                     return self.public(job)
-            self.ctx.gpu.require_free()
             if len(self.jobs) >= 32:
                 raise ApiError(429, "rate_limited", "Download and remove old video jobs first.", retryable=True)
             job_id = "vid_" + uuid.uuid4().hex
@@ -117,8 +134,10 @@ class VideoJobs:
                 except Exception:
                     ws.purge_job(job_id)
                     raise
+            pos = self.ctx.gpu_coordinator.enqueue(job_id)
             job = dict(job_id=job_id, client_job_id=client_id, type="analyze_video", status="queued",
-                       progress=0.0, message="Preparing video", queue_position=0, created_at=stamp(),
+                       progress=0.0, message="Waiting for GPU" if pos > 0 else "Preparing video",
+                       queue_position=pos, created_at=stamp(),
                        started_at=None, completed_at=None, error=None, last_frame=-1, frames_done=0,
                        details={}, has_result=False, owner=device["id"], params=dict(params), input_sha=sha,
                        preview_jpeg=None, preview_timestamp_ms=None,
@@ -133,9 +152,43 @@ class VideoJobs:
     def _launch(self, job):
         job["_stop"].clear()
         job["status"] = "queued"
-        thread = threading.Thread(target=self._run, args=(job,), name=job["job_id"], daemon=True)
-        self.threads[job["job_id"]] = thread
-        thread.start()
+        pos = self.ctx.gpu_coordinator.enqueue(job["job_id"])
+        job["queue_position"] = pos
+        self._ensure_dispatcher()
+        self.wake.set()
+
+    def _dispatch(self):
+        while not self.closing.is_set():
+            self.wake.wait(0.25)
+            self.wake.clear()
+            with self.ctx.jobs_lock, self.lock:
+                waiting = [j for j in self.jobs.values() if j["status"] == "queued"]
+                for job in waiting:
+                    pos = self.ctx.gpu_coordinator.position(job["job_id"])
+                    if pos >= 0:
+                        job["queue_position"] = pos
+                for job in waiting:
+                    job_id = job["job_id"]
+                    if not self.ctx.gpu_coordinator.is_head(job_id):
+                        continue
+                    if self.ctx.gpu.dashboard_busy() is not None:
+                        continue
+                    reasons = self.ctx.gpu.resource_check()
+                    if reasons:
+                        job.update(message="Waiting for resources: " + " ".join(reasons))
+                        continue
+                    if not self.ctx.gpu_coordinator.acquire_head(job_id):
+                        continue
+                    job.update(
+                        status="running",
+                        started_at=job["started_at"] or stamp(),
+                        queue_position=0,
+                        message="Preparing video",
+                        touched=time.time(),
+                    )
+                    thread = threading.Thread(target=self._run, args=(job,), name=job_id, daemon=True)
+                    self.threads[job_id] = thread
+                    thread.start()
 
     def _checkpoint(self, job, output, force=False):
         if (not force and job['_result_bytes'] > 0 and (len(job['_offsets']) - 1) % 8
@@ -301,13 +354,20 @@ class VideoJobs:
         finally:
             if cap is not None:
                 cap.release()
-            with self.lock:
-                path = self.ctx.workspace.job_dir(job['job_id']) / 'detections.ndjson'
-                if path.is_file():
-                    with open(path, 'ab') as output:
-                        self._checkpoint(job, output, force=True)
-                else:
-                    video_journal.save(self.ctx, job)
+            try:
+                with self.lock:
+                    path = self.ctx.workspace.job_dir(job['job_id']) / 'detections.ndjson'
+                    if path.is_file():
+                        with open(path, 'ab') as output:
+                            self._checkpoint(job, output, force=True)
+                    else:
+                        video_journal.save(self.ctx, job)
+            finally:
+                self.ctx.gpu_coordinator.release(job["job_id"])
+                self.wake.set()
+                studio = getattr(self.ctx, "studio_jobs", None)
+                if studio is not None and hasattr(studio, "wake"):
+                    studio.wake.set()
 
     def get(self, job_id, device):
         with self.lock:
@@ -332,9 +392,17 @@ class VideoJobs:
                 if thread is not None and thread.is_alive():
                     raise ApiError(503, 'gpu_busy', 'The video worker is still pausing.', retryable=True,
                                    headers={'Retry-After': '2'})
-                self.ctx.gpu.require_free()
                 self._launch(job)
-            elif not resume and job["status"] in ("queued", "running"):
+            elif not resume and job["status"] == "queued":
+                job["_stop"].set()
+                job.update(status="paused", message="Paused", queue_position=0, touched=time.time())
+                self.ctx.gpu_coordinator.cancel(job_id)
+                video_journal.save(self.ctx, job)
+                self.wake.set()
+                studio = getattr(self.ctx, "studio_jobs", None)
+                if studio is not None and hasattr(studio, "wake"):
+                    studio.wake.set()
+            elif not resume and job["status"] == "running":
                 job["_stop"].set()
             return self.public(job)
 
@@ -350,8 +418,9 @@ class VideoJobs:
         with self.lock:
             job = self._owned(job_id, device)
             thread = self.threads.get(job_id)
-            if thread is not None and thread.is_alive():
+            if job["status"] in ("queued", "running") or (thread is not None and thread.is_alive()):
                 raise ApiError(409, "job_running", "Pause this job before removing it.", retryable=True)
+            self.ctx.gpu_coordinator.cancel(job_id)
             self.ctx.workspace.purge_job(job_id)
             del self.jobs[job_id]
             self.threads.pop(job_id, None)
@@ -359,8 +428,12 @@ class VideoJobs:
                 job.pop(key, None)
 
     def close(self):
+        self.closing.set()
+        self.wake.set()
         with self.lock:
             for job in self.jobs.values():
                 job["_stop"].set()
+        if self._dispatcher is not None:
+            self._dispatcher.join(timeout=5)
         for thread in list(self.threads.values()):
             thread.join(timeout=5)

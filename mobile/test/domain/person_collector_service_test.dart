@@ -657,5 +657,148 @@ void main() {
         expect(purity.outlierFaceIds, contains(lookalike));
       },
     );
+
+    test(
+      'caches CollectSnapshot for instant repeat open and invalidates when DB changes',
+      () async {
+        final base = unitVec(800);
+        final ortho = orthogonalTo(base, 801);
+        final sara = await seedPerson(db, name: 'Sara');
+        final fSara = await seedFace(db, personId: sara, embedding: base);
+        final cand1 = await seedFace(
+          db,
+          embedding: withCosine(base, ortho, 0.72),
+        );
+        await index.addAll([
+          (fSara, base),
+          (cand1, withCosine(base, ortho, 0.72)),
+        ]);
+
+        expect(collector.peekCachedSnapshot(sara), isNull);
+        final first = await collector.scanForPerson(sara);
+        expect(collector.peekCachedSnapshot(sara), same(first));
+
+        // Repeat scan with unchanged DB returns the exact cached snapshot.
+        final second = await collector.scanForPerson(sara);
+        expect(identical(first, second), isTrue);
+
+        // Adding a new unassigned face changes the DB stamp and refreshes the snapshot.
+        final cand2 = await seedFace(
+          db,
+          embedding: withCosine(base, ortho, 0.68),
+        );
+        await index.addAll([(cand2, withCosine(base, ortho, 0.68))]);
+
+        final third = await collector.scanForPerson(sara);
+        expect(identical(first, third), isFalse);
+        expect(
+          third.almostCertain.map((c) => c.faceId),
+          containsAll([cand1, cand2]),
+        );
+      },
+    );
+
+    test(
+      'supports character (768-d CCIP) collection, caching, and Merge Radar',
+      () async {
+        Float32List charUnit(int seed) {
+          final r = math.Random(seed);
+          final v = Float32List(characterEmbeddingDim);
+          var sum = 0.0;
+          for (var i = 0; i < characterEmbeddingDim; i++) {
+            final x = (r.nextDouble() * 2 - 1) + (r.nextDouble() * 2 - 1);
+            v[i] = x;
+            sum += x * x;
+          }
+          final inv = 1.0 / math.sqrt(sum);
+          for (var i = 0; i < characterEmbeddingDim; i++) {
+            v[i] *= inv;
+          }
+          return v;
+        }
+
+        Float32List charWithCosine(Float32List a, Float32List b, double sim) {
+          final proj = dot(b, a);
+          final orthoVec = Float32List(characterEmbeddingDim);
+          var orthoSum = 0.0;
+          for (var i = 0; i < characterEmbeddingDim; i++) {
+            orthoVec[i] = b[i] - proj * a[i];
+            orthoSum += orthoVec[i] * orthoVec[i];
+          }
+          final orthoInv = 1.0 / math.sqrt(orthoSum);
+          final orthoScale = math.sqrt(math.max(0.0, 1.0 - sim * sim));
+          final out = Float32List(characterEmbeddingDim);
+          var sum = 0.0;
+          for (var i = 0; i < characterEmbeddingDim; i++) {
+            out[i] = sim * a[i] + orthoScale * orthoVec[i] * orthoInv;
+            sum += out[i] * out[i];
+          }
+          final inv = 1.0 / math.sqrt(sum);
+          for (var i = 0; i < characterEmbeddingDim; i++) {
+            out[i] *= inv;
+          }
+          return out;
+        }
+
+        Future<int> seedCharFace({
+          int? personId,
+          required Float32List vec,
+          String? cropPath,
+        }) => db.into(db.faces).insert(
+          FacesCompanion.insert(
+            personId: Value(personId),
+            kind: const Value('character'),
+            modelId: 'ccip@1',
+            embedding: embeddingToBlob(vec),
+            qualityScore: 0.9,
+            qualityVersion: 2,
+            detScore: 0.95,
+            facePx: 120,
+            sharpness: 200,
+            bboxX: 0.1,
+            bboxY: 0.1,
+            bboxW: 0.2,
+            bboxH: 0.2,
+            cropPath: Value(cropPath),
+            createdAt: 1,
+          ),
+        );
+
+        final base = charUnit(900);
+        final other = charUnit(901);
+        final heroId = await db.into(db.persons).insert(
+          PersonsCompanion.insert(
+            name: const Value('Hero'),
+            kind: const Value('character'),
+            createdAt: 1,
+          ),
+        );
+        await seedCharFace(personId: heroId, vec: base, cropPath: 'crops/h1.jpg');
+
+        final matchFace = await seedCharFace(
+          vec: charWithCosine(base, other, 0.92),
+          cropPath: 'crops/cm1.jpg',
+        );
+        final clusterId = await db.into(db.persons).insert(
+          PersonsCompanion.insert(
+            kind: const Value('character'),
+            createdAt: 2,
+          ),
+        );
+        await seedCharFace(
+          personId: clusterId,
+          vec: charWithCosine(base, other, 0.90),
+          cropPath: 'crops/cr1.jpg',
+        );
+
+        final first = await collector.scanForPerson(heroId);
+        expect(first.personKind, 'character');
+        expect(first.almostCertain.map((c) => c.faceId), [matchFace]);
+        expect(first.mergeRadar.map((r) => r.person.id), [clusterId]);
+
+        final second = await collector.scanForPerson(heroId);
+        expect(identical(first, second), isTrue);
+      },
+    );
   });
 }

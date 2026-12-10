@@ -56,8 +56,9 @@ _IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
 def _make_session(path, providers):
-    so = ort.SessionOptions()
-    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    from onnx_providers import safe_session_options
+
+    so = safe_session_options(enable_all_opt=True)
     return ort.InferenceSession(path if isinstance(path, bytes) else str(path),
                                 sess_options=so, providers=providers)
 
@@ -101,7 +102,9 @@ class FaceMasker:
                  occluder_path: Optional[str] = None, providers=None,
                  occluders: Optional[List[str]] = None,
                  load_parser: bool = True, load_occluder: bool = True):
-        providers = providers or ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        from onnx_providers import safe_onnx_providers
+
+        providers = providers if providers is not None else safe_onnx_providers(mem_limit_mb=1024)
         self.parser = None
         self.occluder = None          # first occluder session; None means no occlusion handling
         self._occluders = []          # [(session, input name, layout)]

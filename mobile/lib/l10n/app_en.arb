@@ -3539,5 +3539,50 @@
   "poseSemanticsUpgradeNeedsPc": "Connect to your PC to analyze detailed positions & surfaces.",
   "poseSemanticsUpgradeModelMissing": "Florence-2 pose model is not installed on the PC.",
   "poseSemanticsUpgradeStart": "Upgrade positions",
-  "poseSemanticsBrowseCta": "Browse Detailed Positions"
+  "poseSemanticsBrowseCta": "Browse Detailed Positions",
+  "queueAdd": "Add to queue",
+  "queuePositionChip": "Queued (#{position})",
+  "@queuePositionChip": {
+    "placeholders": {
+      "position": {
+        "type": "int"
+      }
+    }
+  },
+  "queueUpNext": "Up next ({count})",
+  "@queueUpNext": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueRemove": "Remove",
+  "queueMoveUp": "Move up",
+  "queueClear": "Clear",
+  "queueResume": "Resume queue",
+  "queueAddedSnack": "Added to queue (#{position})",
+  "@queueAddedSnack": {
+    "placeholders": {
+      "position": {
+        "type": "int"
+      }
+    }
+  },
+  "queueAlreadyQueuedSnack": "Already in queue (#{position})",
+  "@queueAlreadyQueuedSnack": {
+    "placeholders": {
+      "position": {
+        "type": "int"
+      }
+    }
+  },
+  "queueScan": "Queue scan",
+  "queueMagicOrganize": "Queue Magic Organize",
+  "queueWaitingForPc": "Waiting for PC…",
+  "queueTaskScan": "Scan photos",
+  "queueTaskFaceUpgrade": "Upgrade face accuracy",
+  "queueTaskBodyUpgrade": "Upgrade body fingerprints",
+  "queueTaskPoseSemantics": "Analyze body positions",
+  "queueTaskMagicOrganize": "Magic Organize"
 }

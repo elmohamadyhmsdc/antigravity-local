@@ -374,7 +374,7 @@ class PeopleRepository {
 
   Future<void> renamePerson(int id, String? name) async {
     if (await _writePersonName(id, name) && kind == 'person') {
-      await autoOrganizer?.syncPersonGroup(id);
+      await autoOrganizer?.enqueuePersonGroup(id);
     }
   }
 
@@ -953,14 +953,20 @@ class PeopleRepository {
       allowSharedFrames: allowSharedFrames,
       requestFeedback: requestFeedback,
     );
-    if (merged && syncFolders) await autoOrganizer?.syncPersonGroup(targetId);
+    if (merged && syncFolders) {
+      await autoOrganizer?.enqueuePersonGroup(targetId);
+    }
     return merged;
   }
 
-  /// Schedules one folder sync after a batch of already committed merges.
+  /// Schedules one durable folder sync after a batch of already committed merges.
   void syncMergedPersonFolders(int personId) {
     final organizer = autoOrganizer;
     if (organizer == null) return;
+    if (organizer.hasDurableQueue) {
+      unawaited(organizer.enqueuePersonGroup(personId));
+      return;
+    }
     _mergeFolderSync = _mergeFolderSync.then((_) async {
       await organizer.syncPersonGroup(personId);
     });
@@ -1174,7 +1180,7 @@ class PeopleRepository {
       PersonsCompanion(groupId: Value(groupId)),
     );
     if (autoOrganizer != null) {
-      await autoOrganizer!.syncPersonGroup(personId);
+      await autoOrganizer!.enqueuePersonGroup(personId);
     }
   }
 
@@ -1469,7 +1475,7 @@ class PeopleRepository {
       return named;
     });
     if (kind == 'person' && (sources.isNotEmpty || named)) {
-      await autoOrganizer?.syncPersonGroup(targetId);
+      await autoOrganizer?.enqueuePersonGroup(targetId);
     }
   }
 

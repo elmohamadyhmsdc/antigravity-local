@@ -118,6 +118,8 @@ class EmbeddingMatrix {
     _ids.removeLast();
   }
 
+  static const _dim4 = embeddingDim >> 2;
+
   IndexHit? nearest(Float32List query) {
     if (_ids.isEmpty) return null;
     final q = _unit(query);
@@ -125,15 +127,32 @@ class EmbeddingMatrix {
     var best = -2.0;
     final data = _data;
     final n = _ids.length;
-    for (var s = 0; s < n; s++) {
-      final base = s * embeddingDim;
-      var dot = 0.0;
-      for (var i = 0; i < embeddingDim; i++) {
-        dot += data[base + i] * q[i];
+    if ((data.offsetInBytes & 15) == 0 && (q.offsetInBytes & 15) == 0) {
+      final data4 = Float32x4List.view(data.buffer, data.offsetInBytes, n * _dim4);
+      final q4 = Float32x4List.view(q.buffer, q.offsetInBytes, _dim4);
+      for (var s = 0; s < n; s++) {
+        final base = s * _dim4;
+        var acc = Float32x4.zero();
+        for (var i = 0; i < _dim4; i++) {
+          acc += data4[base + i] * q4[i];
+        }
+        final dot = acc.x + acc.y + acc.z + acc.w;
+        if (dot > best) {
+          best = dot;
+          bestSlot = s;
+        }
       }
-      if (dot > best) {
-        best = dot;
-        bestSlot = s;
+    } else {
+      for (var s = 0; s < n; s++) {
+        final base = s * embeddingDim;
+        var dot = 0.0;
+        for (var i = 0; i < embeddingDim; i++) {
+          dot += data[base + i] * q[i];
+        }
+        if (dot > best) {
+          best = dot;
+          bestSlot = s;
+        }
       }
     }
     return bestSlot < 0 ? null : IndexHit(_ids[bestSlot], best);
@@ -163,21 +182,50 @@ class EmbeddingMatrix {
     final hits = <IndexHit>[];
     final data = _data;
     final n = _ids.length;
-    for (var s = 0; s < n; s++) {
-      final id = _ids[s];
-      if (includeIds != null && !includeIds.contains(id)) continue;
-      if (excludeIds.contains(id)) continue;
-      final base = s * embeddingDim;
-      var best = double.negativeInfinity;
-      for (final q in unitQueries) {
-        var dot = 0.0;
-        for (var i = 0; i < embeddingDim; i++) {
-          dot += data[base + i] * q[i];
+    final useSimd =
+        (data.offsetInBytes & 15) == 0 &&
+        unitQueries.every((q) => (q.offsetInBytes & 15) == 0);
+    if (useSimd) {
+      final data4 = Float32x4List.view(data.buffer, data.offsetInBytes, n * _dim4);
+      final q4List = [
+        for (final q in unitQueries)
+          Float32x4List.view(q.buffer, q.offsetInBytes, _dim4),
+      ];
+      for (var s = 0; s < n; s++) {
+        final id = _ids[s];
+        if (includeIds != null && !includeIds.contains(id)) continue;
+        if (excludeIds.contains(id)) continue;
+        final base = s * _dim4;
+        var best = double.negativeInfinity;
+        for (final q4 in q4List) {
+          var acc = Float32x4.zero();
+          for (var i = 0; i < _dim4; i++) {
+            acc += data4[base + i] * q4[i];
+          }
+          final dot = acc.x + acc.y + acc.z + acc.w;
+          if (dot > best) best = dot;
         }
-        if (dot > best) best = dot;
+        if (best >= minCosine) {
+          hits.add(IndexHit(id, best));
+        }
       }
-      if (best >= minCosine) {
-        hits.add(IndexHit(id, best));
+    } else {
+      for (var s = 0; s < n; s++) {
+        final id = _ids[s];
+        if (includeIds != null && !includeIds.contains(id)) continue;
+        if (excludeIds.contains(id)) continue;
+        final base = s * embeddingDim;
+        var best = double.negativeInfinity;
+        for (final q in unitQueries) {
+          var dot = 0.0;
+          for (var i = 0; i < embeddingDim; i++) {
+            dot += data[base + i] * q[i];
+          }
+          if (dot > best) best = dot;
+        }
+        if (best >= minCosine) {
+          hits.add(IndexHit(id, best));
+        }
       }
     }
     hits.sort((a, b) {

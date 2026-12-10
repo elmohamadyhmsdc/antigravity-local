@@ -122,7 +122,7 @@ class ReviewScreen extends ConsumerWidget {
                   icon: const Icon(Icons.auto_fix_high),
                   onPressed: sorting
                       ? null
-                      : () => runMagicOrganize(context, ref),
+                      : () => enqueueOrRunMagicOrganize(context, ref),
                 ),
               ],
             ),

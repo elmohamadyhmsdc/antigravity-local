@@ -6640,4 +6640,63 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get poseSemanticsBrowseCta => 'Browse Detailed Positions';
+
+  @override
+  String get queueAdd => 'Add to queue';
+
+  @override
+  String queuePositionChip(int position) {
+    return 'Queued (#$position)';
+  }
+
+  @override
+  String queueUpNext(int count) {
+    return 'Up next ($count)';
+  }
+
+  @override
+  String get queueRemove => 'Remove';
+
+  @override
+  String get queueMoveUp => 'Move up';
+
+  @override
+  String get queueClear => 'Clear';
+
+  @override
+  String get queueResume => 'Resume queue';
+
+  @override
+  String queueAddedSnack(int position) {
+    return 'Added to queue (#$position)';
+  }
+
+  @override
+  String queueAlreadyQueuedSnack(int position) {
+    return 'Already in queue (#$position)';
+  }
+
+  @override
+  String get queueScan => 'Queue scan';
+
+  @override
+  String get queueMagicOrganize => 'Queue Magic Organize';
+
+  @override
+  String get queueWaitingForPc => 'Waiting for PC…';
+
+  @override
+  String get queueTaskScan => 'Scan photos';
+
+  @override
+  String get queueTaskFaceUpgrade => 'Upgrade face accuracy';
+
+  @override
+  String get queueTaskBodyUpgrade => 'Upgrade body fingerprints';
+
+  @override
+  String get queueTaskPoseSemantics => 'Analyze body positions';
+
+  @override
+  String get queueTaskMagicOrganize => 'Magic Organize';
 }

@@ -142,15 +142,9 @@ class CcipEmbedder:
         if not os.path.exists(model_path):
             raise FileNotFoundError(f"CCIP model not found: {model_path}")
 
-        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        available = ort.get_available_providers()
-        chosen = [p for p in providers if p in available]
-        if not chosen:
-            chosen = ["CPUExecutionProvider"]
+        from onnx_providers import create_inference_session
 
-        opts = ort.SessionOptions()
-        opts.enable_mem_pattern = True
-        self.session = ort.InferenceSession(model_path, sess_options=opts, providers=chosen)
+        self.session = create_inference_session(model_path, mem_limit_mb=768)
         self.input_name = self.session.get_inputs()[0].name
 
     def embed_crop(self, crop_bgr: np.ndarray) -> np.ndarray:

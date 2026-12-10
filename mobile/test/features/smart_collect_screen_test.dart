@@ -3,12 +3,17 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:antigravity_mobile/app.dart';
+import 'package:antigravity_mobile/data/api/dtos/analyze.dart'
+    show patchEmbeddingDim;
 import 'package:antigravity_mobile/data/api/dtos/embedding.dart';
+import 'package:antigravity_mobile/data/db/app_database.dart'
+    show BodiesCompanion;
 import 'package:antigravity_mobile/data/repositories/app_settings.dart';
 import 'package:antigravity_mobile/domain/grouping/person_collector_service.dart';
 import 'package:antigravity_mobile/domain/grouping/verified_body_matcher.dart';
 import 'package:antigravity_mobile/features/people/organize_media_screen.dart';
 import 'package:antigravity_mobile/library_providers.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -387,6 +392,144 @@ void main() {
         expect(updated.name, 'Mona');
         expect(find.byType(OrganizePersonMediaScreen), findsOneWidget);
         expect(find.byKey(const Key('organize-apply')), findsOneWidget);
+      },
+      session: testSession,
+    );
+
+    appTest(
+      'reopening Collect More shows cached candidates immediately without a loading screen',
+      (tester, env) async {
+        final base = unitVec(90);
+        final ortho = _ortho(base, 91);
+        final sara = await seedPerson(env.db, name: 'Sara');
+        await seedFace(env.db, personId: sara, embedding: base);
+        final cand = await seedFace(
+          env.db,
+          embedding: _withCosine(base, ortho, 0.74),
+        );
+        final collector = _HeldFaceRefresh(env.db);
+
+        await env.pump(
+          tester,
+          extra: [
+            initialLocationProvider.overrideWithValue('/people/$sara'),
+            personCollectorServiceProvider.overrideWithValue(collector),
+          ],
+        );
+        await _settle(tester);
+
+        // First open populates the cache.
+        await tester.tap(find.byKey(const Key('person-smart-collect')));
+        await _settle(tester);
+        expect(find.byKey(Key('collect-face-$cand')), findsOneWidget);
+
+        // Go back to PersonDetailScreen, then open Collect More again while refresh is held.
+        await tester.pageBack();
+        await _settle(tester);
+        await tester.tap(find.byKey(const Key('person-smart-collect')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // Cached face is visible immediately with no full-screen loading spinner.
+        expect(find.byKey(Key('collect-face-$cand')), findsOneWidget);
+        expect(
+          find.text(
+            'Searching your library for matching faces and related groups…',
+          ),
+          findsNothing,
+        );
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+
+        collector.resume.complete();
+        await _settle(tester);
+      },
+      session: testSession,
+    );
+
+    appTest(
+      'body Confirm & Link completes immediately before background folder move finishes',
+      (tester, env) async {
+        Float32List patchUnit(int idx, [int? b, double wb = 0.0]) {
+          final v = Float32List(patchEmbeddingDim);
+          v[idx] = 1.0;
+          if (b != null) v[b] = wb;
+          return v;
+        }
+
+        final sara = await seedPerson(env.db, name: 'Sara');
+        final base = unitVec(95);
+        final t0 = 1700000000000;
+        final m1 = await seedMedia(env.db, asset: 'body_anchor_1', takenAt: t0);
+        final m2 = await seedMedia(
+          env.db,
+          asset: 'body_anchor_2',
+          takenAt: t0 + 60 * 1000,
+        );
+        final mCand = await seedMedia(
+          env.db,
+          asset: 'body_cand_1',
+          takenAt: t0 + 3 * 60 * 1000,
+        );
+        await seedFace(env.db, mediaId: m1, personId: sara, embedding: base);
+
+        Future<int> seedExposed(int mediaId, Float32List chest, {int? pid}) async {
+          final id = await seedBody(
+            env.db,
+            mediaId: mediaId,
+            personId: pid,
+            linkMethod: pid == null ? null : 'manual',
+          );
+          await (env.db.update(env.db.bodies)..where((b) => b.id.equals(id)))
+              .write(BodiesCompanion(chestEmbedding: Value(embeddingToBlob(chest))));
+          return id;
+        }
+
+        await seedExposed(m1, patchUnit(5), pid: sara);
+        await seedExposed(m2, patchUnit(5, 6, 0.05), pid: sara);
+        final candBody = await seedExposed(mCand, patchUnit(5, 7, 0.1));
+
+        final resumeMove = Completer<void>();
+        final organizer = FakeMediaOrganizer()
+          ..seed('body_anchor_1')
+          ..seed('body_anchor_2')
+          ..seed('body_cand_1')
+          ..beforeWrite = () => resumeMove.future;
+
+        await env.pump(
+          tester,
+          extra: [
+            initialLocationProvider.overrideWithValue('/people/$sara/collect'),
+            mediaOrganizerBridgeProvider.overrideWithValue(organizer),
+          ],
+        );
+        await _settle(tester);
+
+        await tester.tap(find.text('Bodies & Exposed'));
+        await _settle(tester);
+        expect(find.byKey(Key('collect-body-$candBody')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('collect-body-commit-btn')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // UI & DB completed immediately while the background file move is still held.
+        expect(find.text('Linked 1 bodies · 0 same-session left'), findsOneWidget);
+        expect(find.byKey(Key('collect-body-$candBody')), findsNothing);
+        final row = await (env.db.select(
+          env.db.bodies,
+        )..where((b) => b.id.equals(candBody))).getSingle();
+        expect(row.personId, sara);
+        expect(row.linkMethod, 'manual');
+        expect(organizer.moves, hasLength(1));
+        expect(
+          organizer.moves.single.map((m) => m.asset.assetId),
+          ['body_cand_1'],
+          reason: 'only the newly linked body media should be queued for folder sync',
+        );
+        expect(resumeMove.isCompleted, isFalse);
+
+        resumeMove.complete();
+        await _settle(tester);
       },
       session: testSession,
     );

@@ -290,6 +290,9 @@ def validate_reface_targets(kind, params):
 class StudioJobs:
     def __init__(self, ctx, runner=None):
         self.ctx = ctx
+        if getattr(ctx, "gpu_coordinator", None) is None:
+            from .gpu_coordinator import GpuCoordinator
+            ctx.gpu_coordinator = GpuCoordinator()
         self.runner = runner or self._run_engine
         self.lock = threading.RLock()
         self.jobs = {}
@@ -313,6 +316,7 @@ class StudioJobs:
     def _expire(self):
         for job_id, job in list(self.jobs.items()):
             if job["status"] not in ("queued", "running") and time.time() - job["touched"] > 86400:
+                self.ctx.gpu_coordinator.cancel(job_id)
                 self.ctx.workspace.purge_job(job_id)
                 del self.jobs[job_id]
 
@@ -372,9 +376,10 @@ class StudioJobs:
                 except Exception:
                     ws.purge_job(job_id)
                     raise
+            pos = self.ctx.gpu_coordinator.enqueue(job_id)
             job = dict(job_id=job_id, client_job_id=client_id, type=body["type"], params=body["params"],
                        request=body, owner=device["id"], status="queued", progress=0.0, message="Waiting for GPU",
-                       queue_position=0, created_at=stamp(), started_at=None, completed_at=None, error=None,
+                       queue_position=pos, created_at=stamp(), started_at=None, completed_at=None, error=None,
                        last_frame=-1, frames_done=0, details={}, has_result=False, touched=time.time(),
                        _stop=threading.Event())
             self.jobs[job_id] = job
@@ -390,18 +395,26 @@ class StudioJobs:
             self.wake.clear()
             with self.ctx.jobs_lock, self.lock:
                 waiting = [j for j in self.jobs.values() if j["status"] == "queued"]
-                for position, job in enumerate(waiting):
-                    job["queue_position"] = position
+                for idx, j in enumerate(waiting):
+                    if not self.ctx.gpu_coordinator.has_ticket(j["job_id"]):
+                        self.ctx.gpu_coordinator.enqueue(j["job_id"])
+                    pos = self.ctx.gpu_coordinator.position(j["job_id"])
+                    j["queue_position"] = pos if pos >= 0 else idx
                 if not waiting:
                     continue
-                job = waiting[0]
-                if self.ctx.video_jobs.busy() or self.ctx.gpu.dashboard_busy():
+                job = next((j for j in waiting if self.ctx.gpu_coordinator.is_head(j["job_id"])), None)
+                if job is None:
+                    continue
+                if self.ctx.gpu.dashboard_busy():
                     continue
                 reasons = self.ctx.gpu.resource_check()
                 if reasons:
                     job.update(message="Waiting for resources: " + " ".join(reasons))
                     continue
-                job.update(status="running", started_at=job["started_at"] or stamp(), message="Preparing engine")
+                if not self.ctx.gpu_coordinator.acquire_head(job["job_id"]):
+                    continue
+                job.update(status="running", started_at=job["started_at"] or stamp(), queue_position=0,
+                           message="Preparing engine")
             directory = self.ctx.workspace.job_dir(job["job_id"])
 
             def report(progress, message, **details):
@@ -411,6 +424,7 @@ class StudioJobs:
             def stopped():
                 return job["_stop"].is_set() or self.closing.is_set() or self.ctx.gpu.dashboard_busy() is not None
 
+            requeue_front = False
             try:
                 with self.ctx.compute_lock:
                     # Recheck after acquiring compute access; a scan may have run
@@ -421,6 +435,8 @@ class StudioJobs:
                             paused = job["_stop"].is_set()
                             job.update(status="paused" if paused else "queued",
                                        message="Paused" if paused else "Waiting for resources: " + " ".join(reasons))
+                        if not paused:
+                            requeue_front = True
                         continue
                     self._release_scan_engines()
                     meta = self.runner(job, directory, report, stopped)
@@ -454,6 +470,15 @@ class StudioJobs:
                 with self.lock:
                     job.update(status="failed", message="Adjust the photo edit" if photo_edit_error else "Processing failed", touched=time.time(),
                                error=str(exc) if actionable else "The PC could not process this target. Check the PC log, then retry.")
+            finally:
+                if requeue_front:
+                    self.ctx.gpu_coordinator.requeue_front(job["job_id"])
+                else:
+                    self.ctx.gpu_coordinator.release(job["job_id"])
+                self.wake.set()
+                vj = getattr(self.ctx, "video_jobs", None)
+                if vj is not None and hasattr(vj, "wake"):
+                    vj.wake.set()
 
     def get(self, job_id, device):
         with self.lock:
@@ -467,10 +492,15 @@ class StudioJobs:
             job = self._owned(job_id, device)
             if resume and job["status"] == "paused":
                 job["_stop"].clear()
-                job.update(status="queued", message="Waiting for GPU")
+                pos = self.ctx.gpu_coordinator.enqueue(job_id)
+                job.update(status="queued", queue_position=pos, message="Waiting for GPU")
                 self.wake.set()
             elif not resume and job["status"] == "queued":
-                job.update(status="paused", message="Paused")
+                job.update(status="paused", queue_position=0, message="Paused")
+                self.ctx.gpu_coordinator.cancel(job_id)
+                vj = getattr(self.ctx, "video_jobs", None)
+                if vj is not None and hasattr(vj, "wake"):
+                    vj.wake.set()
             elif not resume and job["status"] == "running":
                 job["_stop"].set()
             return self.public(job)
@@ -505,7 +535,7 @@ class StudioJobs:
         scan is running. Most-detail Reface alone peaks at ~5.9 of the 6 GB card; resident
         scan/outline sessions pushed it into shared system memory (measured 2026-11-11 on a
         1080p clip: 0.8 s -> 6.0 s per frame). The next scan reloads them on demand."""
-        unload = getattr(self.ctx.engines, "unload", None)
+        unload = getattr(getattr(self.ctx, "engines", None), "unload", None)
         if unload is None:
             return
         try:
