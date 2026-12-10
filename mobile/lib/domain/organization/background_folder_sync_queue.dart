@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/drift.dart';
-
 import '../../data/db/app_database.dart';
 import '../scan/scan_state.dart';
 import 'dynamic_auto_organizer.dart';

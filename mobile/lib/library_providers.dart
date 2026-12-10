@@ -987,7 +987,9 @@ final feedbackKeepAliveProvider = Provider<ScanKeepAlive>(
   ),
 );
 
-final dynamicAutoOrganizerProvider = Provider<DynamicAutoOrganizer>((ref) {
+// ignore: omit_obvious_property_types - explicit type breaks static inference cycle with backgroundFolderSyncQueueProvider
+final Provider<DynamicAutoOrganizer> dynamicAutoOrganizerProvider =
+    Provider<DynamicAutoOrganizer>((ref) {
   return DynamicAutoOrganizer(
     db: ref.watch(databaseProvider),
     organizer: ref.watch(personMediaOrganizerProvider),
@@ -1014,9 +1016,9 @@ final dynamicAutoOrganizerProvider = Provider<DynamicAutoOrganizer>((ref) {
   );
 });
 
-final backgroundFolderSyncQueueProvider = Provider<BackgroundFolderSyncQueue>((
-  ref,
-) {
+// ignore: omit_obvious_property_types - explicit type breaks static inference cycle with dynamicAutoOrganizerProvider
+final Provider<BackgroundFolderSyncQueue> backgroundFolderSyncQueueProvider =
+    Provider<BackgroundFolderSyncQueue>((ref) {
   final queue = BackgroundFolderSyncQueue(
     db: ref.watch(databaseProvider),
     autoOrganizer: ref.watch(dynamicAutoOrganizerProvider),
