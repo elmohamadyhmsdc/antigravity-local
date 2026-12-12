@@ -1274,6 +1274,25 @@
   "libraryIdentityRepairContinue": "Resume library repair",
   "libraryIdentityRepairQueued": "Library repair is queued or running.",
   "libraryIdentityRepairDone": "Library repair complete",
+  "cleanRescanTitle": "Clean rescan from scratch",
+  "cleanRescanContinueTitle": "Continue clean rescan",
+  "cleanRescanHint": "Re-detect all faces and bodies while keeping all named people, characters, groups, LoRAs, and tattoos.",
+  "cleanRescanActiveBanner": "Clean rescan is in progress. Named people & character seeds stay active until every item finishes.",
+  "cleanRescanConfirmTitle": "Clean rescan from scratch?",
+  "cleanRescanConfirmBody": "This will preserve {namedPeople} named people, {namedCharacters} named characters, and {confirmedAnchors} confirmed anchors, then clear old boxes and provisional groups and rescan {totalMedia} items from scratch. Original files, groups, LoRAs, datasets, and tattoos are kept.",
+  "@cleanRescanConfirmBody": {
+    "placeholders": {
+      "namedPeople": {"type": "int"},
+      "namedCharacters": {"type": "int"},
+      "confirmedAnchors": {"type": "int"},
+      "totalMedia": {"type": "int"}
+    }
+  },
+  "cleanRescanNeedsPc": "Connect to your PC before starting a clean rescan.",
+  "cleanRescanNoMedia": "No scanned library items found to rescan.",
+  "cleanRescanBackupFirst": "Back up first",
+  "cleanRescanConfirmAction": "Clean & rescan",
+  "cleanRescanStarted": "Clean rescan started. Named people & characters are preserved.",
   "faceRefreshTitle": "Quick faces-only scan",
   "faceRefreshHint": "Refresh face measurements across the library, including quick samples from videos.",
   "faceRefreshConfirmation": "Recheck saved photos and videos and any new files in your selected albums. This updates People and Character face measurements and keeps current grouping and body analysis. Short appearances between video samples may be missed. You can regroup using the updated measurements after the scan.",

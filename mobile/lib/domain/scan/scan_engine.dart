@@ -14,6 +14,7 @@ import '../../data/repositories/face_refresh.dart';
 import '../../data/repositories/library_repository.dart';
 import '../grouping/grouping_config.dart';
 import '../grouping/grouping_runner.dart';
+import 'clean_rescan_service.dart';
 import 'photo_result_store.dart';
 import 'scan_state.dart';
 import 'video_scan.dart';
@@ -949,6 +950,28 @@ class ScanEngine {
     if (_pauseRequested) {
       await _pause(PauseReason.user);
       return;
+    }
+    if (!facesOnly &&
+        !repairOnly &&
+        !rescanOnly &&
+        grouped &&
+        await CleanRescanService.isActive(_store.db)) {
+      final remaining = (await _store.db
+              .customSelect(
+                "SELECT COUNT(*) AS n FROM media WHERE ai_origin IS NULL "
+                "AND scan_status IN ('pending', 'scanning', 'failed')",
+                readsFrom: {_store.db.media},
+              )
+              .getSingle())
+          .read<int>('n');
+      if (remaining == 0) {
+        try {
+          await _grouping.rebuild();
+          await CleanRescanService.complete(_store.db, _store.files);
+        } catch (_) {
+          // Keep clean_rescan.active intact so the next pass can finish cleanly.
+        }
+      }
     }
     await _media.clearCache();
     if (!facesOnly && !repairOnly && !rescanOnly) {

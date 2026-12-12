@@ -43,6 +43,8 @@ abstract interface class EmbeddingIndex {
 
   Future<int> size();
 
+  Future<void> clear();
+
   Future<void> dispose();
 }
 
@@ -116,6 +118,11 @@ class EmbeddingMatrix {
       _slot[movedId] = slot;
     }
     _ids.removeLast();
+  }
+
+  void clear() {
+    _ids.clear();
+    _slot.clear();
   }
 
   static const _dim4 = embeddingDim >> 2;
@@ -273,6 +280,9 @@ class InMemoryEmbeddingIndex implements EmbeddingIndex {
   Future<int> size() async => _matrix.length;
 
   @override
+  Future<void> clear() async => _matrix.clear();
+
+  @override
   Future<void> dispose() async {}
 }
 
@@ -397,6 +407,11 @@ class IsolateEmbeddingIndex implements EmbeddingIndex {
   Future<int> size() async => await _request('size', null) as int;
 
   @override
+  Future<void> clear() async {
+    await _request('clear', null);
+  }
+
+  @override
   Future<void> dispose() async {
     if (_closed) return;
     _closed = true;
@@ -498,6 +513,9 @@ class IsolateEmbeddingIndex implements EmbeddingIndex {
             ]);
           case 'size':
             main.send([id, true, matrix.length]);
+          case 'clear':
+            matrix.clear();
+            main.send([id, true, null]);
           case 'close':
             commands.close();
           default:

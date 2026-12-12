@@ -75,7 +75,8 @@ abstract final class SettingKeys {
       key.startsWith(FaceRefresh.checkedPrefix) ||
       key.startsWith(actionFramePrefix) ||
       key.startsWith(DfmRepository.modelPrefix) ||
-      key.startsWith(DfmRepository.facesetPrefix);
+      key.startsWith(DfmRepository.facesetPrefix) ||
+      key.startsWith('clean_rescan.');
 }
 
 const strictnessChoices = ['strict', 'balanced', 'loose'];

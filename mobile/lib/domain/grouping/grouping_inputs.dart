@@ -9,6 +9,7 @@ import '../../data/db/app_database.dart';
 import '../../data/repositories/app_settings.dart' show SettingKeys;
 import '../../data/repositories/face_refresh.dart';
 import '../identity/identity_selection.dart';
+import '../scan/clean_rescan_service.dart';
 import '../scan/drawn_faces.dart';
 import 'grouping_config.dart';
 import 'identity_constraints.dart';
@@ -268,6 +269,7 @@ class GroupingInputs {
     Set<int>? onlyPeople,
     bool binaryF16 = false,
   }) async {
+    final seeds = await CleanRescanService.loadSeeds(_db, kind: kind);
     final rows = await _db
         .customSelect(
           "SELECT DISTINCT f.person_id, CASE WHEN TRIM(COALESCE(p.name, '')) != '' THEN 1 ELSE 0 END AS is_named "
@@ -282,17 +284,36 @@ class GroupingInputs {
       for (final row in rows)
         row.read<int>('person_id'): row.read<int>('is_named') != 0,
     };
-    final people = [
+    final peopleSet = <int>{
       for (final row in rows)
         if (onlyPeople == null ||
             onlyPeople.contains(row.read<int>('person_id')))
           row.read<int>('person_id'),
-    ];
+    };
+    if (seeds.isNotEmpty) {
+      final seedRows = await _db
+          .customSelect(
+            "SELECT id, CASE WHEN TRIM(COALESCE(name, '')) != '' THEN 1 ELSE 0 END AS is_named "
+            'FROM persons WHERE grouping_locked = 0 AND kind = ?',
+            variables: [Variable.withString(kind)],
+            readsFrom: {_db.persons},
+          )
+          .get();
+      for (final r in seedRows) {
+        final pid = r.read<int>('id');
+        if (!seeds.containsKey(pid)) continue;
+        if (onlyPeople != null && !onlyPeople.contains(pid)) continue;
+        peopleSet.add(pid);
+        namedById[pid] = r.read<int>('is_named') != 0;
+      }
+    }
+    final people = peopleSet.toList()..sort();
     cap = effectiveMemberCap(people.length, cap: cap, binaryF16: binaryF16);
     final libraryModel = await activeEmbeddingModel(_db, kind);
     final out = <GroupingModel>[];
     final slice = Stopwatch()..start();
     for (final pid in people) {
+      final seed = seeds[pid];
       final rows = await _db
           .customSelect(
             "SELECT id, quality_score, embedding, glint_embedding, glint_model_id, EXISTS (SELECT 1 FROM face_confirmations c "
@@ -327,9 +348,12 @@ class GroupingInputs {
       }
       final isVerified =
           kind == 'person' &&
-          ((namedById[pid] ?? false) || confirmed.length >= 3);
+          ((namedById[pid] ?? false) || confirmed.length >= 3 || seed != null);
+      final seedSig = seed == null
+          ? '0'
+          : '1:${seed.count}:${seed.members.length}:${seed.membersV2?.length ?? 0}';
       final signature =
-          '$cap:${rows.length}:$idSum:$maxId:$revisions:$v2Count:$isVerified:${Object.hashAllUnordered(confirmed)}';
+          '$cap:${rows.length}:$idSum:$maxId:$revisions:$v2Count:$isVerified:$seedSig:${Object.hashAllUnordered(confirmed)}';
       final cached = _modelCache[pid];
       if (cached != null && cached.$1 == signature) {
         out.add(cached.$2);
@@ -356,7 +380,33 @@ class GroupingInputs {
           }
         }
       }
-      if (faces.isEmpty) continue;
+      if (faces.isEmpty) {
+        if (seed == null || seed.proto.length != _dim) continue;
+        final seedModel = GroupingModel(
+          pid: pid,
+          proto: seed.proto,
+          members: seed.members.take(cap).toList(),
+          count: seed.count,
+          protoV2: kind == 'person' ? seed.protoV2 : null,
+          membersV2: kind == 'person'
+              ? seed.membersV2?.take(cap).toList()
+              : null,
+          verified: isVerified,
+        );
+        _modelCache[pid] = (signature, seedModel);
+        out.add(seedModel);
+        continue;
+      }
+      if (seed != null && faces.length < 5 && seed.proto.length == _dim) {
+        for (final m in seed.members) {
+          if (m.length == _dim) faces.add(FaceVector(m, 0.85));
+        }
+        if (kind == 'person' && seed.membersV2 != null) {
+          for (final m in seed.membersV2!) {
+            if (m.length == embeddingDim) facesV2.add(FaceVector(m, 0.85));
+          }
+        }
+      }
       final trimFloor = isVerified ? 0.22 : 0.30;
       final v1Model = robustPersonModel(
         pid,

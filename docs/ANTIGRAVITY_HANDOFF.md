@@ -1,5 +1,30 @@
 # Antigravity handoff — 2026-10-19
 
+## Clean Rescan From Scratch (Keep Named People & Characters) — 2026-12-12
+
+- **User request:** Implement the **Clean rescan from scratch** flow (Tasks 4.2 & 5.1 of [docs/plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md](plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md)) so the user can wipe all stale detections and provisional clusters and rescan the entire library from scratch without losing named people, named characters, groups, LoRAs, datasets, studio results, tattoos (`body_marks`), outfit/pose categories, or confirmed face/body anchors.
+- **Changes made (uncommitted on `main`; Drift schema stays v24; PC backend & OpenAPI untouched; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, live server, and phone/APK untouched):**
+  - `mobile/lib/domain/scan/clean_rescan_service.dart` (new): implemented `CleanRescanService`, `CleanRescanPreview`, `CleanRescanSeed`, and `CleanRescanAnchor` persisted in `settings['clean_rescan.*']` and `FileStore` `avatar_seed/<personId>.jpg`. Snapshots Golden Seed embeddings (`buffalo_l` + `glintr100@1` / `ccip`), avatar cover crops, and confirmed face/manual body anchors; atomically wipes derived/detection tables and unpreserved provisional persons while keeping named identities and asset-referenced persons; resets all non-AI `media` rows to `pending`; clears `EmbeddingIndex` and invalidates collector/body-matcher caches; removes only `faces/` and `bodies/` crop folders; re-attaches confirmed anchors via `applyAnchorsForMedia(...)`; and retires seed state via `complete(...)`.
+  - `mobile/lib/data/index/embedding_index.dart` & `mobile/lib/data/index/index_loader.dart`: added `clear()` to `EmbeddingIndex`, `EmbeddingMatrix`, `InMemoryEmbeddingIndex`, `IsolateEmbeddingIndex`, and `LazyEmbeddingIndex`.
+  - `mobile/lib/data/repositories/library_repository.dart`: skipped `.json` sidecar ingestion in `syncAssets(...)` while `CleanRescanService.isActive(_db)` is true so stale sidecars never short-circuit a clean rescan.
+  - `mobile/lib/domain/scan/photo_result_store.dart`: called `CleanRescanService.applyAnchorsForMedia(...)` after `KindOverrideStore.applyTargets(...)` to snap confirmed face and manual body anchors back immediately as media rescans.
+  - `mobile/lib/domain/grouping/grouping_inputs.dart`: loaded `CleanRescanService.loadSeeds(...)` in `models(...)` — emitting Golden Seed models when a preserved identity has 0 fresh faces, blending seed + fresh members while `1..4` fresh faces exist, and switching to pure fresh faces at `>= 5` fresh faces (with seed signature included in `_modelCache`).
+  - `mobile/lib/data/repositories/people_repository.dart`: added third `COALESCE` fallback `(SELECT value FROM settings WHERE key = 'clean_rescan.avatar.' || p.id)` in `_personSql` and added `_db.settings` to `readsFrom`.
+  - `mobile/lib/domain/storage/storage_sweeper.dart`: protected `body_marks.patch_path` and `clean_rescan.avatar.%` in `referencedPaths()`.
+  - `mobile/lib/data/repositories/app_settings.dart`: included `clean_rescan.` keys in `SettingKeys.isBackedUp`.
+  - `mobile/lib/domain/scan/scan_engine.dart`: automatically runs final `_grouping.rebuild()` and `CleanRescanService.complete(...)` when a full scan finishes with 0 remaining `pending`/`scanning`/`failed` non-AI media while clean rescan is active.
+  - `mobile/lib/library_providers.dart`: registered `cleanRescanServiceProvider` and `cleanRescanActiveProvider`.
+  - `mobile/lib/features/settings/sections/maintenance_section.dart`: added **Clean rescan from scratch** (`settings-clean-rescan-library`) inside **Repair grouping** (`_chooseGroupingRepair`), confirmation dialog with exact preview counts, **Back up first** shortcut (`Routes.settingsBackup`), PC-online/media guard, `PcTaskQueue` integration (`PcTaskKind.scan`), and active-progress banner/resume handling.
+  - `mobile/lib/l10n/app_en.arb` + regenerated `app_localizations*.dart` (`flutter gen-l10n`): added 11 `cleanRescan*` strings.
+  - **Tests added:**
+    - `mobile/test/domain/clean_rescan_service_test.dart`: end-to-end test covering preview counts, preservation of named people/characters/tattoos/studio media, wiping stale detections & provisional clusters, avatar seed fallback, sweeper & backup protection, Golden Seed emission in `GroupingInputs`, confirmed anchor re-attachment, and `complete(...)` cleanup.
+    - `mobile/test/features/clean_rescan_ui_test.dart`: 2 widget tests covering preview dialog counts + prepare/enqueue flow and offline-PC button disable guard.
+- **Verification actually run (2026-12-12):**
+  - `flutter gen-l10n`: **passed** (exit 0).
+  - `flutter analyze --no-pub` on all 14 touched/created Dart files: **No issues found!**.
+  - `flutter test --no-pub -j 2 test/domain/clean_rescan_service_test.dart test/features/clean_rescan_ui_test.dart test/domain/storage_sweeper_test.dart test/domain/grouping_runner_test.dart test/data/library_repository_test.dart test/features/scan_and_settings_test.dart test/domain/pc_task_queue_test.dart`: **103/103 passed**.
+- **Known baseline & remaining work:** Pre-existing unrelated baseline failures (`the app/test_undress.py` 7 CPU failures, `mobile/test/domain/scan_engine_test.dart` 2 timing failures, 11 pre-existing unrelated Flutter UI widget-test failures) were not rerun and remain untouched. Phases 1–3 (PC ONNX accuracy upgrades) and Task 4.1 (`VerifiedBodyMatcher` / `ExposedMatcher` threshold calibration) from the 2026-12-10 plan remain unimplemented. Rebuild and install the release APK (`flutter build apk --release`), take an encrypted backup first, and run **Settings → Maintenance & diagnostics → Grouping → Repair grouping → Clean rescan from scratch** on the phone.
+
 ## Clean Mix-ups (`PuritySplitScreen`): Pick Specific Photos from Intruder Groups & Outliers — 2026-12-12
 
 - **User request:** Add the same partial photo-picking capability to **Clean Mix-ups** (`PuritySplitScreen`) so users can act on a selected subset of faces inside a mix-up group or outliers list instead of the whole group.

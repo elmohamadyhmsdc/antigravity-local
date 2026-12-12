@@ -2192,6 +2192,50 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryIdentityRepairDone => 'Library repair complete';
 
   @override
+  String get cleanRescanTitle => 'Clean rescan from scratch';
+
+  @override
+  String get cleanRescanContinueTitle => 'Continue clean rescan';
+
+  @override
+  String get cleanRescanHint =>
+      'Re-detect all faces and bodies while keeping all named people, characters, groups, LoRAs, and tattoos.';
+
+  @override
+  String get cleanRescanActiveBanner =>
+      'Clean rescan is in progress. Named people & character seeds stay active until every item finishes.';
+
+  @override
+  String get cleanRescanConfirmTitle => 'Clean rescan from scratch?';
+
+  @override
+  String cleanRescanConfirmBody(
+    int namedPeople,
+    int namedCharacters,
+    int confirmedAnchors,
+    int totalMedia,
+  ) {
+    return 'This will preserve $namedPeople named people, $namedCharacters named characters, and $confirmedAnchors confirmed anchors, then clear old boxes and provisional groups and rescan $totalMedia items from scratch. Original files, groups, LoRAs, datasets, and tattoos are kept.';
+  }
+
+  @override
+  String get cleanRescanNeedsPc =>
+      'Connect to your PC before starting a clean rescan.';
+
+  @override
+  String get cleanRescanNoMedia => 'No scanned library items found to rescan.';
+
+  @override
+  String get cleanRescanBackupFirst => 'Back up first';
+
+  @override
+  String get cleanRescanConfirmAction => 'Clean & rescan';
+
+  @override
+  String get cleanRescanStarted =>
+      'Clean rescan started. Named people & characters are preserved.';
+
+  @override
   String get faceRefreshTitle => 'Quick faces-only scan';
 
   @override

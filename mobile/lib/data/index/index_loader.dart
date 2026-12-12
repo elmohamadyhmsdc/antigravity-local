@@ -70,6 +70,9 @@ class LazyEmbeddingIndex implements EmbeddingIndex {
   @override
   Future<int> size() async => (await _ready).size();
 
+  @override
+  Future<void> clear() => reload();
+
   /// Throws the loaded index away: it is rebuilt from the database on next use (after a restore).
   Future<void> reload() async {
     final old = _inner;

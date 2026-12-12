@@ -12,6 +12,7 @@ import 'face_refresh.dart';
 import 'video_scan_coverage.dart';
 import '../../domain/organization/sidecar_ingestion_service.dart';
 import '../../domain/organization/sidecar_storage.dart';
+import '../../domain/scan/clean_rescan_service.dart';
 
 /// Bump when what a scan extracts changes, so older results are redone.
 /// 3: characters get pose keypoints, body extent/outline and the people's face-body pairing;
@@ -273,6 +274,7 @@ class LibraryRepository {
                   .get())
             move.assetId,
         };
+        final cleanRescanActive = await CleanRescanService.isActive(_db);
         for (final incoming in chunk) {
           final previous = known[incoming.id];
           if (previous != null &&
@@ -297,7 +299,8 @@ class LibraryRepository {
             unchanged++;
             continue;
           }
-          if (ingestionService != null &&
+          if (!cleanRescanActive &&
+              ingestionService != null &&
               !incoming.studioGenerated &&
               assetPaths != null &&
               assetPaths.containsKey(incoming.id)) {

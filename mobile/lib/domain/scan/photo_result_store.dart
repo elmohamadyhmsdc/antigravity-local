@@ -22,6 +22,7 @@ import '../sensitive/sensitive_policy.dart';
 import '../sensitive/embedding_backfill.dart' show bodyEmbeddingModelVersion;
 import 'drawn_faces.dart';
 import 'body_face_links.dart';
+import 'clean_rescan_service.dart';
 import 'scan_math.dart';
 import 'video_tracks.dart';
 import '../geometry/outline.dart';
@@ -805,6 +806,14 @@ class PhotoResultStore {
       await KindOverrideStore(
         _db,
       ).applyTargets(media, frameNumber: frameNumber, timestampMs: timestampMs);
+      // During a clean rescan, snap confirmed face & manual body anchors back immediately.
+      await CleanRescanService.applyAnchorsForMedia(
+        _db,
+        media,
+        frameNumber: frameNumber,
+        timestampMs: timestampMs,
+        now: now,
+      );
       if (frameNumber == null) {
         // A new pose/body pass invalidates automatic equipment associations.
         // User corrections and removals survive the next recognition pass.

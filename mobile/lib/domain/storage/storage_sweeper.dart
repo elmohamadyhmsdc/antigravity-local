@@ -131,6 +131,12 @@ class StorageSweeper {
     await column('SELECT path FROM dataset_items');
     await column('SELECT path, original_path FROM results');
     await column('SELECT path FROM loras');
+    await column(
+      'SELECT patch_path FROM body_marks WHERE patch_path IS NOT NULL',
+    );
+    await column(
+      "SELECT value FROM settings WHERE key LIKE 'clean_rescan.avatar.%'",
+    );
     out.addAll(await DfmRepository(db, files).referencedPaths());
     // A paused/failed/running job still needs its staged inputs (it resumes from them).
     for (final row

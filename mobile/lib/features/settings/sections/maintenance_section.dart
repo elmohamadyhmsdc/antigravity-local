@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,7 @@ import '../../../core/router.dart';
 import '../../../data/repositories/app_settings.dart';
 import '../../../data/repositories/insights_repository.dart';
 import '../../../domain/cleanup/background_faces.dart';
+import '../../../domain/queue/pc_task_queue.dart';
 import '../../../domain/scan/scan_state.dart';
 import '../../../providers.dart';
 import '../../../ui/actions/action_section.dart';
@@ -37,7 +40,7 @@ final _faceRefreshRequestedProvider = StreamProvider.autoDispose<bool>(
   (ref) => ref.watch(libraryRepositoryProvider).faceRefresh.watchRequested(),
 );
 
-enum _GroupingRepairAction { rebuild, rescan }
+enum _GroupingRepairAction { rebuild, rescan, cleanRescan }
 
 class MaintenanceSection extends ConsumerStatefulWidget {
   const MaintenanceSection({
@@ -69,6 +72,8 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
           final repairRequested =
               ref.watch(_libraryRepairRequestedProvider).value ?? false;
           final repairWaiting = repairRequested && scanning;
+          final cleanRescanActive =
+              ref.watch(cleanRescanActiveProvider).value ?? false;
           return SheetScaffold(
             title: l10n.groupingRepairTitle,
             child: Column(
@@ -106,6 +111,24 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
                           _GroupingRepairAction.rescan,
                         ),
                 ),
+                ListTile(
+                  key: const Key('settings-clean-rescan-library'),
+                  leading: const Icon(Icons.cleaning_services_outlined),
+                  title: Text(
+                    cleanRescanActive
+                        ? l10n.cleanRescanContinueTitle
+                        : l10n.cleanRescanTitle,
+                  ),
+                  subtitle: Text(
+                    cleanRescanActive
+                        ? l10n.cleanRescanActiveBanner
+                        : l10n.cleanRescanHint,
+                  ),
+                  onTap: () => Navigator.pop(
+                    context,
+                    _GroupingRepairAction.cleanRescan,
+                  ),
+                ),
               ],
             ),
           );
@@ -127,8 +150,144 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
         final repairRequested =
             ref.read(_libraryRepairRequestedProvider).value ?? false;
         await _requestLibraryScan(resume: repairRequested);
+      case _GroupingRepairAction.cleanRescan:
+        await _confirmAndStartCleanRescan();
       case null:
         return;
+    }
+  }
+
+  Future<void> _confirmAndStartCleanRescan() async {
+    final l10n = AppLocalizations.of(context);
+    final cleanActive = ref.read(cleanRescanActiveProvider).value ?? false;
+    final pcReady = ref.read(serverStatusProvider).value is ServerReady;
+    if (cleanActive) {
+      if (!pcReady) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(l10n.cleanRescanNeedsPc)));
+        }
+        return;
+      }
+      setState(() => _requestingLibraryScan = true);
+      try {
+        await ref
+            .read(pcTaskQueueProvider)
+            .enqueue(PcTaskKind.scan, enumerateScan: false);
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(l10n.cleanRescanStarted)));
+        }
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(l10n.scanError('$error'))));
+        }
+      } finally {
+        if (mounted) setState(() => _requestingLibraryScan = false);
+      }
+      return;
+    }
+
+    final service = ref.read(cleanRescanServiceProvider);
+    final queueState = ref.read(pcTaskQueueProvider).state;
+    final running =
+        ref.read(scanProgressProvider).value?.isActive == true ||
+        queueState.current != null ||
+        queueState.queued.isNotEmpty;
+    final preview = await service.preview(hasRunningWork: running);
+    if (!mounted) return;
+
+    final canStart = pcReady && preview.totalMedia > 0;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          title: Text(l10n.cleanRescanConfirmTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.cleanRescanConfirmBody(
+                  preview.namedPeople,
+                  preview.namedCharacters,
+                  preview.confirmedAnchors,
+                  preview.totalMedia,
+                ),
+              ),
+              if (!pcReady) ...[
+                const SizedBox(height: 12),
+                Text(
+                  l10n.cleanRescanNeedsPc,
+                  style: TextStyle(color: colors.error),
+                ),
+              ] else if (preview.totalMedia == 0) ...[
+                const SizedBox(height: 12),
+                Text(
+                  l10n.cleanRescanNoMedia,
+                  style: TextStyle(color: colors.error),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.cancel),
+            ),
+            TextButton(
+              key: const Key('clean-rescan-backup-first'),
+              onPressed: () => Navigator.pop(dialogContext, 'backup'),
+              child: Text(l10n.cleanRescanBackupFirst),
+            ),
+            FilledButton(
+              key: const Key('clean-rescan-confirm'),
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.error,
+                foregroundColor: colors.onError,
+              ),
+              onPressed: canStart
+                  ? () => Navigator.pop(dialogContext, 'confirm')
+                  : null,
+              child: Text(l10n.cleanRescanConfirmAction),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted) return;
+    if (choice == 'backup') {
+      unawaited(context.push(Routes.settingsBackup));
+      return;
+    }
+    if (choice != 'confirm') return;
+
+    setState(() => _requestingLibraryScan = true);
+    try {
+      final queue = ref.read(pcTaskQueueProvider);
+      await queue.pauseCurrent();
+      await queue.clearQueued();
+      await ref.read(scanEngineProvider).pauseAndWait();
+      await service.prepareCleanRescan();
+      await queue.enqueue(PcTaskKind.scan, enumerateScan: true);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.cleanRescanStarted)));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.scanError('$error'))));
+      }
+    } finally {
+      if (mounted) setState(() => _requestingLibraryScan = false);
     }
   }
 
@@ -188,6 +347,8 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
         ref.watch(_libraryRepairRequestedProvider).value ?? false;
     final faceRefreshRequested =
         ref.watch(_faceRefreshRequestedProvider).value ?? false;
+    final cleanRescanActive =
+        ref.watch(cleanRescanActiveProvider).value ?? false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -220,7 +381,9 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
               leading: const Icon(Icons.auto_fix_high_outlined),
               title: Text(l10n.groupingRepairTitle),
               subtitle: Text(
-                !repairRequested
+                cleanRescanActive
+                    ? l10n.cleanRescanActiveBanner
+                    : !repairRequested
                     ? (sorting ? l10n.sorting : l10n.groupingRepairHint)
                     : progress.isActive
                     ? l10n.libraryIdentityRepairQueued

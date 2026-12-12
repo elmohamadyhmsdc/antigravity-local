@@ -148,7 +148,8 @@ class PeopleRepository {
       COALESCE(
         (SELECT crop_path FROM faces WHERE id = p.avatar_face_id AND person_id = p.id AND hidden = 0),
         (SELECT crop_path FROM faces WHERE person_id = p.id AND crop_path IS NOT NULL AND hidden = 0
-           ORDER BY quality_score DESC LIMIT 1)
+           ORDER BY quality_score DESC LIMIT 1),
+        (SELECT value FROM settings WHERE key = 'clean_rescan.avatar.' || p.id)
       ) AS avatar_crop
     FROM persons p
   ''';
@@ -172,7 +173,7 @@ class PeopleRepository {
   Stream<List<PersonSummary>> watchIdentities() => _db
       .customSelect(
         '$_personSql ORDER BY face_count DESC, p.id',
-        readsFrom: {_db.persons, _db.faces, _db.identityGroups},
+        readsFrom: {_db.persons, _db.faces, _db.identityGroups, _db.settings},
       )
       .watch()
       .map((rows) => rows.map(_person).toList());
@@ -181,7 +182,12 @@ class PeopleRepository {
       (await _db
               .customSelect(
                 '$_personSql ORDER BY face_count DESC, p.id',
-                readsFrom: {_db.persons, _db.faces, _db.identityGroups},
+                readsFrom: {
+                  _db.persons,
+                  _db.faces,
+                  _db.identityGroups,
+                  _db.settings,
+                },
               )
               .get())
           .map(_person)
@@ -191,7 +197,7 @@ class PeopleRepository {
       .customSelect(
         '$_personSql WHERE p.kind = ? ORDER BY face_count DESC, p.id',
         variables: [Variable.withString(kind)],
-        readsFrom: {_db.persons, _db.faces, _db.identityGroups},
+        readsFrom: {_db.persons, _db.faces, _db.identityGroups, _db.settings},
       )
       .watch()
       .map((rows) => rows.map(_person).toList());
@@ -201,7 +207,12 @@ class PeopleRepository {
               .customSelect(
                 '$_personSql WHERE p.kind = ? ORDER BY face_count DESC, p.id',
                 variables: [Variable.withString(kind)],
-                readsFrom: {_db.persons, _db.faces, _db.identityGroups},
+                readsFrom: {
+                  _db.persons,
+                  _db.faces,
+                  _db.identityGroups,
+                  _db.settings,
+                },
               )
               .get())
           .map(_person)
@@ -211,7 +222,7 @@ class PeopleRepository {
       .customSelect(
         '$_personSql WHERE p.id = ?',
         variables: [Variable.withInt(id)],
-        readsFrom: {_db.persons, _db.faces, _db.identityGroups},
+        readsFrom: {_db.persons, _db.faces, _db.identityGroups, _db.settings},
       )
       .watch()
       .map((rows) => rows.isEmpty ? null : _person(rows.first));
@@ -219,7 +230,7 @@ class PeopleRepository {
   Selectable<QueryRow> _peopleByIdsQuery(Iterable<int> ids) => _db.customSelect(
     '$_personSql WHERE p.id IN (SELECT value FROM json_each(?))',
     variables: [Variable.withString(jsonEncode(ids.toList()))],
-    readsFrom: {_db.persons, _db.faces, _db.identityGroups},
+    readsFrom: {_db.persons, _db.faces, _db.identityGroups, _db.settings},
   );
 
   Stream<Map<int, PersonSummary>> watchPeopleByIds(Iterable<int> ids) =>

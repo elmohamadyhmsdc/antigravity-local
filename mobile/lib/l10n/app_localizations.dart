@@ -3334,6 +3334,77 @@ abstract class AppLocalizations {
   /// **'Library repair complete'**
   String get libraryIdentityRepairDone;
 
+  /// No description provided for @cleanRescanTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean rescan from scratch'**
+  String get cleanRescanTitle;
+
+  /// No description provided for @cleanRescanContinueTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue clean rescan'**
+  String get cleanRescanContinueTitle;
+
+  /// No description provided for @cleanRescanHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-detect all faces and bodies while keeping all named people, characters, groups, LoRAs, and tattoos.'**
+  String get cleanRescanHint;
+
+  /// No description provided for @cleanRescanActiveBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean rescan is in progress. Named people & character seeds stay active until every item finishes.'**
+  String get cleanRescanActiveBanner;
+
+  /// No description provided for @cleanRescanConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean rescan from scratch?'**
+  String get cleanRescanConfirmTitle;
+
+  /// No description provided for @cleanRescanConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This will preserve {namedPeople} named people, {namedCharacters} named characters, and {confirmedAnchors} confirmed anchors, then clear old boxes and provisional groups and rescan {totalMedia} items from scratch. Original files, groups, LoRAs, datasets, and tattoos are kept.'**
+  String cleanRescanConfirmBody(
+    int namedPeople,
+    int namedCharacters,
+    int confirmedAnchors,
+    int totalMedia,
+  );
+
+  /// No description provided for @cleanRescanNeedsPc.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your PC before starting a clean rescan.'**
+  String get cleanRescanNeedsPc;
+
+  /// No description provided for @cleanRescanNoMedia.
+  ///
+  /// In en, this message translates to:
+  /// **'No scanned library items found to rescan.'**
+  String get cleanRescanNoMedia;
+
+  /// No description provided for @cleanRescanBackupFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up first'**
+  String get cleanRescanBackupFirst;
+
+  /// No description provided for @cleanRescanConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean & rescan'**
+  String get cleanRescanConfirmAction;
+
+  /// No description provided for @cleanRescanStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean rescan started. Named people & characters are preserved.'**
+  String get cleanRescanStarted;
+
   /// No description provided for @faceRefreshTitle.
   ///
   /// In en, this message translates to:

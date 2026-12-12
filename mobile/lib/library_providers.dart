@@ -48,6 +48,7 @@ import 'domain/grouping/grouping_runner.dart';
 import 'domain/grouping/magic_organize.dart';
 import 'domain/grouping/person_collector_service.dart';
 import 'domain/grouping/verified_body_matcher.dart';
+import 'domain/scan/clean_rescan_service.dart';
 import 'domain/scan/drawn_face_sweep.dart';
 import 'domain/scan/glint_backfill.dart';
 import 'domain/scan/outline_backfill.dart';
@@ -1072,6 +1073,22 @@ final personCollectorServiceProvider = Provider<PersonCollectorService>(
 
 final verifiedBodyMatcherProvider = Provider<VerifiedBodyMatcher>(
   (ref) => VerifiedBodyMatcher(ref.watch(databaseProvider)),
+);
+
+final cleanRescanServiceProvider = Provider<CleanRescanService>(
+  (ref) => CleanRescanService(
+    ref.watch(databaseProvider),
+    ref.watch(fileStoreProvider),
+    index: ref.watch(embeddingIndexProvider),
+    onCachesInvalidated: () {
+      ref.read(personCollectorServiceProvider).invalidateCache();
+      ref.read(verifiedBodyMatcherProvider).invalidateCache();
+    },
+  ),
+);
+
+final cleanRescanActiveProvider = StreamProvider<bool>(
+  (ref) => CleanRescanService.watchActive(ref.watch(databaseProvider)),
 );
 
 /// One-tap all-in-one library cleanup + dual-model rebuild + focus mode.
