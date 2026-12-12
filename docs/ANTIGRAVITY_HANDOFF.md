@@ -10,6 +10,22 @@
   - `flutter analyze --no-pub lib/features/people/purity_split_screen.dart test/features/purity_split_screen_test.dart`: **No issues found!**.
   - `flutter test --no-pub test/features/purity_split_screen_test.dart`: **3/3 passed**.
 
+## Fix: Person Suggestions ("Is this {name}?" / "Add selected") Silently Skipping Confirmed Photos — 2026-12-12
+
+- **Diagnosis (Secure Folder phone `R58R30QA3KZ`, User 150, `com.antigravity.antigravity_mobile` — logs & package metadata only; zero photos, videos, or user data accessed):**
+  - Logcat for PIDs `24232`, `18803`, and `24237` showed zero Dart exceptions, SQLite errors, or crashes during the user's confirm/add-selected taps, confirming a silent no-op in Dart/SQL logic.
+  - Traced to `ReviewRepository.answerAlbum(...)` (`mobile/lib/data/repositories/review_repository.dart`), which backs `AlbumReviewScreen` (`"Is this {name}?"` -> **`Add selected`**, opened from a person's Suggestions tab `"{N} faces may be {name}"` or the top suggestion banner):
+    1. **Silent `faceConflictWithPerson` drop:** `plan_applier.dart` refuses to auto-assign a second face on a photo/video frame where the same person already has a face (collages, mirror reflections, repeated detection boxes, multi-face frames), leaving it in `review_matches`. `matches()` displays that suggestion in `AlbumReviewScreen`, but `answerAlbum()` re-checked `else if (!row.read<bool>('conflicts'))` and silently skipped `_people.assignFaces(...)`, returning `(added: 0, rejected: 0)` and leaving the suggestion stuck forever (unlike `answerMatchBatch()`, which trusts explicit user confirmation).
+    2. **Missing video track expansion:** `matches()` and `bodyLinks()` collapse video tracks to one representative face/body per `track_id`, but `answerAlbum()` only updated the single representative ID instead of calling `expandTracks(...)` / `_expandBodyTrack(...)`, causing remaining track detections to immediately reappear.
+    3. **Locked-person manual confirmation block:** `_bodyLinkCandidates` still shows body link suggestions on a locked person (`grouping_locked = 1`), yet `answerAlbum()` returned `(added: 0, rejected: 0)` whenever `person.groupingLocked` was true, contradicting `lockedNote` ("Manual corrections remain available").
+- **Changes made (uncommitted on `main`; Drift schema stays v24; PC backend & OpenAPI untouched; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, live server, and phone/APK untouched):**
+  - `mobile/lib/data/repositories/review_repository.dart`: updated `answerAlbum(...)` to honor explicit manual face confirmations without blocking on `faceConflictWithPerson`, expand video face/body tracks via `expandTracks(...)` and `_expandBodyTrack(...)` (matching `answerMatchBatch` / `acceptBodyLink`), and allow explicit manual confirmations even when `person.groupingLocked` is true.
+  - `mobile/test/data/review_backlog_test.dart`: added 3 regression tests (`answerAlbum adds a confirmed face even when the person already appears in the same photo`, `answerAlbum resolves all unassigned faces on the same video track`, `answerAlbum still honors explicit manual body confirmation on a locked person`).
+- **Verification actually run (2026-12-12):**
+  - `flutter analyze --no-pub lib/data/repositories/review_repository.dart test/data/review_backlog_test.dart`: **No issues found!**.
+  - `flutter test --no-pub test/data/review_backlog_test.dart test/features/review_test.dart`: **33/33 passed** (15/15 in `review_backlog_test.dart` including the 3 new tests which failed before the fix, 18/18 in `review_test.dart`).
+- **Known baseline & remaining work:** Pre-existing unrelated baseline failures (`the app/test_undress.py` 7 CPU failures, `mobile/test/domain/scan_engine_test.dart` 2 timing failures, 11 pre-existing unrelated Flutter UI widget-test failures) were not rerun and remain untouched. Rebuild and install the release APK (`flutter build apk --release`) to apply this fix on the Secure Folder phone.
+
 ## Smart Collect Merge Radar: Pick Specific Photos from Mixed Clusters — 2026-12-12
 
 - **User request:** In Smart Collect's **Merge Radar**, suggested unnamed clusters are often mixed across multiple people; allow picking and moving only specific matching photos/faces from a Merge Radar cluster instead of having to merge the entire cluster.

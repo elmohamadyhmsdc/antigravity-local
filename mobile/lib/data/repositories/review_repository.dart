@@ -1050,31 +1050,54 @@ class ReviewRepository {
     required Set<int> excludedBodies,
   }) => _db.transaction(() async {
     final person = await _people.person(personId);
-    if (person == null ||
-        person.kind != kind ||
-        person.hidden ||
-        person.groupingLocked) {
+    if (person == null || person.kind != kind || person.hidden) {
       return (added: 0, rejected: 0);
     }
     var added = 0, rejected = 0;
-    final eligible = await _availableForReview(faceIds.toSet(), personId);
-    for (final id in eligible) {
-      final row = await _db
-          .customSelect(
-            '''
-        SELECT ${faceConflictWithPerson('m.face_id', 'm.person_id')} AS conflicts
-        FROM review_matches m WHERE m.face_id = ? AND m.person_id = ?
-      ''',
-            variables: [Variable.withInt(id), Variable.withInt(personId)],
-          )
-          .getSingleOrNull();
-      if (row == null) continue;
-      if (excludedFaces.contains(id)) {
-        await _people.rejectFaces([id], fromPersonId: personId);
-        rejected++;
-      } else if (!row.read<bool>('conflicts')) {
-        await _people.assignFaces([id], personId);
-        added++;
+    if (faceIds.isNotEmpty) {
+      final requested = await _availableForReview(faceIds.toSet(), personId);
+      final matched = <int>{};
+      final reqList = requested.toList();
+      for (var i = 0; i < reqList.length; i += 500) {
+        final chunk = reqList.sublist(i, math.min(i + 500, reqList.length));
+        final placeholders = List.filled(chunk.length, '?').join(',');
+        final rows = await _db
+            .customSelect(
+              'SELECT face_id FROM review_matches '
+              'WHERE person_id = ? AND face_id IN ($placeholders)',
+              variables: [
+                Variable.withInt(personId),
+                for (final id in chunk) Variable.withInt(id),
+              ],
+              readsFrom: {_db.reviewMatches},
+            )
+            .get();
+        for (final row in rows) {
+          matched.add(row.read<int>('face_id'));
+        }
+      }
+      final skipped = matched.intersection(excludedFaces);
+      final selected = matched.difference(skipped);
+      final rejectIds = (await expandTracks(
+        skipped,
+      )).toSet().difference(selected);
+      final keepIds = (await expandTracks(
+        selected,
+        notRejectedBy: personId,
+      )).toSet().difference(rejectIds);
+      final eligible = await _availableForReview({
+        ...keepIds,
+        ...rejectIds,
+      }, personId);
+      final keep = eligible.intersection(keepIds);
+      final reject = eligible.intersection(rejectIds);
+      if (reject.isNotEmpty) {
+        await _people.rejectFaces(reject, fromPersonId: personId);
+        rejected += reject.length;
+      }
+      if (keep.isNotEmpty) {
+        await _people.assignFaces(keep, personId);
+        added += keep.length;
       }
     }
     if (bodyIds.isNotEmpty) {
@@ -1087,18 +1110,25 @@ class ReviewRepository {
       )) {
         final id = suggestion.bodyId;
         if (excludedBodies.contains(id)) {
-          await _people.rejectBody(id, personId: personId);
-          rejected++;
+          for (final trackBodyId in await _expandBodyTrack(id, null)) {
+            await _people.rejectBody(trackBodyId, personId: personId);
+            rejected++;
+          }
         } else {
-          final conflict = await _db
-              .customSelect(
-                'SELECT ${bodyConflictWithPerson('?1', '?2')} AS conflicts',
-                variables: [Variable.withInt(id), Variable.withInt(personId)],
-              )
-              .getSingle();
-          if (conflict.read<bool>('conflicts')) continue;
-          await _people.linkBody(id, personId);
-          added++;
+          for (final trackBodyId in await _expandBodyTrack(id, personId)) {
+            final conflict = await _db
+                .customSelect(
+                  'SELECT ${bodyConflictWithPerson('?1', '?2')} AS conflicts',
+                  variables: [
+                    Variable.withInt(trackBodyId),
+                    Variable.withInt(personId),
+                  ],
+                )
+                .getSingle();
+            if (conflict.read<bool>('conflicts')) continue;
+            await _people.linkBody(trackBodyId, personId);
+            added++;
+          }
         }
       }
     }

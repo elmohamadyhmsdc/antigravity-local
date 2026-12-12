@@ -504,5 +504,116 @@ void main() {
         );
       },
     );
+
+    test(
+      'answerAlbum adds a confirmed face even when the person already appears in the same photo',
+      () async {
+        final person = await seedPerson(db);
+        final media = await seedMedia(db);
+        await seedFace(db, personId: person, mediaId: media, seed: 1);
+        final secondFace = await seedFace(db, mediaId: media, seed: 2);
+        await match(secondFace, person, .82);
+
+        expect((await review.matchesFor(person)).single.faceId, secondFace);
+
+        final result = await review.answerAlbum(
+          personId: person,
+          faceIds: [secondFace],
+          excludedFaces: const {},
+          bodyIds: const [],
+          excludedBodies: const {},
+        );
+
+        expect(result, (added: 1, rejected: 0));
+        final saved = await (db.select(
+          db.faces,
+        )..where((f) => f.id.equals(secondFace))).getSingle();
+        expect(saved.personId, person);
+        expect(await review.matchesFor(person), isEmpty);
+      },
+    );
+
+    test(
+      'answerAlbum resolves all unassigned faces on the same video track',
+      () async {
+        final person = await seedPerson(db);
+        final f1 = await seedFace(db, seed: 1);
+        final f2 = await seedFace(db, seed: 2);
+        for (final id in [f1, f2]) {
+          await (db.update(db.faces)..where((f) => f.id.equals(id))).write(
+            const FacesCompanion(trackId: Value(300)),
+          );
+          await match(id, person, .80);
+        }
+
+        expect((await review.matchesFor(person)).single.faceId, f1);
+
+        final result = await review.answerAlbum(
+          personId: person,
+          faceIds: [f1],
+          excludedFaces: const {},
+          bodyIds: const [],
+          excludedBodies: const {},
+        );
+
+        expect(result.added, 2);
+        expect(result.rejected, 0);
+        final rows = await db.select(db.faces).get();
+        expect(rows.every((f) => f.personId == person), isTrue);
+        expect(await review.matchesFor(person), isEmpty);
+      },
+    );
+
+    test(
+      'answerAlbum still honors explicit manual body confirmation on a locked person',
+      () async {
+        final person = await seedPerson(db);
+        await people.setPersonFlags([person], groupingLocked: true);
+        final media = await seedMedia(db);
+        final bodyId = await db
+            .into(db.bodies)
+            .insert(
+              BodiesCompanion.insert(
+                mediaId: Value(media),
+                bboxX: 0,
+                bboxY: 0,
+                bboxW: 1,
+                bboxH: 1,
+                score: 0.9,
+                createdAt: 1,
+              ),
+            );
+        await db
+            .into(db.reviewBodyLinks)
+            .insert(
+              ReviewBodyLinksCompanion.insert(
+                bodyId: Value(bodyId),
+                personId: person,
+                method: 'body_reid',
+                confidence: 0.85,
+              ),
+            );
+
+        expect(
+          (await review.watchBodyLinksFor(person).first).single.bodyId,
+          bodyId,
+        );
+
+        final result = await review.answerAlbum(
+          personId: person,
+          faceIds: const [],
+          excludedFaces: const {},
+          bodyIds: [bodyId],
+          excludedBodies: const {},
+        );
+
+        expect(result, (added: 1, rejected: 0));
+        final saved = await (db.select(
+          db.bodies,
+        )..where((b) => b.id.equals(bodyId))).getSingle();
+        expect(saved.personId, person);
+        expect(saved.linkMethod, 'manual');
+      },
+    );
   });
 }
