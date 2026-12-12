@@ -40,6 +40,12 @@ YOLO11_SEG_URLS = (
 YOLO11_SEG_PATH = BODY_DIR / "yolo11l-seg.onnx"
 YOLOX_PATH = BODY_DIR / "yolox_m_humanart.onnx"
 
+ANIME_HEAD_URL = (
+    "https://huggingface.co/deepghs/imgutils-models/resolve/main/head_detect/head_detect_best_s.onnx"
+)
+ANIME_HEAD_PATH = APP_DIR / "models" / "anime_head_detect.onnx"
+ANIME_FACE_PATH = APP_DIR / "models" / "anime_face_detect.onnx"
+
 DINOV2_REG_REPO = "facebook/dinov2-with-registers-small"
 DINOV2_REG_PATH = REID_DIR / "dinov2_vits14_reg4.onnx"
 DINOV2_BASE_PATH = REID_DIR / "dinov2_vits14.onnx"
@@ -271,6 +277,37 @@ def verify_dinov2_reg(
     return dest
 
 
+def verify_anime_head(path: Path) -> None:
+    import onnxruntime as ort
+    from onnx_providers import safe_session_options
+
+    sess = ort.InferenceSession(
+        str(path),
+        sess_options=safe_session_options(),
+        providers=["CPUExecutionProvider"],
+    )
+    inp = sess.get_inputs()[0]
+    dummy = np.zeros((1, 3, 640, 640), dtype=np.float32)
+    out = sess.run(None, {inp.name: dummy})[0]
+    if out.ndim != 3 or min(out.shape[1], out.shape[2]) < 5:
+        raise ValueError(f"Unexpected anime_head_detect output shape: {out.shape}")
+
+
+def download_anime_head(url: str = ANIME_HEAD_URL, dest: Path = ANIME_HEAD_PATH) -> Path:
+    if dest.is_file() and dest.stat().st_size > 5 * 1024 * 1024:
+        verify_anime_head(dest)
+        print(f"[anime-head] already installed & verified: {dest}")
+        return dest
+    part = _download_file(url, dest, "anime-head")
+    try:
+        verify_anime_head(part)
+        os.replace(part, dest)
+        print(f"[anime-head] ready: {dest} ({dest.stat().st_size / 1e6:.1f} MB)")
+        return dest
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def print_status() -> None:
     items = [
         ("Person seg (upgraded)", YOLO11_SEG_PATH),
@@ -279,6 +316,8 @@ def print_status() -> None:
         ("Pose (baseline RTMPose-m)", RTMPOSE_M_PATH),
         ("Body DINOv2-reg4 (upgraded)", DINOV2_REG_PATH),
         ("Body DINOv2 (baseline)", DINOV2_BASE_PATH),
+        ("Anime head det (upgraded)", ANIME_HEAD_PATH),
+        ("Anime face det (baseline)", ANIME_FACE_PATH),
     ]
     for label, path in items:
         if path.is_file():
@@ -296,9 +335,10 @@ def main(argv=None) -> int:
     parser.add_argument("--export-ultralytics", action="store_true", help="Export YOLO11l-seg locally via ultralytics.")
     parser.add_argument("--dinov2-reg", action="store_true", help="Export (venv_ai) or verify (venv --verify) DINOv2-reg4.")
     parser.add_argument("--verify", action="store_true", help="Verify exported DINOv2-reg4 ONNX and promote atomically.")
+    parser.add_argument("--anime-head", action="store_true", help="Download anime/cartoon head detector ONNX.")
     args = parser.parse_args(argv)
 
-    if args.status or not (args.rtmpose_l or args.yolo11_seg or args.dinov2_reg):
+    if args.status or not (args.rtmpose_l or args.yolo11_seg or args.dinov2_reg or args.anime_head):
         print_status()
         return 0
 
@@ -306,6 +346,8 @@ def main(argv=None) -> int:
         download_rtmpose_l()
     if args.yolo11_seg:
         download_yolo11_seg(url=args.url, export_ultralytics=args.export_ultralytics)
+    if args.anime_head:
+        download_anime_head()
     if args.dinov2_reg:
         if args.verify:
             verify_dinov2_reg()

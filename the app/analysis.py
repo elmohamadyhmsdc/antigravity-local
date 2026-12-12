@@ -32,6 +32,7 @@ import face_quality
 import person_linking as pl
 
 _anime_detector: Optional[Any] = None
+_anime_head_detector: Optional[Any] = None
 
 
 def get_anime_detector():
@@ -46,6 +47,20 @@ def get_anime_detector():
             except Exception:
                 _anime_detector = None
     return _anime_detector
+
+
+def get_anime_head_detector():
+    """Lazily load optional AnimeHeadDetector (side-profiles, cartoons, 3D) if model exists."""
+    global _anime_head_detector
+    if _anime_head_detector is None:
+        model_path = os.path.join(os.path.dirname(__file__), "models", "anime_head_detect.onnx")
+        if os.path.exists(model_path):
+            try:
+                from anime_detector import AnimeHeadDetector
+                _anime_head_detector = AnimeHeadDetector(model_path)
+            except Exception:
+                _anime_head_detector = None
+    return _anime_head_detector
 
 
 _ccip_embedder: Optional[Any] = None
@@ -452,9 +467,16 @@ def analyze_frame(face_app, body, img, options,
         ad = get_anime_detector()
         if ad is not None:
             try:
-                detect_anime = (ad.detect_multiscale if illustrated_source and hasattr(ad, "detect_multiscale")
-                                else ad.detect)
-                raw_anime = detect_anime(img, score_thresh=ANIME_CANDIDATE_SCORE)
+                if hasattr(ad, "detect_with_rotation"):
+                    raw_anime = ad.detect_with_rotation(
+                        img,
+                        score_thresh=ANIME_CANDIDATE_SCORE,
+                        multiscale=illustrated_source,
+                    )
+                else:
+                    detect_anime = (ad.detect_multiscale if illustrated_source and hasattr(ad, "detect_multiscale")
+                                    else ad.detect)
+                    raw_anime = detect_anime(img, score_thresh=ANIME_CANDIDATE_SCORE)
             except Exception:
                 pass
         # When both detectors agree on the region, the artwork evidence can
@@ -528,6 +550,20 @@ def analyze_frame(face_app, body, img, options,
             for i, f in drawn_faces_with_landmarks:
                 if i not in corroborated and passes[i]:
                     anime_faces.append({"bbox": f.bbox, "score": float(f.det_score)})
+            # Head-detector fallback catches side-profiles, turned heads, western cartoons, and 3D characters.
+            head_det = get_anime_head_detector()
+            if head_det is not None:
+                try:
+                    recovered_heads = head_det.recover_missing_faces(img, anime_faces)
+                    for rh in recovered_heads:
+                        hbox = np.asarray(rh["bbox"], dtype=float)
+                        if (hbox.shape == (4,) and np.isfinite(hbox).all()
+                                and _character_face_box(hbox)
+                                and kind_of(hbox, "face") != "person"
+                                and not any(overlaps_real_face(rbox, hbox) for rbox in veto_boxes)):
+                            anime_faces.append({"bbox": hbox, "score": float(rh["score"])})
+                except Exception:
+                    pass
         # A user's face correction takes precedence over the automatic evidence.
         for i, f in enumerate(faces):
             if face_kinds[i] == "character":
@@ -539,7 +575,10 @@ def analyze_frame(face_app, body, img, options,
         raise RuntimeError("Character detection requires the installed HumanArt body models.")
     if not faces_only and (options.detect_bodies or want_characters) and body is not None and body.available:
         t = time.perf_counter()
-        bodies = body.analyze(img, score_thr=options.body_score)
+        if want_characters and getattr(body, "seg_detector", None) is not None:
+            bodies = body.analyze(img, score_thr=options.body_score, prefer_seg=False)
+        else:
+            bodies = body.analyze(img, score_thr=options.body_score)
         if anime_faces:
             anime_faces = [a for a in anime_faces if kind_of(a["bbox"], "face") == "character"
                            or not any(_at_wrist_without_head(a["bbox"], b) for b in bodies)]

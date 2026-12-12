@@ -251,3 +251,96 @@ class AnimeFaceDetector:
             if not duplicate:
                 kept.append(hit)
         return kept
+
+    def detect_with_rotation(
+        self,
+        img: np.ndarray,
+        score_thresh: float = DEFAULT_CONF,
+        iou_thresh: float = DEFAULT_IOU,
+        *,
+        multiscale: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Detect anime faces upright first; if 0 hits are found, try 90°/270°/180° for lying/tilted characters."""
+        hits = (
+            self.detect_multiscale(img, score_thresh=score_thresh, iou_thresh=iou_thresh)
+            if multiscale
+            else self.detect(img, score_thresh=score_thresh, iou_thresh=iou_thresh)
+        )
+        if hits:
+            return hits
+        orig_h, orig_w = img.shape[:2]
+        rot_codes = (
+            (90, cv2.ROTATE_90_CLOCKWISE),
+            (270, cv2.ROTATE_90_COUNTERCLOCKWISE),
+            (180, cv2.ROTATE_180),
+        )
+        for angle, code in rot_codes:
+            rot_img = cv2.rotate(img, code)
+            rot_hits = self.detect(rot_img, score_thresh=score_thresh, iou_thresh=iou_thresh)
+            if not rot_hits:
+                continue
+            mapped = []
+            for h in rot_hits:
+                x1, y1, x2, y2 = [float(v) for v in h["bbox"]]
+                corners = np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], dtype=np.float32)
+                rx, ry = corners[:, 0].copy(), corners[:, 1].copy()
+                if angle == 90:
+                    ux, uy = ry, (orig_h - 1.0) - rx
+                elif angle == 180:
+                    ux, uy = (orig_w - 1.0) - rx, (orig_h - 1.0) - ry
+                else:  # 270
+                    ux, uy = (orig_w - 1.0) - ry, rx
+                bx1 = float(np.clip(ux.min(), 0.0, orig_w))
+                by1 = float(np.clip(uy.min(), 0.0, orig_h))
+                bx2 = float(np.clip(ux.max(), 0.0, orig_w))
+                by2 = float(np.clip(uy.max(), 0.0, orig_h))
+                if bx2 > bx1 and by2 > by1:
+                    mapped.append({
+                        "bbox": [round(bx1, 1), round(by1, 1), round(bx2, 1), round(by2, 1)],
+                        "score": h["score"],
+                    })
+            if mapped:
+                return mapped
+        return []
+
+
+class AnimeHeadDetector(AnimeFaceDetector):
+    """YOLOv8 anime/cartoon/3D head detector fallback (deepghs/imgutils-models head_detect_best_s.onnx).
+
+    Catches side-profiles, turned heads, western cartoons, and 3D characters that face-only
+    detectors miss. Bounded to 512 MB VRAM via safe_onnx_providers.
+    """
+
+    def recover_missing_faces(
+        self,
+        img: np.ndarray,
+        existing_faces: List[Dict[str, Any]],
+        bodies=(),
+        *,
+        score_thresh: float = 0.45,
+        iou_thresh: float = DEFAULT_IOU,
+    ) -> List[Dict[str, Any]]:
+        """Return head detections that do not overlap any face in `existing_faces`."""
+        heads = self.detect_with_rotation(img, score_thresh=score_thresh, iou_thresh=iou_thresh, multiscale=False)
+        if not heads:
+            return []
+        recovered: List[Dict[str, Any]] = []
+        existing_boxes = [np.asarray(f["bbox"], dtype=np.float32) for f in existing_faces]
+        for h in heads:
+            hb = np.asarray(h["bbox"], dtype=np.float32)
+            ha = max(0.0, float(hb[2] - hb[0])) * max(0.0, float(hb[3] - hb[1]))
+            if ha <= 0:
+                continue
+            overlaps = False
+            for eb in existing_boxes:
+                iw = max(0.0, float(min(hb[2], eb[2]) - max(hb[0], eb[0])))
+                ih = max(0.0, float(min(hb[3], eb[3]) - max(hb[1], eb[1])))
+                inter = iw * ih
+                ea = max(0.0, float(eb[2] - eb[0])) * max(0.0, float(eb[3] - eb[1]))
+                if inter > 0 and (inter / max(ha + ea - inter, 1e-6) >= 0.25 or inter / max(min(ha, ea), 1e-6) >= 0.50):
+                    overlaps = True
+                    break
+            if not overlaps:
+                recovered.append(h)
+                existing_boxes.append(hb)
+        return recovered

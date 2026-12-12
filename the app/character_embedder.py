@@ -135,6 +135,17 @@ def extract_outfit_hue(img: np.ndarray, bbox: List[float]) -> List[float]:
     return [round(float(x), 4) for x in combined]
 
 
+def tight_ccip_crop(bbox: List[float], img_w: int, img_h: int) -> Tuple[int, int, int, int]:
+    """Tighter head/face crop for CCIP: less sensitive to outfit or background changes."""
+    w = bbox[2] - bbox[0]
+    h = bbox[3] - bbox[1]
+    l = max(0, min(img_w - 1, int(round(bbox[0] - w * 0.35))))
+    t = max(0, min(img_h - 1, int(round(bbox[1] - h * 0.50))))
+    r = max(l + 1, min(img_w, int(round(bbox[2] + w * 0.35))))
+    b = max(t + 1, min(img_h, int(round(bbox[3] + h * 0.40))))
+    return l, t, r, b
+
+
 class CcipEmbedder:
     """Extracts 768-d CCIP character identity embedding plus hue features."""
 
@@ -147,23 +158,68 @@ class CcipEmbedder:
         self.session = create_inference_session(model_path, mem_limit_mb=768)
         self.input_name = self.session.get_inputs()[0].name
 
-    def embed_crop(self, crop_bgr: np.ndarray) -> np.ndarray:
-        """Run CCIP ONNX model on a single portrait crop."""
+    @staticmethod
+    def _prep_crop(crop_bgr: np.ndarray) -> np.ndarray:
         rgb = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB)
         resized = cv2.resize(rgb, (CCIP_SIZE, CCIP_SIZE), interpolation=cv2.INTER_LINEAR)
         blob = resized.astype(np.float32) / 255.0
-        blob = np.transpose(blob, (2, 0, 1))  # (3, H, W)
-        blob = np.expand_dims(blob, axis=0)  # (1, 3, H, W)
+        blob = np.transpose(blob, (2, 0, 1))
+        return ((blob - IMAGENET_MEAN[0]) / IMAGENET_STD[0]).astype(np.float32)
 
-        # Normalize with ImageNet mean and std
-        blob = (blob - IMAGENET_MEAN) / IMAGENET_STD
+    def _run_batch(self, crops_bgr: List[np.ndarray]) -> np.ndarray:
+        batch = np.stack([self._prep_crop(c) for c in crops_bgr], axis=0)
+        raw_out = self.session.run(None, {self.input_name: batch})[0]
+        feats = np.asarray(raw_out, dtype=np.float32).reshape(len(crops_bgr), -1)
+        norms = np.linalg.norm(feats, axis=1, keepdims=True)
+        return np.where(norms > 1e-12, feats / np.maximum(norms, 1e-12), 0.0).astype(np.float32)
 
-        raw_out = self.session.run(None, {self.input_name: blob})
-        feat = raw_out[0].flatten().astype(np.float32)
-        norm = np.linalg.norm(feat)
-        if norm > 0:
-            feat /= norm
-        return feat
+    def embed_crop(self, crop_bgr: np.ndarray, *, flip_tta: bool = True) -> np.ndarray:
+        """Run CCIP ONNX model on a single portrait crop with optional Horizontal-Flip TTA."""
+        crops = [crop_bgr, cv2.flip(crop_bgr, 1)] if flip_tta else [crop_bgr]
+        feats = self._run_batch(crops)
+        avg = feats.sum(axis=0)
+        norm = float(np.linalg.norm(avg))
+        return (avg / norm).astype(np.float32) if norm > 1e-12 else avg.astype(np.float32)
+
+    def embed_portrait_multicrop(
+        self,
+        img: np.ndarray,
+        face_bbox,
+        *,
+        flip_tta: bool = True,
+    ) -> Optional[np.ndarray]:
+        """Multi-crop (60% portrait + 40% tight head) + Flip-TTA inside exact 768-d CCIP space.
+
+        Uses a bounded batch of at most 4 crops (well within 768 MB VRAM on RTX 4050 6 GB).
+        """
+        img_h, img_w = img.shape[:2]
+        box = [float(v) for v in face_bbox[:4]]
+        pl, pt, pr, pb = asymmetric_ccip_crop(box, img_w, img_h)
+        portrait = img[pt:pb, pl:pr]
+        if portrait.size == 0 or min(portrait.shape[:2]) < 2:
+            return None
+
+        tl, tt, tr, tb = tight_ccip_crop(box, img_w, img_h)
+        tight = img[tt:tb, tl:tr]
+        use_tight = tight.size > 0 and min(tight.shape[:2]) >= 2 and (tl, tt, tr, tb) != (pl, pt, pr, pb)
+
+        crops = [portrait]
+        weights = [0.60 if use_tight else 1.0]
+        if flip_tta:
+            crops.append(cv2.flip(portrait, 1))
+            weights.append(0.60 if use_tight else 1.0)
+        if use_tight:
+            crops.append(tight)
+            weights.append(0.40)
+            if flip_tta:
+                crops.append(cv2.flip(tight, 1))
+                weights.append(0.40)
+
+        feats = self._run_batch(crops)
+        w_arr = np.asarray(weights, dtype=np.float32)[:, None]
+        avg = (feats * w_arr).sum(axis=0)
+        norm = float(np.linalg.norm(avg))
+        return (avg / norm).astype(np.float32) if norm > 1e-12 else None
 
     def embed(self, img: np.ndarray, bbox: List[float]) -> List[float]:
         """Extract total 792-d appearance (768 CCIP + 16 outfit + 8 hat)."""

@@ -185,10 +185,13 @@ def attach_identity(img, characters, embedder=None):
         if c.body_bbox is not None:
             c.body_appearance = pl.appearance_descriptor(img, c.body_bbox, c.body_kpts, c.body_kpt_scores)
         if embedder is not None and c.face_bbox is not None:
-            l, t, r, b = _portrait(c.face_bbox, img.shape[1], img.shape[0])
-            crop = img[t:b, l:r]
-            if min(crop.shape[:2], default=0) >= 2:
-                c.face_embedding = embedder.embed_crop(crop)
+            if hasattr(embedder, "embed_portrait_multicrop"):
+                c.face_embedding = embedder.embed_portrait_multicrop(img, c.face_bbox)
+            else:
+                l, t, r, b = _portrait(c.face_bbox, img.shape[1], img.shape[0])
+                crop = img[t:b, l:r]
+                if min(crop.shape[:2], default=0) >= 2:
+                    c.face_embedding = embedder.embed_crop(crop)
     return characters
 
 

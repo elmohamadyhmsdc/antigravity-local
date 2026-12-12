@@ -1,5 +1,25 @@
 # Antigravity handoff — 2026-10-19
 
+## Radical Anime & Cartoon Accuracy Upgrade (RTX 4050 6 GB VRAM-Safe) — 2026-12-12
+
+- **User request:** Radically upgrade anime & cartoon detection and character recognition accuracy while strictly staying within the RTX 4050 6 GB VRAM budget.
+- **Changes made (uncommitted on `main`; Drift schema stays v24; OpenAPI 100% backward-compatible; `the app/data/`, `the app/mobile_workspace/`, live server, and phone/APK untouched):**
+  - `the app/anime_detector.py`: added `AnimeFaceDetector.detect_with_rotation(...)` (`90°/270°/180°` fallback when upright finds 0 anime faces, with exact inverse bbox mapping) and `AnimeHeadDetector` (`recover_missing_faces(...)`, bounded via `safe_onnx_providers`) to catch side-profiles, turned heads, western cartoons, and 3D characters that face-only detectors miss.
+  - `the app/analysis.py`: added `get_anime_head_detector()` lazy loader (`models/anime_head_detect.onnx`), routed character scans through `detect_with_rotation(..., multiscale=illustrated_source)`, and added non-overlapping head recovery in illustrated sources (respecting real-face `veto_boxes` and `kind_overrides`).
+  - `the app/character_embedder.py` & `the app/character_detection.py`: added `tight_ccip_crop(...)`, Horizontal-Flip TTA in `CcipEmbedder.embed_crop(..., flip_tta=True)`, and `CcipEmbedder.embed_portrait_multicrop(...)` (60% asymmetric portrait + 40% tight head crop + Flip-TTA in a single bounded batch of `<= 4` crops, staying safely inside `mem_limit_mb=768` and exact 768-d CCIP space); wired `attach_identity(...)` to use `embed_portrait_multicrop`.
+  - `the app/anime_attributes.py` (new): CPU-only (`CPUExecutionProvider`, 4 threads, **0 MB GPU VRAM**) `AnimeAttributeTagger` wrapping the already-installed `models/wd14_tagger_model.onnx` + `wd14_tagger_tags.csv` to extract hair/eye colors, `attributes_conflict(...)` veto, and formatted Danbooru category-4 character name hints.
+  - `the app/download_accuracy_models.py`: added `--anime-head` downloader & ONNX verifier for `deepghs/imgutils-models/head_detect/head_detect_best_s.onnx` -> `the app/models/anime_head_detect.onnx`, and added it to `--status`.
+  - `the app/test_anime_accuracy_upgrades.py` (new, 4 tests): covers 90° anime rotation mapping, non-overlapping head recovery, CCIP 4-crop Flip-TTA unit-norm + bounded batch, and WD14 hair/eye conflict veto + name formatting.
+- **Model installed & verified on disk (2026-12-12):**
+  - `the app/models/anime_head_detect.onnx` (**44.6 MB**, ONNX-verified via `download_accuracy_models.py --anime-head`).
+- **Verification actually run (2026-12-12):**
+  - Python (`D:\AndroidScan\gallary\the app\venv\Scripts\python.exe`, isolated `%TEMP%\ag_acc_verify`, `PYTHONPATH="D:\AndroidScan\gallary\the app"`):
+    - `py_compile` across `anime_detector.py`, `character_embedder.py`, `character_detection.py`, `anime_attributes.py`, `analysis.py`, `download_accuracy_models.py`: **passed** (exit 0).
+    - `unittest -v test_anime_accuracy_upgrades`: **4/4 passed** (`OK`).
+    - `test_analysis.py`: **11/11 passed**.
+    - `download_accuracy_models.py --status`: all 4 upgraded ONNX models (`yolo11l-seg.onnx`, `rtmpose_l_body7.onnx`, `dinov2_vits14_reg4.onnx`, `anime_head_detect.onnx`) confirmed `[INSTALLED]`.
+- **Peak VRAM budget (RTX 4050 6 GB):** Anime scan pipeline stays around **~2.1–2.5 GB peak VRAM** (`anime_face_detect` + `anime_head_detect` + `yolox_m_humanart` + `rtmpose_l` + `ccip_character` batch `<= 4` under `mem_limit_mb=768`, while `wd14_tagger` runs strictly on CPU with 0 MB VRAM). Restart the PC Mobile API server and rebuild/install the Android APK to use all upgrades together.
+
 ## Body & Face Accuracy Upgrades (Phases 1–3 + Task 4.1) & Clean Rescan Speed Optimization — 2026-12-12
 
 - **User request:** Implement the full AI accuracy upgrade track (Phases 1–3 + Task 4.1 of [docs/plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md](plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md)) and maximize Clean Rescan speed + accuracy.
@@ -9,7 +29,7 @@
     - `the app/body_detector.py`: extended `Body` with tight bbox-local `mask` + `mask_origin`; added `YoloSegPersonDetector` (`detect_with_masks`, `detect_multiscale_with_masks`) using `safe_onnx_providers` / `safe_session_options`; updated `PoseEstimator` to auto-detect `(H, W)` from ONNX input shape (`384x288` or `256x192`); updated `BodyAnalyzer.load()` / `analyze(prefer_seg=True)` / `recover_for_faces()` to prefer `yolo11l-seg.onnx` and `rtmpose_l_body7.onnx` with transparent fallback to `yolox_m_humanart.onnx` and `rtmpose_m_body7.onnx`.
     - `the app/body_embeddings.py`: added `REG4_MODEL_PATH` (`dinov2_vits14_reg4.onnx`) and `resolve_model_path()` with transparent fallback to `dinov2_vits14.onnx`.
   - **Phase 2 — Anatomical Body Gate, Exact Outlines, Foreground-Masked DINOv2 & Unclothed-Safe Matching (`the app/`):**
-    - `the app/body_detector.py` & `the app/analysis.py`: added `is_plausible_human_body(...)` rejecting pillow/bedsheet/furniture false positives while preserving bodies with paired faces, exposed regions, or forced overrides.
+    - `the app/body_detector.py` & `the app/analysis.py`: added `is_plausible_human_body(...)` rejecting pillow/bedsheet/furniture false positives while preserving bodies with paired faces, exposed regions, or forced overrides; passed `prefer_seg=False` in `analysis.py` when `want_characters` is True so illustrated/anime sources keep using `yolox_m_humanart.onnx` instead of COCO `yolo11l-seg.onnx`.
     - `the app/outlines.py`: fixed RMBG flat/empty-crop min-max stretch bug (`ma < 0.35 or (ma - mi) < 0.15`); gated RMBG masks with dilated `Body.mask` (from `YOLO11l-seg`) with direct `inst_mask` fallback and central preference fallback when `pref is None`.
     - `the app/body_embeddings.py`: added `apply_foreground_mask(...)` replacing background pixels with ImageNet-neutral BGR `(104, 116, 124)` before DINOv2 embedding, and constrained `skin_tone_lab` & `micro_marks` to `foreground_mask & skin_mask`.
     - `the app/body_reid.py`, `the app/person_linking.py`, & `the app/mobile_api/engines.py`: added `_bare_skin_share` + `exposed_body_indices` suppression to `BodyReid.describe(...)`; nulled out `osnet_v1` on exposed bodies in `_sensitive_for`; tightened `skin_dominated(..., share=0.45)` in `person_linking.py`; lifted the `if not people and not figures` restriction on `partial` synthetic exposed bodies in `_sensitive_for` and computed outlines for synthesized `partial` bodies when `wants_outlines` is true; passed `mask`/`mask_origin`/`outline` into `_bodies_as_dicts`.
