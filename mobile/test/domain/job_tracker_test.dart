@@ -394,4 +394,38 @@ void main() {
       expect(() => files.resolve(path), throwsFormatException);
     }
   });
+
+  test('idle synchronizeOnce does not repeatedly call keepAlive.stop', () async {
+    var starts = 0;
+    var stops = 0;
+    final spy = _SpyKeepAlive(
+      onStart: () => starts++,
+      onStop: () => stops++,
+    );
+    final idleTracker = JobTracker(
+      repository: repository,
+      api: () => api,
+      keepAlive: spy,
+      interval: const Duration(hours: 1),
+    );
+    addTearDown(idleTracker.dispose);
+    await idleTracker.synchronizeOnce();
+    await idleTracker.synchronizeOnce();
+    await idleTracker.synchronizeOnce();
+    expect(starts, 0);
+    expect(stops, 0);
+  });
+}
+
+class _SpyKeepAlive implements ScanKeepAlive {
+  _SpyKeepAlive({required this.onStart, required this.onStop});
+  final void Function() onStart;
+  final void Function() onStop;
+  @override
+  Future<void> start({required String title, required String text}) async =>
+      onStart();
+  @override
+  Future<void> update(String text) async {}
+  @override
+  Future<void> stop() async => onStop();
 }

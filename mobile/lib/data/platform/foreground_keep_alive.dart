@@ -182,10 +182,13 @@ class ForegroundServiceCoordinator {
   final _leases = <String, ({String title, String text})>{};
   Future<void> _pending = Future.value();
   bool get hasWork => _leases.isNotEmpty;
-  Future<void> _enqueue(void Function() change) {
+  Future<void> _enqueue(bool Function() change, {bool retryOnError = false}) {
     return _pending = _pending.then((_) async {
       final wasEmpty = _leases.isEmpty;
-      change();
+      final changed = change();
+      if (!changed && !(retryOnError && error.value != null)) {
+        return;
+      }
       try {
         final running = await backend.running;
         if (_leases.isEmpty) {
@@ -215,13 +218,23 @@ class ForegroundServiceCoordinator {
     });
   }
 
-  Future<void> acquire(String key, String title, String text) =>
-      _enqueue(() => _leases[key] = (title: title, text: text));
+  Future<void> acquire(String key, String title, String text) => _enqueue(() {
+    final next = (title: title, text: text);
+    if (_leases[key] == next) return false;
+    _leases[key] = next;
+    return true;
+  }, retryOnError: true);
+
   Future<void> update(String key, String text) => _enqueue(() {
     final lease = _leases[key];
-    if (lease != null) _leases[key] = (title: lease.title, text: text);
-  });
-  Future<void> release(String key) => _enqueue(() => _leases.remove(key));
+    if (lease == null) return false;
+    if (lease.text == text) return false;
+    _leases[key] = (title: lease.title, text: text);
+    return true;
+  }, retryOnError: true);
+
+  Future<void> release(String key) =>
+      _enqueue(() => _leases.remove(key) != null);
 }
 
 final foregroundServiceCoordinator = ForegroundServiceCoordinator(

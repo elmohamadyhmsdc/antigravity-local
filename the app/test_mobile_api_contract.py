@@ -1135,6 +1135,53 @@ def test_pose_semantics_endpoint_and_capability():
         check(real_engines.get("pose_semantics") is expected, f"pose_semantics mismatch: {real_engines}")
 
 
+@test
+def test_grouping_plan_rejects_overlapping_request_with_503_grouping_busy():
+    import threading
+    import grouping_core
+    from mobile_api import routes_grouping
+
+    started = threading.Event()
+    release = threading.Event()
+    orig_plan = grouping_core.plan_request
+    orig_wait = routes_grouping.GROUPING_LOCK_WAIT_SECONDS
+    orig_poll = routes_grouping.GROUPING_LOCK_POLL_SECONDS
+
+    def slow_plan(req):
+        started.set()
+        release.wait(timeout=5.0)
+        return orig_plan(req)
+
+    routes_grouping.GROUPING_LOCK_WAIT_SECONDS = 0.08
+    routes_grouping.GROUPING_LOCK_POLL_SECONDS = 0.02
+    grouping_core.plan_request = slow_plan
+    try:
+        with Env() as e:
+            payload = fixture("GroupingPlanRequest.apply_basic")
+            first_result = {}
+
+            def run_first():
+                first_result["resp"] = e.client.post("/v1/grouping/plan", json=payload, headers=e.auth)
+
+            t = threading.Thread(target=run_first)
+            t.start()
+            check(started.wait(timeout=3.0), "first grouping request did not enter compute")
+            second = e.client.post("/v1/grouping/plan", json=payload, headers=e.auth)
+            release.set()
+            t.join(timeout=5.0)
+
+            check(second.status_code == 503, f"expected 503 grouping_busy, got {second.status_code} {second.text}")
+            body = second.json()
+            check_schema("Error", body)
+            check(body["error"]["code"] == "grouping_busy" and body["error"]["retryable"] is True, body)
+            check(first_result["resp"].status_code == 200, f"first request failed: {first_result['resp'].status_code}")
+    finally:
+        release.set()
+        grouping_core.plan_request = orig_plan
+        routes_grouping.GROUPING_LOCK_WAIT_SECONDS = orig_wait
+        routes_grouping.GROUPING_LOCK_POLL_SECONDS = orig_poll
+
+
 def main(argv):
     pattern = argv[0] if argv else ""
     selected = [t for t in _TESTS if pattern in t.__name__]

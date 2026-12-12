@@ -109,6 +109,30 @@ void main() {
     },
   );
 
+  test(
+    'releasing an unheld lease or repeating identical text does not spam updates',
+    () async {
+      final backend = FakeForeground();
+      final service = ForegroundServiceCoordinator(backend);
+      await service.acquire('feedback', 'Updating library', 'Applying…');
+      expect(backend.calls, ['start:Applying…']);
+
+      // Unrelated callers (e.g. idle JobTracker) releasing a key they never held
+      // must not trigger backend.update() on the active notification.
+      await service.release('studio');
+      await service.release('studio');
+      await service.acquire('feedback', 'Updating library', 'Applying…');
+      await service.update('feedback', 'Applying…');
+      await service.update('studio', '0 active jobs');
+      expect(backend.calls, ['start:Applying…']);
+
+      await service.release('feedback');
+      expect(backend.calls, ['start:Applying…', 'stop']);
+      await service.release('studio');
+      expect(backend.calls, ['start:Applying…', 'stop']);
+    },
+  );
+
   appTest(
     'background setup requests permissions and refreshes on return',
     (tester, env) async {

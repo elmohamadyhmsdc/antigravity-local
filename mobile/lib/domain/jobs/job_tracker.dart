@@ -38,6 +38,8 @@ class JobTracker {
   var _working = false;
   var _disposed = false;
   var _suspended = false;
+  var _keepAliveActive = false;
+  int? _keepAliveCount;
   Completer<void>? _idle;
 
   void start() {
@@ -75,11 +77,14 @@ class JobTracker {
                     (j.status == 'completed' && !j.acknowledged)),
           )
           .toList();
-      if (active.isNotEmpty) {
+      if (active.isNotEmpty &&
+          (!_keepAliveActive || _keepAliveCount != active.length)) {
         await keepAlive.start(
           title: 'Your Gallery Studio',
           text: '${active.length} active jobs',
         );
+        _keepAliveActive = true;
+        _keepAliveCount = active.length;
       }
       for (final job in active) {
         if (_disposed) break;
@@ -121,10 +126,17 @@ class JobTracker {
         }
       }
       final remaining = await repository.db.select(repository.db.jobs).get();
-      if (!remaining.any(
-        (j) =>
-            !const ['completed', 'failed', 'paused', 'lost'].contains(j.status),
-      )) {
+      if (_keepAliveActive &&
+          !remaining.any(
+            (j) => !const [
+              'completed',
+              'failed',
+              'paused',
+              'lost',
+            ].contains(j.status),
+          )) {
+        _keepAliveActive = false;
+        _keepAliveCount = null;
         await keepAlive.stop();
       }
     } finally {
@@ -476,7 +488,11 @@ class JobTracker {
       unawaited(event.cancel().catchError((Object _) {}));
     }
     _events.clear();
-    keepAlive.stop();
+    if (_keepAliveActive) {
+      _keepAliveActive = false;
+      _keepAliveCount = null;
+      keepAlive.stop();
+    }
   }
 
   /// Wait for all file/DB writes to stop before a backup replaces private storage.
@@ -495,7 +511,11 @@ class JobTracker {
     _events.clear();
     await Future.wait(_eventWrites.toList());
     if (_working) await _idle!.future;
-    await keepAlive.stop();
+    if (_keepAliveActive) {
+      _keepAliveActive = false;
+      _keepAliveCount = null;
+      await keepAlive.stop();
+    }
     return wasActive;
   }
 

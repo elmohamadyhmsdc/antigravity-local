@@ -13,6 +13,7 @@ import 'providers.dart';
 import 'studio_providers.dart';
 import 'features/privacy/app_lock.dart';
 import 'ui/activity/activity_pill_host.dart';
+import 'data/api/api_exception.dart';
 import 'data/api/mobile_api.dart';
 import 'data/platform/background_execution.dart';
 import 'data/repositories/people_repository.dart';
@@ -56,15 +57,32 @@ class App extends ConsumerStatefulWidget {
 }
 
 class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
+  static const _feedbackBackoff = [
+    Duration(minutes: 2),
+    Duration(minutes: 5),
+    Duration(minutes: 15),
+  ];
+
   Timer? _feedbackTimer;
   bool _sortingFeedback = false;
   DateTime? _retryAfter;
+  int _feedbackFailures = 0;
+  String? _failedFeedbackRevision;
 
   void _scheduleFeedback() {
     _feedbackTimer?.cancel();
+    final revision = ref.read(groupingFeedbackProvider).value;
     if (_sortingFeedback ||
-        ref.read(groupingFeedbackProvider).value == null ||
+        revision == null ||
         ref.read(serverStatusProvider).value is! ServerReady) {
+      return;
+    }
+    if (_failedFeedbackRevision != null && _failedFeedbackRevision != revision) {
+      _feedbackFailures = 0;
+      _failedFeedbackRevision = null;
+      _retryAfter = null;
+    }
+    if (_feedbackFailures >= _feedbackBackoff.length) {
       return;
     }
     final retry = _retryAfter?.difference(DateTime.now()) ?? Duration.zero;
@@ -84,6 +102,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     _sortingFeedback = true;
     final keepAlive = ref.read(feedbackKeepAliveProvider);
     var keepAliveStarted = false;
+    final watch = Stopwatch()..start();
     try {
       try {
         await keepAlive.start(
@@ -129,10 +148,41 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
           ref.read(groupingCascadeNoticeProvider.notifier).publish(notice);
         }
       }
+      _feedbackFailures = 0;
+      _failedFeedbackRevision = null;
       _retryAfter = null;
     } catch (error) {
-      debugPrint('Grouping after confirmation failed (${error.runtimeType}).');
-      _retryAfter = DateTime.now().add(const Duration(minutes: 2));
+      final elapsed = watch.elapsed.inSeconds;
+      if (error is ApiException) {
+        debugPrint(
+          'Grouping after confirmation failed after ${elapsed}s '
+          '(ApiException status=${error.statusCode} code=${error.code} '
+          'retryable=${error.retryable}): ${error.message}',
+        );
+      } else {
+        debugPrint(
+          'Grouping after confirmation failed after ${elapsed}s '
+          '(${error.runtimeType}).',
+        );
+      }
+      _failedFeedbackRevision = revision;
+      if (error is ApiException && !error.retryable) {
+        _feedbackFailures = _feedbackBackoff.length;
+        _retryAfter = null;
+      } else {
+        _feedbackFailures++;
+        if (_feedbackFailures < _feedbackBackoff.length) {
+          _retryAfter = DateTime.now().add(
+            _feedbackBackoff[_feedbackFailures - 1],
+          );
+        } else {
+          _retryAfter = null;
+          debugPrint(
+            'Grouping after confirmation paused after $_feedbackFailures '
+            'consecutive failures; will retry on reconnect or next confirmation.',
+          );
+        }
+      }
     } finally {
       if (keepAliveStarted) {
         try {
@@ -209,7 +259,13 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         }
       });
       ref.listen(serverStatusProvider, (previous, next) {
-        if ((previous?.value is ServerReady) != (next.value is ServerReady)) {
+        final wasReady = previous?.value is ServerReady;
+        final isReady = next.value is ServerReady;
+        if (wasReady != isReady) {
+          if (isReady) {
+            _feedbackFailures = 0;
+            _retryAfter = null;
+          }
           _scheduleFeedback();
         }
         if (next.value is ServerReady || next.value is ServerBusy) {

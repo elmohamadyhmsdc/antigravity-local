@@ -1,5 +1,30 @@
 # Antigravity handoff — 2026-10-19
 
+## Fix: Stuck "Updating library" Background Notification, Grouping Lock Pile-Up & 3s Notification Spam — 2026-12-12
+
+- **Diagnosed from live Secure Folder phone logs (`R58R30QA3KZ`, User 150, `com.antigravity.antigravity_mobile`, PID `24232` — logs & service metadata only; zero photos, videos, or user data accessed):**
+  1. `_sortFeedback()` (`mobile/lib/app.dart`) held foreground notification `4711` (`"Updating library"` — `"Applying your confirmed faces & bodies…"`) in an infinite retry loop: `POST /v1/grouping/plan` repeatedly timed out at its 10-minute `receiveTimeout` (`ApiException`), and `_sortFeedback()` retried every 2 minutes forever with no backoff/cap and opaque error logging (`error.runtimeType` only).
+  2. On the PC (`the app/mobile_api/routes_grouping.py`), `one_plan_at_a_time = asyncio.Lock()` queued overlapping/retried `/v1/grouping/plan` calls indefinitely without checking `request.is_disconnected()`, allowing timed-out retries to pile up behind an active grouping thread and guarantee repeated 10-minute timeouts.
+  3. `JobTracker.synchronizeOnce()` (`mobile/lib/domain/jobs/job_tracker.dart`, 3s timer) unconditionally called `keepAlive.stop()` even when idle, and `ForegroundServiceCoordinator.release(key)` (`mobile/lib/data/platform/foreground_keep_alive.dart`) called `backend.update(...)` even when `key` was not in `_leases` — spamming `NotificationManager.notify(4711)` every ~3.1s (`lastStartId=167` in 8m38s) whenever any other lease was active.
+- **Changes made (uncommitted on `main`; Drift schema stays v24; OpenAPI unchanged; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, live server, and phone/APK untouched):**
+  - `the app/mobile_api/routes_grouping.py`: added bounded lock acquisition (`_acquire_grouping_lock`, `GROUPING_LOCK_WAIT_SECONDS = 15.0`, `GROUPING_LOCK_POLL_SECONDS = 0.25`) that aborts with `499` if the client disconnects while waiting and returns retryable `503 grouping_busy` instead of piling up overlapping grouping requests; added structured non-PII elapsed-time logging (`log.info` / `log.warning` at `>= 30s`).
+  - `mobile/lib/app.dart`: added exponential backoff (`2m -> 5m -> 15m`) and a 3-attempt cap per `feedbackRevisionKey` in `_sortFeedback()` (immediately capping non-retryable `ApiException`s, resetting on a new confirmation revision or server reconnect to `ServerReady`), plus detailed non-PII `ApiException` logging (`statusCode`, `code`, `retryable`, elapsed seconds, `message`).
+  - `mobile/lib/data/platform/foreground_keep_alive.dart`: updated `ForegroundServiceCoordinator` (`_enqueue`, `acquire`, `update`, `release`) to skip redundant `backend.update(...)` / `backend.stop()` calls when `_leases` did not change (preserving error-retry on `acquire`/`update` when `error.value != null`).
+  - `mobile/lib/domain/jobs/job_tracker.dart`: tracked `_keepAliveActive` and `_keepAliveCount` so idle 3-second ticks do not call `keepAlive.stop()` or repeat unchanged `keepAlive.start()` calls.
+  - **Regression tests added:**
+    - `the app/test_mobile_api_contract.py`: `test_grouping_plan_rejects_overlapping_request_with_503_grouping_busy`.
+    - `mobile/test/features/background_test.dart`: `releasing an unheld lease or repeating identical text does not spam updates`.
+    - `mobile/test/domain/job_tracker_test.dart`: `idle synchronizeOnce does not repeatedly call keepAlive.stop`.
+- **Verification actually run (2026-12-12):**
+  - Python (`D:\AndroidScan\gallary\the app\venv\Scripts\python.exe`, `PYTHONPATH="D:\AndroidScan\gallary\the app"`):
+    - `py_compile` on `mobile_api/routes_grouping.py` and `test_mobile_api_contract.py`: **passed** (exit 0).
+    - `test_mobile_api_contract.py`: **37/37 passed**.
+    - `test_grouping_core.py`: **45/45 passed**.
+  - Flutter (`D:\AndroidScan\gallary\mobile`):
+    - `flutter analyze --no-pub lib/app.dart lib/data/platform/foreground_keep_alive.dart lib/domain/jobs/job_tracker.dart test/features/background_test.dart test/domain/job_tracker_test.dart`: **No issues found!**.
+    - `flutter test --no-pub test/features/background_test.dart test/domain/job_tracker_test.dart`: **20/20 passed**.
+- **Known baseline & remaining work:** Pre-existing unrelated failures (`the app/test_undress.py` 7 CPU failures, `mobile/test/domain/scan_engine_test.dart` 2 timing failures, and the 11 pre-existing unrelated Flutter UI widget-test failures) were not rerun and remain untouched. Restart the PC Mobile API server and rebuild/install the Android APK (`flutter build apk --release`) for the fixes to take effect on the phone; once running, the new server timing logs and detailed mobile `ApiException` logs will also pinpoint which grouping stage is taking longest if any slow call recurs.
+
 ## Body & Face Accuracy Upgrades + Full Clean Rescan Plan (Docs Only) — 2026-12-10
 
 - Created [docs/plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md](plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md): a self-contained 5-phase implementation plan addressing user-reported body/face accuracy issues (especially on topless/unclothed/lying photos) and adding a crash-safe **Clean Rescan Library (Keep Named People)** flow:

@@ -12,6 +12,7 @@ import asyncio
 import gzip
 import json
 import logging
+import time
 import zlib
 from typing import Callable
 
@@ -27,6 +28,8 @@ from .errors import ApiError, bad_request
 log = logging.getLogger("mobile_api")
 
 GZIP_RESPONSE_MIN_BYTES = 1024
+GROUPING_LOCK_WAIT_SECONDS = 15.0
+GROUPING_LOCK_POLL_SECONDS = 0.25
 
 
 async def read_limited_body(request: Request, max_wire_bytes: int, max_json_bytes: int) -> bytearray:
@@ -57,11 +60,44 @@ async def read_limited_body(request: Request, max_wire_bytes: int, max_json_byte
     return data
 
 
+async def _acquire_grouping_lock(lock: asyncio.Lock, request: Request, timeout_s: float) -> str:
+    """Wait up to `timeout_s` for `lock`, aborting early if the client disconnects."""
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    while True:
+        if await request.is_disconnected():
+            return "disconnected"
+        remaining = deadline - time.monotonic()
+        if not lock.locked():
+            await lock.acquire()
+            if await request.is_disconnected():
+                lock.release()
+                return "disconnected"
+            return "acquired"
+        if remaining <= 0:
+            return "busy"
+        try:
+            await asyncio.wait_for(
+                lock.acquire(),
+                timeout=min(GROUPING_LOCK_POLL_SECONDS, remaining),
+            )
+            if await request.is_disconnected():
+                lock.release()
+                return "disconnected"
+            return "acquired"
+        except asyncio.TimeoutError:
+            continue
+
+
 def build_grouping_router(ctx, require_device: Callable) -> APIRouter:
     router = APIRouter()
-    one_plan_at_a_time = asyncio.Lock()  # a 100k-face clustering is memory hungry; queue the rest
+    one_plan_at_a_time = asyncio.Lock()  # a 100k-face clustering is memory hungry; reject pile-ups
 
-    async def _run_json_or_bin(request: Request, compute: Callable[[bytearray, str], dict], fail_msg: str):
+    async def _run_json_or_bin(
+        request: Request,
+        compute: Callable[[bytearray, str], dict],
+        fail_msg: str,
+        op_name: str,
+    ):
         try:
             raw = await read_limited_body(request, ctx.max_plan_wire_bytes, ctx.max_plan_json_bytes)
         except ClientDisconnect:
@@ -69,9 +105,25 @@ def build_grouping_router(ctx, require_device: Callable) -> APIRouter:
             return Response(status_code=499)
 
         content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        lock_state = await _acquire_grouping_lock(one_plan_at_a_time, request, GROUPING_LOCK_WAIT_SECONDS)
+        if lock_state == "disconnected":
+            raw.clear()
+            log.info("Phone disconnected while waiting for grouping %s lock.", op_name)
+            return Response(status_code=499)
+        if lock_state == "busy":
+            raw.clear()
+            log.warning("Rejecting overlapping grouping %s request after %.1fs lock wait.",
+                        op_name, GROUPING_LOCK_WAIT_SECONDS)
+            raise ApiError(
+                503,
+                "grouping_busy",
+                "Another grouping request is already running on the server.",
+                retryable=True,
+            )
+
+        started = time.monotonic()
         try:
-            async with one_plan_at_a_time:
-                response = await run_in_threadpool(lambda: compute(raw, content_type))
+            response = await run_in_threadpool(lambda: compute(raw, content_type))
         except grouping_core.GroupingRequestError as e:
             raise bad_request(str(e))
         except ApiError:
@@ -79,6 +131,14 @@ def build_grouping_router(ctx, require_device: Callable) -> APIRouter:
         except Exception:  # noqa: BLE001
             log.exception(fail_msg)
             raise ApiError(500, "internal", "Grouping failed on the server.", retryable=True)
+        finally:
+            one_plan_at_a_time.release()
+
+        elapsed = time.monotonic() - started
+        if elapsed >= 30.0:
+            log.warning("grouping %s slow: %.2fs (content_type=%s)", op_name, elapsed, content_type)
+        else:
+            log.info("grouping %s finished in %.2fs (content_type=%s)", op_name, elapsed, content_type)
 
         body = json.dumps(response, separators=(",", ":")).encode("utf-8")
         accepts = request.headers.get("accept-encoding", "")
@@ -106,13 +166,13 @@ def build_grouping_router(ctx, require_device: Callable) -> APIRouter:
                 return grouping_core.plan_binary_request(payload)
             return grouping_core.plan_request(_parse_json(raw))
 
-        return await _run_json_or_bin(request, compute, "grouping plan failed")
+        return await _run_json_or_bin(request, compute, "grouping plan failed", "plan")
 
     @router.post("/v1/grouping/purity_split")
     async def grouping_purity_split(request: Request, _: dict = Depends(require_device)):
         def compute(raw: bytearray, _content_type: str):
             return grouping_core.purity_split_request(_parse_json(raw))
 
-        return await _run_json_or_bin(request, compute, "grouping purity_split failed")
+        return await _run_json_or_bin(request, compute, "grouping purity_split failed", "purity_split")
 
     return router
