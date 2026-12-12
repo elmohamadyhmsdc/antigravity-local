@@ -120,13 +120,13 @@ def decode_yolo(output: Any, score_thresh: float = DEFAULT_CONF) -> Tuple[List[L
 class AnimeFaceDetector:
     """YOLOv8 Anime Face Detector using ONNX Runtime with CUDA and CPU fallback."""
 
-    def __init__(self, model_path: str):
+    def __init__(self, model_path: str, *, mem_limit_mb: int = 768):
         if not os.path.exists(model_path):
             raise FileNotFoundError(f"Anime face detection model not found: {model_path}")
 
         from onnx_providers import create_inference_session
 
-        self.session = create_inference_session(model_path, mem_limit_mb=768)
+        self.session = create_inference_session(model_path, mem_limit_mb=mem_limit_mb)
         self.input_name = self.session.get_inputs()[0].name
         
         # Check input size if statically defined
@@ -310,6 +310,9 @@ class AnimeHeadDetector(AnimeFaceDetector):
     Catches side-profiles, turned heads, western cartoons, and 3D characters that face-only
     detectors miss. Bounded to 512 MB VRAM via safe_onnx_providers.
     """
+
+    def __init__(self, model_path: str):
+        super().__init__(model_path, mem_limit_mb=512)
 
     def recover_missing_faces(
         self,
