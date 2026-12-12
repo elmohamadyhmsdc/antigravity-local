@@ -1351,88 +1351,98 @@ class _MergeRadarTile extends StatelessWidget {
         ? l10n.likelihoodVeryLikely
         : l10n.likelihoodLikely;
 
-    return InkWell(
-      key: Key('radar-item-${candidate.person.id}'),
-      borderRadius: BorderRadius.circular(12),
-      onTap: onToggle,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.primaryContainer.withValues(alpha: 0.35)
-              : scheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? scheme.primary : scheme.outlineVariant,
-          ),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: BoxDecoration(
+        color: selected
+            ? scheme.primaryContainer.withValues(alpha: 0.35)
+            : scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: selected ? scheme.primary : scheme.outlineVariant,
         ),
-        child: Row(
-          children: [
-            Checkbox(
-              value: selected,
-              onChanged: onToggle == null ? null : (_) => onToggle!(),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            key: Key('radar-item-${candidate.person.id}'),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              child: Row(
                 children: [
-                  Text(
-                    '${personName(l10n, candidate.person)} · ${l10n.facesCount(candidate.person.faceCount)}',
-                    style: theme.textTheme.labelLarge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  Checkbox(
+                    value: selected,
+                    onChanged: onToggle == null ? null : (_) => onToggle!(),
                   ),
-                  Text(
-                    cue,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.primary,
-                    ),
-                  ),
-                  if (candidate.sampleCropPaths.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      height: 44,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: math.min(4, candidate.sampleCropPaths.length),
-                        separatorBuilder: (_, _) => const SizedBox(width: 6),
-                        itemBuilder: (context, index) => ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: CropImage(
-                              path: candidate.sampleCropPaths[index],
-                              expandable: false,
-                            ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${personName(l10n, candidate.person)} · ${l10n.facesCount(candidate.person.faceCount)}',
+                          style: theme.textTheme.labelLarge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          cue,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.primary,
                           ),
                         ),
-                      ),
+                        if (candidate.sampleCropPaths.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 44,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: math.min(
+                                4,
+                                candidate.sampleCropPaths.length,
+                              ),
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 6),
+                              itemBuilder: (context, index) => ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: CropImage(
+                                    path: candidate.sampleCropPaths[index],
+                                    expandable: false,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                  const SizedBox(height: 6),
-                  OutlinedButton.icon(
-                    key: Key('radar-pick-${candidate.person.id}'),
-                    onPressed: onPickPhotos,
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                    ),
-                    icon: const Icon(
-                      Icons.photo_library_outlined,
-                      size: 16,
-                    ),
-                    label: Text(l10n.mergeRadarPickPhotos),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 10, 8),
+            child: OutlinedButton.icon(
+              key: Key('radar-pick-${candidate.person.id}'),
+              onPressed: onPickPhotos,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+              ),
+              icon: const Icon(Icons.photo_library_outlined, size: 16),
+              label: Text(l10n.mergeRadarPickPhotos),
+            ),
+          ),
+        ],
       ),
     );
   }

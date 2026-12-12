@@ -1,5 +1,22 @@
 # Antigravity handoff — 2026-10-19
 
+## Smart Collect Merge Radar: Pick Specific Photos from Mixed Clusters — 2026-12-12
+
+- **User request:** In Smart Collect's **Merge Radar**, suggested unnamed clusters are often mixed across multiple people; allow picking and moving only specific matching photos/faces from a Merge Radar cluster instead of having to merge the entire cluster.
+- **Changes made (uncommitted on `main`; Drift schema stays v24; PC backend & OpenAPI untouched; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, live server, and phone/APK untouched):**
+  - `mobile/lib/domain/grouping/person_collector_service.dart`: added `RadarPersonFace` and `loadRadarPersonFaces(targetPersonId, sourcePersonId)` which scores all non-hidden faces on the mixed cluster against the target person using the same dual-model (`v1` + `glintr100`) SIMD scorer, flags `likelyMatch` faces (`score >= likelyScore`), and sorts most-similar first; updated `commitDecisions(...)` to also invalidate `_rivalModelCache` and `_radarClusterCache` for any source `person_id`s whose faces were moved.
+  - `mobile/lib/data/repositories/people_repository.dart`: updated `_assign(...)` to clear stale `persons.avatar_face_id` on source people when their avatar face is moved to another person.
+  - `mobile/lib/features/people/smart_collect_screen.dart`: added a **Pick photos** (`radar-pick-<id>`) action to `_MergeRadarTile` (preserving 1-tap whole-cluster checkbox merge and 320dp @ 1.8x text-scale layout) and a draggable `_RadarPickFacesSheet` 3-column face grid with **Select matching (N)**, **Select all**, **Clear**, full-photo inspection (tap expand icon or long-press), and instant non-blocking move via `commitDecisions(...)` + silent Active Learning refresh.
+  - `mobile/lib/l10n/app_en.arb` + regenerated `app_localizations*.dart` (`flutter gen-l10n`): added `mergeRadarPickPhotos`, `mergeRadarPickTitle`, `mergeRadarPickSubtitle`, `mergeRadarSelectMatching`, `mergeRadarMoveSelected`, `mergeRadarMoved`, `mergeRadarNoFaces`.
+  - **Regression tests added:**
+    - `mobile/test/domain/person_collector_service_test.dart`: `loadRadarPersonFaces ranks mixed cluster faces by similarity and moving a subset clears stale avatar without merging the rest`.
+    - `mobile/test/features/smart_collect_screen_test.dart`: `Merge Radar Pick photos moves only selected faces from a mixed cluster`.
+- **Verification actually run (2026-12-12):**
+  - `flutter gen-l10n`: **passed** (exit 0).
+  - `flutter analyze --no-pub lib/data/repositories/people_repository.dart lib/domain/grouping/person_collector_service.dart lib/features/people/smart_collect_screen.dart test/domain/person_collector_service_test.dart test/features/smart_collect_screen_test.dart`: **No issues found!**.
+  - `flutter test --no-pub test/domain/person_collector_service_test.dart test/features/smart_collect_screen_test.dart`: **19/19 passed**.
+- **Known baseline & remaining work:** Pre-existing unrelated baseline failures remain untouched and unrun. Rebuild and install the release APK (`flutter build apk --release`) to use the new Merge Radar photo picker on the phone.
+
 ## Fix: Stuck "Updating library" Background Notification, Grouping Lock Pile-Up & 3s Notification Spam — 2026-12-12
 
 - **Diagnosed from live Secure Folder phone logs (`R58R30QA3KZ`, User 150, `com.antigravity.antigravity_mobile`, PID `24232` — logs & service metadata only; zero photos, videos, or user data accessed):**
