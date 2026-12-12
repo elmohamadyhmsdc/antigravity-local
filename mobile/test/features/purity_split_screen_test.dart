@@ -159,5 +159,64 @@ void main() {
       final rejections = await env.db.select(env.db.faceRejections).get();
       expect(rejections.map((r) => r.faceId).toSet(), {b1, b2});
     }, session: testSession);
+
+    appTest(
+      'Pick photos applies Split only to the selected faces of an intruder group',
+      (tester, env) async {
+        final vecA = unitVec(110);
+        final vecB = _ortho(vecA, 120);
+        final vecC = _ortho(vecB, 130);
+        final vecD = _ortho(vecA, 140);
+        final sara = await seedPerson(env.db, name: 'Sara');
+        final repo = PeopleRepository(env.db, FileStore(env.tmp));
+
+        final a1 = await seedFace(env.db, personId: sara, embedding: vecA);
+        await seedFace(
+          env.db,
+          personId: sara,
+          embedding: _withCosine(vecA, vecC, 0.93),
+        );
+        await repo.confirmFaces([a1], sara);
+
+        final b1 = await seedFace(env.db, personId: sara, embedding: vecB);
+        final b2 = await seedFace(
+          env.db,
+          personId: sara,
+          embedding: _withCosine(vecB, vecD, 0.94),
+        );
+
+        await env.pump(
+          tester,
+          extra: [
+            initialLocationProvider.overrideWithValue('/people/$sara/purity'),
+          ],
+        );
+        await _settle(tester);
+
+        expect(find.byKey(const Key('purity-pick-0')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('purity-pick-0')));
+        await _settle(tester);
+
+        expect(find.byKey(Key('purity-face-$b1')), findsOneWidget);
+        expect(find.byKey(Key('purity-face-$b2')), findsOneWidget);
+
+        // Pick only b1 and split it to a new person; b2 remains on Sara.
+        await tester.tap(find.byKey(Key('purity-face-$b1')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('purity-pick-split')));
+        await _settle(tester);
+
+        final people = await env.db.select(env.db.persons).get();
+        expect(people, hasLength(2));
+        final splitId = people.firstWhere((p) => p.id != sara).id;
+        final faces = {
+          for (final f in await env.db.select(env.db.faces).get())
+            f.id: f.personId,
+        };
+        expect(faces[b1], splitId);
+        expect(faces[b2], sara);
+      },
+      session: testSession,
+    );
   });
 }

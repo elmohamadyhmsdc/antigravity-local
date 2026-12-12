@@ -1,5 +1,15 @@
 # Antigravity handoff — 2026-10-19
 
+## Clean Mix-ups (`PuritySplitScreen`): Pick Specific Photos from Intruder Groups & Outliers — 2026-12-12
+
+- **User request:** Add the same partial photo-picking capability to **Clean Mix-ups** (`PuritySplitScreen`) so users can act on a selected subset of faces inside a mix-up group or outliers list instead of the whole group.
+- **Changes made (uncommitted on `main`; Drift schema stays v24; PC backend & OpenAPI untouched):**
+  - `mobile/lib/features/people/purity_split_screen.dart`: added **Pick photos** buttons on every `_IntruderGroupCard` (`purity-pick-<i>`) and on the outliers card (`purity-outliers-pick`), opening a draggable `_PurityPickFacesSheet` 3-column face grid with **Select all**, **Clear**, full-photo inspection (expand icon or long-press via `openImagePreview`), and subset actions (**Split to new person (N)**, **Not this person (N)**, **Keep (N)**) routed through `_applyAction(...)`.
+  - `mobile/test/features/purity_split_screen_test.dart`: added regression test `Pick photos applies Split only to the selected faces of an intruder group`.
+- **Verification actually run (2026-12-12):**
+  - `flutter analyze --no-pub lib/features/people/purity_split_screen.dart test/features/purity_split_screen_test.dart`: **No issues found!**.
+  - `flutter test --no-pub test/features/purity_split_screen_test.dart`: **3/3 passed**.
+
 ## Smart Collect Merge Radar: Pick Specific Photos from Mixed Clusters — 2026-12-12
 
 - **User request:** In Smart Collect's **Merge Radar**, suggested unnamed clusters are often mixed across multiple people; allow picking and moving only specific matching photos/faces from a Merge Radar cluster instead of having to merge the entire cluster.
