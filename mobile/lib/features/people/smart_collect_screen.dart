@@ -543,25 +543,96 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
     if (merged.isNotEmpty || failureMessage == null) unawaited(_load());
   }
 
-  Future<void> _inspectCandidate(CollectCandidate c) async {
+  Future<void> _openRadarPicker(MergeRadarCandidate candidate) async {
+    final snapshot = _snapshot;
+    if (snapshot == null || !_canEditFaces) return;
+    final collector = ref.read(personCollectorServiceProvider);
+    final picked = await showModalBottomSheet<List<int>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _RadarPickFacesSheet(
+        targetPersonId: widget.personId,
+        candidate: candidate,
+        loadFaces: () => collector.loadRadarPersonFaces(
+          targetPersonId: widget.personId,
+          sourcePersonId: candidate.person.id,
+        ),
+        onInspectFace: (face) => _inspectFaceMedia(
+          mediaId: face.mediaId,
+          cropPath: face.cropPath,
+          isVideo: face.isVideo,
+          timestampMs: face.timestampMs,
+        ),
+      ),
+    );
+    if (!mounted || picked == null || picked.isEmpty) return;
+    final l10n = AppLocalizations.of(context);
+    final repo = peopleRepositoryFor(ref, snapshot.personKind);
+    setState(() => _saving = true);
+    try {
+      final decisions = await collector.commitDecisions(
+        personId: widget.personId,
+        acceptFaceIds: picked,
+        rejectFaceIds: const [],
+        peopleRepo: repo,
+      );
+      if (!mounted) return;
+      final movedAll = picked.length >= candidate.person.faceCount;
+      setState(() {
+        _saving = false;
+        if (movedAll) {
+          _mergedRadarIds.add(candidate.person.id);
+          _selectedRadarIds.remove(candidate.person.id);
+        }
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.mergeRadarMoved(decisions.addedCount))),
+        );
+      unawaited(_load(silent: true));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _inspectCandidate(CollectCandidate c) => _inspectFaceMedia(
+    mediaId: c.mediaId,
+    cropPath: c.cropPath,
+    isVideo: c.isVideo,
+    timestampMs: c.timestampMs,
+  );
+
+  Future<void> _inspectFaceMedia({
+    int? mediaId,
+    String? cropPath,
+    bool isVideo = false,
+    int? timestampMs,
+  }) async {
     ImagePreviewSource? source;
-    if (c.mediaId != null) {
+    if (mediaId != null) {
       final db = ref.read(databaseProvider);
       final rows = await db
           .customSelect(
             'SELECT asset_id FROM media WHERE id = ?',
-            variables: [Variable.withInt(c.mediaId!)],
+            variables: [Variable.withInt(mediaId)],
           )
           .get();
       if (rows.isNotEmpty) {
         source = ImagePreviewSource.asset(
           rows.first.read<String>('asset_id'),
-          video: c.isVideo,
-          timestampMs: c.timestampMs ?? 0,
+          video: isVideo,
+          timestampMs: timestampMs ?? 0,
         );
       }
     }
-    source ??= c.cropPath != null ? ImagePreviewSource.crop(c.cropPath) : null;
+    source ??= cropPath != null ? ImagePreviewSource.crop(cropPath) : null;
     if (source == null || !mounted) return;
     await openImagePreview(context, source);
   }
@@ -811,6 +882,9 @@ class _SmartCollectScreenState extends ConsumerState<SmartCollectScreen> {
                                                 );
                                               }
                                             })
+                                          : null,
+                                      onPickPhotos: _canEditFaces
+                                          ? () => _openRadarPicker(cand)
                                           : null,
                                     ),
                                   const SizedBox(height: 8),
@@ -1260,11 +1334,13 @@ class _MergeRadarTile extends StatelessWidget {
     required this.candidate,
     required this.selected,
     required this.onToggle,
+    this.onPickPhotos,
   });
 
   final MergeRadarCandidate candidate;
   final bool selected;
   final VoidCallback? onToggle;
+  final VoidCallback? onPickPhotos;
 
   @override
   Widget build(BuildContext context) {
@@ -1335,11 +1411,319 @@ class _MergeRadarTile extends StatelessWidget {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    key: Key('radar-pick-${candidate.person.id}'),
+                    onPressed: onPickPhotos,
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.photo_library_outlined,
+                      size: 16,
+                    ),
+                    label: Text(l10n.mergeRadarPickPhotos),
+                  ),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _RadarPickFacesSheet extends StatefulWidget {
+  const _RadarPickFacesSheet({
+    required this.targetPersonId,
+    required this.candidate,
+    required this.loadFaces,
+    required this.onInspectFace,
+  });
+
+  final int targetPersonId;
+  final MergeRadarCandidate candidate;
+  final Future<List<RadarPersonFace>> Function() loadFaces;
+  final Future<void> Function(RadarPersonFace face) onInspectFace;
+
+  @override
+  State<_RadarPickFacesSheet> createState() => _RadarPickFacesSheetState();
+}
+
+class _RadarPickFacesSheetState extends State<_RadarPickFacesSheet> {
+  List<RadarPersonFace>? _faces;
+  Object? _error;
+  final Set<int> _selected = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final faces = await widget.loadFaces();
+      if (!mounted) return;
+      setState(() {
+        _faces = faces;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final faces = _faces;
+    final matchingIds = faces == null
+        ? const <int>[]
+        : [
+            for (final f in faces)
+              if (f.likelyMatch) f.faceId,
+          ];
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.85,
+      minChildSize: 0.5,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (context, scrollController) => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.mergeRadarPickTitle(
+                    personName(l10n, widget.candidate.person),
+                  ),
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  l10n.mergeRadarPickSubtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                if (faces != null && faces.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (matchingIds.isNotEmpty)
+                        ActionChip(
+                          key: const Key('radar-pick-select-matching'),
+                          avatar: const Icon(Icons.auto_awesome, size: 16),
+                          label: Text(
+                            l10n.mergeRadarSelectMatching(matchingIds.length),
+                          ),
+                          onPressed: () => setState(() {
+                            _selected
+                              ..clear()
+                              ..addAll(matchingIds);
+                          }),
+                        ),
+                      ActionChip(
+                        key: const Key('radar-pick-select-all'),
+                        label: Text(l10n.selectAll),
+                        onPressed: () => setState(() {
+                          _selected
+                            ..clear()
+                            ..addAll(faces.map((f) => f.faceId));
+                        }),
+                      ),
+                      if (_selected.isNotEmpty)
+                        ActionChip(
+                          key: const Key('radar-pick-clear'),
+                          label: Text(l10n.collectClearSelection),
+                          onPressed: () => setState(_selected.clear),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('$_error'),
+                          const SizedBox(height: 8),
+                          FilledButton.tonal(
+                            onPressed: _load,
+                            child: Text(l10n.retry),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : faces == null
+                ? const Center(child: CircularProgressIndicator())
+                : faces.isEmpty
+                ? Center(child: Text(l10n.mergeRadarNoFaces))
+                : GridView.builder(
+                    controller: scrollController,
+                    padding: const EdgeInsets.all(12),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 0.85,
+                        ),
+                    itemCount: faces.length,
+                    itemBuilder: (context, index) {
+                      final face = faces[index];
+                      final isSelected = _selected.contains(face.faceId);
+                      return InkWell(
+                        key: Key('radar-face-${face.faceId}'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => setState(() {
+                          if (!_selected.remove(face.faceId)) {
+                            _selected.add(face.faceId);
+                          }
+                        }),
+                        onLongPress: () => widget.onInspectFace(face),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSelected
+                                  ? scheme.primary
+                                  : scheme.outlineVariant,
+                              width: isSelected ? 2.5 : 1,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CropImage(
+                                  path: face.cropPath,
+                                  expandable: false,
+                                ),
+                                if (isSelected)
+                                  Container(
+                                    color: scheme.primary.withValues(
+                                      alpha: 0.22,
+                                    ),
+                                  ),
+                                Positioned(
+                                  top: 6,
+                                  left: 6,
+                                  child: Icon(
+                                    isSelected
+                                        ? Icons.check_circle
+                                        : Icons.radio_button_unchecked,
+                                    size: 22,
+                                    color: isSelected
+                                        ? scheme.primary
+                                        : Colors.white.withValues(alpha: 0.9),
+                                    shadows: const [
+                                      Shadow(
+                                        blurRadius: 4,
+                                        color: Colors.black54,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 2,
+                                  right: 2,
+                                  child: Material(
+                                    color: Colors.black45,
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      key: Key(
+                                        'radar-face-inspect-${face.faceId}',
+                                      ),
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => widget.onInspectFace(face),
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(5),
+                                        child: Icon(
+                                          Icons.open_in_full,
+                                          size: 14,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (face.likelyMatch)
+                                  Positioned(
+                                    left: 6,
+                                    right: 6,
+                                    bottom: 6,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: scheme.primaryContainer
+                                            .withValues(alpha: 0.9),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        l10n.likelihoodLikely,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: scheme.onPrimaryContainer,
+                                            ),
+                                        textAlign: TextAlign.center,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const Key('radar-pick-confirm'),
+                  onPressed: _selected.isEmpty
+                      ? null
+                      : () => Navigator.of(context).pop(_selected.toList()),
+                  icon: const Icon(Icons.person_add_alt_1),
+                  label: Text(l10n.mergeRadarMoveSelected(_selected.length)),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

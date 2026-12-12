@@ -483,6 +483,11 @@ class PeopleRepository {
       final marks = _marks(chunk.length);
       final ids = [for (final i in chunk) Variable.withInt(i)];
       await _db.customUpdate(
+        'UPDATE persons SET avatar_face_id = NULL WHERE id != ? AND avatar_face_id IN ($marks)',
+        variables: [Variable.withInt(personId), ...ids],
+        updates: {_db.persons},
+      );
+      await _db.customUpdate(
         'UPDATE faces SET person_id = ?, review_dismissed = 0 WHERE id IN ($marks)',
         variables: [Variable.withInt(personId), ...ids],
         updates: {_db.faces},

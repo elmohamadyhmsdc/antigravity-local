@@ -5369,6 +5369,42 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get mergeRadarPickPhotos => 'Pick photos';
+
+  @override
+  String mergeRadarPickTitle(String name) {
+    return 'Pick photos from $name';
+  }
+
+  @override
+  String get mergeRadarPickSubtitle =>
+      'Select only the photos that belong to this person. Ranked most similar first.';
+
+  @override
+  String mergeRadarSelectMatching(int count) {
+    return 'Select matching ($count)';
+  }
+
+  @override
+  String mergeRadarMoveSelected(int count) {
+    return 'Add $count selected';
+  }
+
+  @override
+  String mergeRadarMoved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Moved $count faces',
+      one: 'Moved 1 face',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get mergeRadarNoFaces => 'No photos left in this cluster.';
+
+  @override
   String get collectInspectPhoto => 'Inspect photo';
 
   @override

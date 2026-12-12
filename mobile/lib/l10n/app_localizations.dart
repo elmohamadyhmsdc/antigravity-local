@@ -8506,6 +8506,48 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{Merged 1 cluster} other{Merged {count} clusters}}'**
   String mergeRadarMerged(int count);
 
+  /// No description provided for @mergeRadarPickPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick photos'**
+  String get mergeRadarPickPhotos;
+
+  /// No description provided for @mergeRadarPickTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick photos from {name}'**
+  String mergeRadarPickTitle(String name);
+
+  /// No description provided for @mergeRadarPickSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Select only the photos that belong to this person. Ranked most similar first.'**
+  String get mergeRadarPickSubtitle;
+
+  /// No description provided for @mergeRadarSelectMatching.
+  ///
+  /// In en, this message translates to:
+  /// **'Select matching ({count})'**
+  String mergeRadarSelectMatching(int count);
+
+  /// No description provided for @mergeRadarMoveSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Add {count} selected'**
+  String mergeRadarMoveSelected(int count);
+
+  /// No description provided for @mergeRadarMoved.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Moved 1 face} other{Moved {count} faces}}'**
+  String mergeRadarMoved(int count);
+
+  /// No description provided for @mergeRadarNoFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'No photos left in this cluster.'**
+  String get mergeRadarNoFaces;
+
   /// No description provided for @collectInspectPhoto.
   ///
   /// In en, this message translates to:

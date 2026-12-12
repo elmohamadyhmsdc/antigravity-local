@@ -533,5 +533,69 @@ void main() {
       },
       session: testSession,
     );
+
+    appTest(
+      'Merge Radar Pick photos moves only selected faces from a mixed cluster',
+      (tester, env) async {
+        final base = unitVec(120);
+        final ortho = _ortho(base, 121);
+        final sara = await seedPerson(env.db, name: 'Sara');
+        await seedFace(env.db, personId: sara, embedding: base, quality: 0.9);
+
+        final mixed = await seedPerson(env.db);
+        final matchA = await seedFace(
+          env.db,
+          personId: mixed,
+          embedding: _withCosine(base, ortho, 0.85),
+        );
+        final matchB = await seedFace(
+          env.db,
+          personId: mixed,
+          embedding: _withCosine(base, ortho, 0.78),
+        );
+        final stranger = await seedFace(
+          env.db,
+          personId: mixed,
+          embedding: ortho,
+        );
+
+        await env.pump(
+          tester,
+          extra: [
+            initialLocationProvider.overrideWithValue('/people/$sara/collect'),
+          ],
+        );
+        await _settle(tester);
+
+        expect(find.byKey(Key('radar-item-$mixed')), findsOneWidget);
+        await tester.tap(find.byKey(Key('radar-pick-$mixed')));
+        await _settle(tester);
+
+        expect(find.byKey(Key('radar-face-$matchA')), findsOneWidget);
+        expect(find.byKey(Key('radar-face-$matchB')), findsOneWidget);
+        expect(find.byKey(Key('radar-face-$stranger')), findsOneWidget);
+
+        // Use "Select matching" to select only the faces resembling Sara.
+        await tester.tap(find.byKey(const Key('radar-pick-select-matching')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('radar-pick-confirm')));
+        await _settle(tester);
+
+        final rowA = await (env.db.select(
+          env.db.faces,
+        )..where((f) => f.id.equals(matchA))).getSingle();
+        final rowB = await (env.db.select(
+          env.db.faces,
+        )..where((f) => f.id.equals(matchB))).getSingle();
+        final rowS = await (env.db.select(
+          env.db.faces,
+        )..where((f) => f.id.equals(stranger))).getSingle();
+
+        expect(rowA.personId, sara);
+        expect(rowB.personId, sara);
+        expect(rowS.personId, mixed);
+      },
+      session: testSession,
+    );
   });
 }

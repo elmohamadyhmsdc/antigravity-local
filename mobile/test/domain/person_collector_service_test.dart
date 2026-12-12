@@ -800,5 +800,72 @@ void main() {
         expect(identical(first, second), isTrue);
       },
     );
+
+    test(
+      'loadRadarPersonFaces ranks mixed cluster faces by similarity and moving a subset clears stale avatar without merging the rest',
+      () async {
+        final base = unitVec(950);
+        final ortho = orthogonalTo(base, 951);
+        final sara = await seedPerson(db, name: 'Sara');
+        await seedFace(db, personId: sara, embedding: base, quality: 0.9);
+
+        final mixed = await seedPerson(db);
+        final match1 = await seedFace(
+          db,
+          personId: mixed,
+          embedding: withCosine(base, ortho, 0.85),
+          cropPath: 'crops/mix_m1.jpg',
+        );
+        final match2 = await seedFace(
+          db,
+          personId: mixed,
+          embedding: withCosine(base, ortho, 0.65),
+          cropPath: 'crops/mix_m2.jpg',
+        );
+        final stranger = await seedFace(
+          db,
+          personId: mixed,
+          embedding: ortho,
+          cropPath: 'crops/mix_other.jpg',
+        );
+        await (db.update(db.persons)..where((p) => p.id.equals(mixed))).write(
+          PersonsCompanion(avatarFaceId: Value(match1)),
+        );
+
+        final ranked = await collector.loadRadarPersonFaces(
+          targetPersonId: sara,
+          sourcePersonId: mixed,
+        );
+        expect(ranked.map((f) => f.faceId).toList(), [match1, match2, stranger]);
+        expect(ranked[0].likelyMatch, isTrue);
+        expect(ranked[1].likelyMatch, isTrue);
+        expect(ranked[2].likelyMatch, isFalse);
+
+        await collector.commitDecisions(
+          personId: sara,
+          acceptFaceIds: [match1],
+          rejectFaceIds: const [],
+          peopleRepo: repo,
+        );
+
+        final movedRow = await (db.select(
+          db.faces,
+        )..where((f) => f.id.equals(match1))).getSingle();
+        final stayedMatch = await (db.select(
+          db.faces,
+        )..where((f) => f.id.equals(match2))).getSingle();
+        final stayedStranger = await (db.select(
+          db.faces,
+        )..where((f) => f.id.equals(stranger))).getSingle();
+        final mixedRow = await (db.select(
+          db.persons,
+        )..where((p) => p.id.equals(mixed))).getSingle();
+
+        expect(movedRow.personId, sara);
+        expect(stayedMatch.personId, mixed);
+        expect(stayedStranger.personId, mixed);
+        expect(mixedRow.avatarFaceId, isNull);
+      },
+    );
   });
 }

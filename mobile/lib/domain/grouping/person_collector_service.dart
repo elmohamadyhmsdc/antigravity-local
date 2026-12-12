@@ -52,6 +52,28 @@ class MergeRadarCandidate {
   final List<String> sampleCropPaths;
 }
 
+class RadarPersonFace {
+  const RadarPersonFace({
+    required this.faceId,
+    required this.mediaId,
+    required this.cropPath,
+    required this.score,
+    required this.likelyMatch,
+    this.isVideo = false,
+    this.timestampMs,
+    this.facePx = 0,
+  });
+
+  final int faceId;
+  final int? mediaId;
+  final String? cropPath;
+  final double score;
+  final bool likelyMatch;
+  final bool isVideo;
+  final int? timestampMs;
+  final double facePx;
+}
+
 class CollectSnapshot {
   const CollectSnapshot({
     required this.personId,
@@ -2369,6 +2391,107 @@ class PersonCollectorService {
     return out;
   }
 
+  /// Loads all non-hidden faces currently on [sourcePersonId] (e.g. a mixed
+  /// cluster surfaced by Merge Radar), ranked by similarity to [targetPersonId]
+  /// so the user can pick and move only the matching photos.
+  Future<List<RadarPersonFace>> loadRadarPersonFaces({
+    required int targetPersonId,
+    required int sourcePersonId,
+    Map<int, Float32List>? v2VectorsByFaceId,
+  }) async {
+    final targetRow = await (_db.select(
+      _db.persons,
+    )..where((p) => p.id.equals(targetPersonId))).getSingleOrNull();
+    if (targetRow == null) return const [];
+    final kind = targetRow.kind;
+    final thresholds = _CollectorThresholds.forKind(kind);
+    final libraryModel = await activeEmbeddingModel(_db, kind);
+    final dim = thresholds.dim;
+
+    final targetRaw = await _fetchPersonFaceRows(
+      personIds: [targetPersonId],
+      minPx: thresholds.minPx,
+      libraryModel: libraryModel,
+      includeCropPath: false,
+    );
+    final targetModel = targetRaw.isEmpty
+        ? null
+        : targetRaw.length > 100
+        ? await Isolate.run(
+            () => _buildTargetModelFromRaw(
+              targetRaw,
+              dim,
+              kind,
+              v2VectorsByFaceId,
+            ),
+          )
+        : _buildTargetModelFromRaw(targetRaw, dim, kind, v2VectorsByFaceId);
+
+    final rows = await _db
+        .customSelect(
+          '''
+          SELECT f.id, f.media_id, f.crop_path, f.embedding, f.glint_embedding,
+                 f.glint_model_id, f.timestamp_ms, f.face_px, m.kind AS media_kind
+          FROM faces f
+          LEFT JOIN media m ON m.id = f.media_id
+          WHERE f.person_id = ?
+            AND f.hidden = 0
+            AND (f.ownership IS NULL OR f.ownership != 'none')
+          ORDER BY f.quality_score DESC, f.id ASC
+          ''',
+          variables: [Variable.withInt(sourcePersonId)],
+          readsFrom: {_db.faces, _db.media},
+        )
+        .get();
+    if (rows.isEmpty) return const [];
+
+    final matchFloor = thresholds.likelyScore;
+    final out = <RadarPersonFace>[];
+    for (final r in rows) {
+      final fid = r.read<int>('id');
+      double score = 0.0;
+      if (targetModel != null) {
+        final v1 = _parseUnitFromBlob(
+          r.read<Uint8List>('embedding'),
+          dim,
+          kind,
+        );
+        if (v1 != null) {
+          final v2 = _resolveV2Raw(
+            fid,
+            r.readNullable<Uint8List>('glint_embedding'),
+            r.readNullable<String>('glint_model_id'),
+            kind,
+            v2VectorsByFaceId,
+          );
+          score = _scoreWithOptionalV2(
+            v1,
+            v2,
+            targetModel,
+            vetoFloor: thresholds.v2VetoFloor,
+          );
+        }
+      }
+      out.add(
+        RadarPersonFace(
+          faceId: fid,
+          mediaId: r.readNullable<int>('media_id'),
+          cropPath: r.readNullable<String>('crop_path'),
+          score: score,
+          likelyMatch: targetModel != null && score >= matchFloor,
+          isVideo: r.readNullable<String>('media_kind') == 'video',
+          timestampMs: r.readNullable<int>('timestamp_ms'),
+          facePx: r.read<double>('face_px'),
+        ),
+      );
+    }
+    out.sort((a, b) {
+      final cmp = b.score.compareTo(a.score);
+      return cmp != 0 ? cmp : a.faceId.compareTo(b.faceId);
+    });
+    return out;
+  }
+
   /// Atomically confirms & assigns [acceptFaceIds] and rejects [rejectFaceIds]
   /// in SQLite, persists affected media to the durable background folder-sync
   /// queue when auto-organize is enabled, and returns immediately without waiting
@@ -2385,6 +2508,25 @@ class PersonCollectorService {
         if (!rejectSet.contains(id)) id,
     ];
     final reject = rejectSet.toList();
+
+    final priorPersonIds = <int>{};
+    if (accept.isNotEmpty) {
+      for (var i = 0; i < accept.length; i += 400) {
+        final chunk = accept.sublist(i, math.min(i + 400, accept.length));
+        final marks = List.filled(chunk.length, '?').join(',');
+        final rows = await _db
+            .customSelect(
+              'SELECT DISTINCT person_id FROM faces '
+              'WHERE id IN ($marks) AND person_id IS NOT NULL',
+              variables: [for (final id in chunk) Variable.withInt(id)],
+              readsFrom: {_db.faces},
+            )
+            .get();
+        for (final r in rows) {
+          priorPersonIds.add(r.read<int>('person_id'));
+        }
+      }
+    }
 
     await _db.transaction(() async {
       if (accept.isNotEmpty) {
@@ -2435,11 +2577,16 @@ class PersonCollectorService {
       for (final id in accept) {
         _unassignedCharCache.remove(id);
       }
+      final touchedPids = {personId, ...priorPersonIds};
       for (final map in _rivalModelCache.values) {
-        map.remove(personId);
+        for (final pid in touchedPids) {
+          map.remove(pid);
+        }
       }
       for (final map in _radarClusterCache.values) {
-        map.remove(personId);
+        for (final pid in touchedPids) {
+          map.remove(pid);
+        }
       }
     } else if (reject.isNotEmpty) {
       invalidateCache(personId: personId);

@@ -2831,6 +2831,41 @@
       }
     }
   },
+  "mergeRadarPickPhotos": "Pick photos",
+  "mergeRadarPickTitle": "Pick photos from {name}",
+  "@mergeRadarPickTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mergeRadarPickSubtitle": "Select only the photos that belong to this person. Ranked most similar first.",
+  "mergeRadarSelectMatching": "Select matching ({count})",
+  "@mergeRadarSelectMatching": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mergeRadarMoveSelected": "Add {count} selected",
+  "@mergeRadarMoveSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mergeRadarMoved": "{count, plural, =1{Moved 1 face} other{Moved {count} faces}}",
+  "@mergeRadarMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mergeRadarNoFaces": "No photos left in this cluster.",
   "collectInspectPhoto": "Inspect photo",
   "collectClearSelection": "Clear",
   "puritySplitTitle": "Clean Mix-ups",
