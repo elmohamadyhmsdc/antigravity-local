@@ -1514,7 +1514,7 @@ _SKIN_HUE_BINS = (0, 1)
 _SKIN_SAT_BINS = (0, 1)
 
 
-def skin_dominated(descriptor, share: float = 0.55) -> bool:
+def skin_dominated(descriptor, share: float = 0.45) -> bool:
     """True when the TORSO region of an 80-float outfit descriptor is mostly skin-coloured. On bare skin the
     descriptor measures skin tone, so two different shirtless people of similar tone score >= 0.9: such a body
     must not be linked by outfit (roadmap section 7.2). A body with no torso region is not skin-dominated."""

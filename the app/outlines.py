@@ -435,18 +435,65 @@ class OutlineEngine:
                 continue
 
             for i, (orig_idx, crop, (x0, y0, cw, ch)) in enumerate(zip(chunk_indices, chunk_crops, chunk_boxes)):
-                raw_mask = out[i, 0] if out.ndim == 4 else out[i]
-                mi, ma = float(raw_mask.min()), float(raw_mask.max())
-                norm_mask = (raw_mask - mi) / (ma - mi + 1e-8)
-                crop_mask = cv2.resize(norm_mask, (cw, ch), interpolation=cv2.INTER_LINEAR)
-                bin_mask = (crop_mask >= 0.5).astype(np.uint8) * 255
-
                 b = bodies[orig_idx]
                 kpts = getattr(b, "kpts", None)
                 kpt_scores = getattr(b, "kpt_scores", None)
                 pref = skeleton_mask(kpts, kpt_scores, (ch, cw), (x0, y0)) if kpts is not None else None
 
-                poly = mask_to_polygon(bin_mask, prefer=pref)
+                # Build instance mask inside crop frame if YOLO11-seg supplied Body.mask
+                inst_mask = None
+                b_mask = getattr(b, "mask", None)
+                b_origin = getattr(b, "mask_origin", None)
+                if b_mask is not None and b_origin is not None:
+                    m_arr = np.asarray(b_mask)
+                    if m_arr.ndim == 2 and m_arr.size > 0:
+                        mx0, my0 = int(b_origin[0]), int(b_origin[1])
+                        mh, mw = m_arr.shape[:2]
+                        ix1, iy1 = max(x0, mx0), max(y0, my0)
+                        ix2, iy2 = min(x0 + cw, mx0 + mw), min(y0 + ch, my0 + mh)
+                        if ix2 > ix1 and iy2 > iy1:
+                            inst_mask = np.zeros((ch, cw), dtype=np.uint8)
+                            inst_mask[iy1 - y0:iy2 - y0, ix1 - x0:ix2 - x0] = (
+                                (m_arr[iy1 - my0:iy2 - my0, ix1 - mx0:ix2 - mx0] > 0).astype(np.uint8) * 255
+                            )
+                            if not np.any(inst_mask):
+                                inst_mask = None
+
+                raw_mask = out[i, 0] if out.ndim == 4 else out[i]
+                mi, ma = float(raw_mask.min()), float(raw_mask.max())
+                rmbg_ok = not (ma < 0.35 or (ma - mi) < 0.15)
+                if rmbg_ok:
+                    norm_mask = (raw_mask - mi) / (ma - mi + 1e-8)
+                    crop_mask = cv2.resize(norm_mask, (cw, ch), interpolation=cv2.INTER_LINEAR)
+                    bin_mask = (crop_mask >= 0.5).astype(np.uint8) * 255
+                else:
+                    bin_mask = None
+
+                if inst_mask is not None:
+                    if bin_mask is not None:
+                        k_sz = max(3, int(round(max(cw, ch) * 0.04)) | 1)
+                        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_sz, k_sz))
+                        inst_dilated = cv2.dilate(inst_mask, kernel)
+                        refined = cv2.bitwise_and(bin_mask, inst_dilated)
+                        inst_area = int(np.count_nonzero(inst_mask))
+                        if inst_area > 0 and int(np.count_nonzero(refined)) >= 0.25 * inst_area:
+                            chosen_mask = refined
+                        else:
+                            chosen_mask = inst_mask
+                    else:
+                        chosen_mask = inst_mask
+                    poly = mask_to_polygon(chosen_mask, prefer=pref if pref is not None else inst_mask)
+                else:
+                    if bin_mask is None:
+                        continue
+                    if pref is None:
+                        center_pref = np.zeros((ch, cw), dtype=np.uint8)
+                        cy0, cy1 = ch // 4, max(ch // 4 + 1, (3 * ch) // 4)
+                        cx0, cx1 = cw // 4, max(cw // 4 + 1, (3 * cw) // 4)
+                        center_pref[cy0:cy1, cx0:cx1] = 255
+                        pref = center_pref
+                    poly = mask_to_polygon(bin_mask, prefer=pref)
+
                 if poly is not None:
                     outlines[orig_idx] = to_image_coords(poly, (x0, y0))
 

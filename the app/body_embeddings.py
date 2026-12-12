@@ -11,13 +11,14 @@ clothes-dependent and waits for the Phase 0 evidence (roadmap section 7.3).
 
 import base64
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
 
 APP_DIR = Path(__file__).resolve().parent
 MODEL_PATH = APP_DIR / "models" / "reid" / "dinov2_vits14.onnx"
+REG4_MODEL_PATH = APP_DIR / "models" / "reid" / "dinov2_vits14_reg4.onnx"
 EMBEDDING_DIM = 384
 MODEL_VERSION = 1
 KPT_VISIBLE = 0.3
@@ -33,8 +34,16 @@ MIN_PATCH_PX = 32
 MAX_MARKS = 12
 
 
-def model_available(path: Path = MODEL_PATH) -> bool:
-    return Path(path).is_file()
+def resolve_model_path(path: Optional[Path] = None) -> Path:
+    if path is not None:
+        return Path(path)
+    if REG4_MODEL_PATH.is_file():
+        return REG4_MODEL_PATH
+    return MODEL_PATH
+
+
+def model_available(path: Optional[Path] = None) -> bool:
+    return resolve_model_path(path).is_file()
 
 
 def encode_vector(vec: np.ndarray) -> str:
@@ -42,9 +51,10 @@ def encode_vector(vec: np.ndarray) -> str:
 
 
 class DinoEmbedder:
-    def __init__(self, model_path: Path = MODEL_PATH, providers: Optional[list] = None):
-        if not Path(model_path).is_file():
-            raise FileNotFoundError(f"DINOv2 model not installed: {model_path}")
+    def __init__(self, model_path: Optional[Path] = None, providers: Optional[list] = None):
+        resolved = resolve_model_path(model_path)
+        if not resolved.is_file():
+            raise FileNotFoundError(f"DINOv2 model not installed: {resolved}")
         import onnxruntime as ort
         from onnx_providers import safe_session_options
 
@@ -53,9 +63,9 @@ class DinoEmbedder:
             providers = default_providers()
         so = safe_session_options()
         try:
-            self.session = ort.InferenceSession(str(model_path), sess_options=so, providers=providers)
+            self.session = ort.InferenceSession(str(resolved), sess_options=so, providers=providers)
         except Exception:      # a full GPU must not stop the scan
-            self.session = ort.InferenceSession(str(model_path), sess_options=so, providers=["CPUExecutionProvider"])
+            self.session = ort.InferenceSession(str(resolved), sess_options=so, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
 
     @staticmethod
@@ -120,8 +130,81 @@ def skin_mask(patch_bgr: np.ndarray) -> np.ndarray:
     return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
 
 
-def skin_tone_lab(patch_bgr: np.ndarray) -> Optional[List[float]]:
+NEUTRAL_BG_BGR = np.array([104, 116, 124], dtype=np.float32)
+
+
+def _foreground_mask_for_patch(
+    patch_shape,
+    patch_box,
+    *,
+    body_mask=None,
+    mask_origin=None,
+    outline_poly=None,
+) -> Optional[np.ndarray]:
+    """Builds a boolean foreground mask aligned to `patch_box = [x1, y1, x2, y2]`."""
+    ph, pw = int(patch_shape[0]), int(patch_shape[1])
+    if ph <= 0 or pw <= 0:
+        return None
+    px1, py1, px2, py2 = [int(v) for v in patch_box[:4]]
+    fg = np.zeros((ph, pw), dtype=np.uint8)
+    has_source = False
+
+    if body_mask is not None and mask_origin is not None:
+        m = np.asarray(body_mask)
+        if m.ndim == 2 and m.size > 0:
+            mx0, my0 = int(mask_origin[0]), int(mask_origin[1])
+            mh, mw = m.shape[:2]
+            ix1 = max(px1, mx0)
+            iy1 = max(py1, my0)
+            ix2 = min(px2, mx0 + mw)
+            iy2 = min(py2, my0 + mh)
+            if ix2 > ix1 and iy2 > iy1:
+                fg[iy1 - py1:iy2 - py1, ix1 - px1:ix2 - px1] = (
+                    m[iy1 - my0:iy2 - my0, ix1 - mx0:ix2 - mx0] > 0
+                ).astype(np.uint8)
+                has_source = True
+
+    if not has_source and outline_poly is not None and len(outline_poly) >= 3:
+        pts = np.asarray(outline_poly, dtype=np.float32)
+        if pts.ndim == 2 and pts.shape[1] >= 2:
+            shifted = np.round(pts[:, :2] - np.array([[px1, py1]], dtype=np.float32)).astype(np.int32)
+            cv2.fillPoly(fg, [shifted], 1)
+            has_source = True
+
+    if not has_source:
+        return None
+    if float(fg.mean()) < 0.15:
+        return None
+    return fg > 0
+
+
+def apply_foreground_mask(
+    patch_bgr: np.ndarray,
+    patch_box,
+    *,
+    body_mask=None,
+    mask_origin=None,
+    outline_poly=None,
+) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+    """Replaces background pixels outside the person mask with ImageNet-neutral BGR (104, 116, 124)."""
+    fg = _foreground_mask_for_patch(
+        patch_bgr.shape,
+        patch_box,
+        body_mask=body_mask,
+        mask_origin=mask_origin,
+        outline_poly=outline_poly,
+    )
+    if fg is None:
+        return patch_bgr, None
+    alpha = cv2.GaussianBlur(fg.astype(np.float32), (3, 3), 0)[..., None]
+    blended = patch_bgr.astype(np.float32) * alpha + NEUTRAL_BG_BGR * (1.0 - alpha)
+    return np.clip(blended, 0, 255).astype(np.uint8), fg
+
+
+def skin_tone_lab(patch_bgr: np.ndarray, fg_mask: Optional[np.ndarray] = None) -> Optional[List[float]]:
     mask = skin_mask(patch_bgr)
+    if fg_mask is not None:
+        mask = mask & fg_mask
     if mask.sum() < 50:
         return None
     lab = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2LAB).reshape(-1, 3)[mask.reshape(-1)]
@@ -143,11 +226,13 @@ def areola_contrast(patch_bgr: np.ndarray) -> Optional[float]:
 
 
 def micro_marks(patch_bgr: np.ndarray, box, origin, scale, limit: int = MAX_MARKS,
-                exclude: Sequence[Sequence[float]] = ()) -> List[List[float]]:
+                exclude: Sequence[Sequence[float]] = (), fg_mask: Optional[np.ndarray] = None) -> List[List[float]]:
     """Small dark spots on bare skin (difference of Gaussians), as [dx, dy, strength] from `origin` in units of
     `scale` - mole constellations, matched on the phone with a spatial tolerance."""
     gray = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
     mask = skin_mask(patch_bgr)
+    if fg_mask is not None:
+        mask = mask & fg_mask
     if mask.sum() < 200:
         return []
     fine, coarse = cv2.GaussianBlur(gray, (0, 0), 2.0), cv2.GaussianBlur(gray, (0, 0), 5.0)
@@ -182,9 +267,20 @@ def analyse_body(img_bgr: np.ndarray, body: Dict, regions: Sequence[Dict], embed
     morphology: Dict = {}
     patches, slots = [], []
 
+    body_mask = body.get("mask")
+    mask_origin = body.get("mask_origin")
+    outline_poly = body.get("outline")
+
     chest_box = union_box(chest, 0.15, w, h)
     if chest_box:
-        patch = img_bgr[chest_box[1]:chest_box[3], chest_box[0]:chest_box[2]]
+        raw_patch = img_bgr[chest_box[1]:chest_box[3], chest_box[0]:chest_box[2]]
+        patch, fg = apply_foreground_mask(
+            raw_patch,
+            chest_box,
+            body_mask=body_mask,
+            mask_origin=mask_origin,
+            outline_poly=outline_poly,
+        )
         patches.append(patch)
         slots.append("chest_embedding")
         sc = scale_for(body, shoulders=True)
@@ -193,12 +289,21 @@ def analyse_body(img_bgr: np.ndarray, body: Dict, regions: Sequence[Dict], embed
         if breast_box:
             morphology["breast_span_ratio"] = round((breast_box[2] - breast_box[0]) / sc["scale"], 4)
             morphology["areola_contrast"] = areola_contrast(img_bgr[breast_box[1]:breast_box[3], breast_box[0]:breast_box[2]])
-        morphology["skin_tone_lab"] = skin_tone_lab(patch)
-        morphology["micro_marks"] = micro_marks(patch, chest_box, sc["origin"], sc["scale"], exclude=breasts)
+        morphology["skin_tone_lab"] = skin_tone_lab(raw_patch, fg_mask=fg)
+        morphology["micro_marks"] = micro_marks(
+            raw_patch, chest_box, sc["origin"], sc["scale"], exclude=breasts, fg_mask=fg
+        )
 
     lower_box = union_box(lower, 0.15, w, h)
     if lower_box:
-        patch = img_bgr[lower_box[1]:lower_box[3], lower_box[0]:lower_box[2]]
+        raw_patch = img_bgr[lower_box[1]:lower_box[3], lower_box[0]:lower_box[2]]
+        patch, fg = apply_foreground_mask(
+            raw_patch,
+            lower_box,
+            body_mask=body_mask,
+            mask_origin=mask_origin,
+            outline_poly=outline_poly,
+        )
         patches.append(patch)
         slots.append("buttocks_embedding")
         sc = scale_for(body, shoulders=False)
@@ -209,7 +314,7 @@ def analyse_body(img_bgr: np.ndarray, body: Dict, regions: Sequence[Dict], embed
         buttocks_box = union_box(buttocks, 0.0, w, h)
         if buttocks_box:
             morphology["buttocks_span_ratio"] = round((buttocks_box[2] - buttocks_box[0]) / sc["scale"], 4)
-        morphology.setdefault("skin_tone_lab", skin_tone_lab(patch))
+        morphology.setdefault("skin_tone_lab", skin_tone_lab(raw_patch, fg_mask=fg))
 
     if patches:
         for slot, vec in zip(slots, embedder.embed(patches)):

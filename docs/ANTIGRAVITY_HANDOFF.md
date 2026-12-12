@@ -1,5 +1,43 @@
 # Antigravity handoff — 2026-10-19
 
+## Body & Face Accuracy Upgrades (Phases 1–3 + Task 4.1) & Clean Rescan Speed Optimization — 2026-12-12
+
+- **User request:** Implement the full AI accuracy upgrade track (Phases 1–3 + Task 4.1 of [docs/plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md](plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md)) and maximize Clean Rescan speed + accuracy.
+- **Changes made (uncommitted on `main`; Drift schema stays v24; OpenAPI contract 100% backward-compatible; `the app/data/`, `the app/mobile_workspace/`, `the app/models/` existing weights, live server, and phone/APK untouched):**
+  - **Phase 1 — Upgraded ONNX Model Downloader & Loaders (`the app/`):**
+    - `the app/download_accuracy_models.py` (new): resumable, verified CLI downloader/exporter for `rtmpose_l_body7.onnx` (384×288), `yolo11l-seg.onnx` (640×640 instance segmentation), and `dinov2_vits14_reg4.onnx` (384-d two-step `venv_ai` export + `venv` ONNX parity verification), plus `--status` read-only inventory.
+    - `the app/body_detector.py`: extended `Body` with tight bbox-local `mask` + `mask_origin`; added `YoloSegPersonDetector` (`detect_with_masks`, `detect_multiscale_with_masks`) using `safe_onnx_providers` / `safe_session_options`; updated `PoseEstimator` to auto-detect `(H, W)` from ONNX input shape (`384x288` or `256x192`); updated `BodyAnalyzer.load()` / `analyze(prefer_seg=True)` / `recover_for_faces()` to prefer `yolo11l-seg.onnx` and `rtmpose_l_body7.onnx` with transparent fallback to `yolox_m_humanart.onnx` and `rtmpose_m_body7.onnx`.
+    - `the app/body_embeddings.py`: added `REG4_MODEL_PATH` (`dinov2_vits14_reg4.onnx`) and `resolve_model_path()` with transparent fallback to `dinov2_vits14.onnx`.
+  - **Phase 2 — Anatomical Body Gate, Exact Outlines, Foreground-Masked DINOv2 & Unclothed-Safe Matching (`the app/`):**
+    - `the app/body_detector.py` & `the app/analysis.py`: added `is_plausible_human_body(...)` rejecting pillow/bedsheet/furniture false positives while preserving bodies with paired faces, exposed regions, or forced overrides.
+    - `the app/outlines.py`: fixed RMBG flat/empty-crop min-max stretch bug (`ma < 0.35 or (ma - mi) < 0.15`); gated RMBG masks with dilated `Body.mask` (from `YOLO11l-seg`) with direct `inst_mask` fallback and central preference fallback when `pref is None`.
+    - `the app/body_embeddings.py`: added `apply_foreground_mask(...)` replacing background pixels with ImageNet-neutral BGR `(104, 116, 124)` before DINOv2 embedding, and constrained `skin_tone_lab` & `micro_marks` to `foreground_mask & skin_mask`.
+    - `the app/body_reid.py`, `the app/person_linking.py`, & `the app/mobile_api/engines.py`: added `_bare_skin_share` + `exposed_body_indices` suppression to `BodyReid.describe(...)`; nulled out `osnet_v1` on exposed bodies in `_sensitive_for`; tightened `skin_dominated(..., share=0.45)` in `person_linking.py`; lifted the `if not people and not figures` restriction on `partial` synthetic exposed bodies in `_sensitive_for` and computed outlines for synthesized `partial` bodies when `wants_outlines` is true; passed `mask`/`mask_origin`/`outline` into `_bodies_as_dicts`.
+  - **Phase 3 — Face Rotation Fallback & Horizontal-Flip TTA (`the app/`):**
+    - `the app/analysis.py`: added `_rotate_image`, `_unrotate_points`, `_unrotate_bbox`, and `detect_faces_with_rotation` (`90°/270°/180°` fallback when upright finds 0 passing faces, computing embeddings/pose upright and mapping boxes/keypoints back); added `_apply_rec_flip_tta` for `w600k_r50` preserving original `embedding_norm`.
+    - `the app/face_embedder_v2.py`: added `flip_tta: bool = True` to `GlintR100Embedder.embed_batch` respecting `GPU_MAX_BATCH = 16` chunk cap and emitting unit-length `(N, 512)` `<f4` vectors.
+  - **Phase 4.1 + Clean Rescan Speed (`mobile/`):**
+    - `mobile/lib/domain/grouping/verified_body_matcher.dart`: tightened `visualAutoOk` (`0.78 / 0.08`, dual `0.72 / 0.06`, OSNet `0.82 / 0.08`), `isStrong` (`0.82 / 0.06`, dual `0.74 / 0.05`, moles+visual `0.68`, OSNet `0.84 / 0.06`), `sameSession` (`0.65 / 0.72`), and `possible` (`0.72` with `vMargin >= 0.04` / `0.78` with `osnetMargin >= 0.04`).
+    - `mobile/lib/domain/pose/exposed_matching.dart`: tightened `ExposedClusters.defaultEps = 0.12` and `ExposedMatcher.findSimilar` default `minimum = 0.88`.
+    - `mobile/lib/domain/scan/scan_engine.dart`: skipped redundant mid-scan incremental grouping while `CleanRescanService.isActive(_store.db)` is true so full Clean Rescans run faster and perform one clean rebuild at the end.
+  - **Tests added / updated:**
+    - `the app/test_body_accuracy_upgrades.py` (new, 8 tests), `the app/test_face_accuracy_upgrades.py` (new, 4 tests), `the app/test_face_embedder_v2.py` (updated chunking test for both `flip_tta=True` and `flip_tta=False`).
+- **Verification actually run (2026-12-12):**
+  - Python (`D:\AndroidScan\gallary\the app\venv\Scripts\python.exe`, isolated `%TEMP%\ag_acc_verify`, `PYTHONPATH="D:\AndroidScan\gallary\the app"`):
+    - `py_compile` across all 9 touched/created `.py` files: **passed** (exit 0).
+    - `mobile_api\contract\validate_contract.py`: **passed** (87 `$refs`, 85 schemas, 74 fixtures).
+    - `unittest` (`test_body_accuracy_upgrades`, `test_face_accuracy_upgrades`, `test_body_association`, `test_mobile_scan_worker`, `test_onnx_providers`): **32/32 passed** (`OK`).
+    - Script suites: `test_outlines.py` (**passed**), `test_body_embeddings.py` (**12/12**), `test_face_embedder_v2.py` (**5/5**), `test_analysis.py` (**11/11**), `test_event_linking.py` (**14/14**), `test_grouping_core.py` (**45/45**), `test_mobile_api_contract.py` (**37/37**), `test_mobile_stateless.py` (**5/5**), `test_mobile_sensitive.py` (**9/9**).
+  - Flutter (`D:\AndroidScan\gallary\mobile`):
+    - `flutter analyze --no-pub lib/domain/grouping/verified_body_matcher.dart lib/domain/pose/exposed_matching.dart lib/domain/scan/scan_engine.dart`: **No issues found!**.
+    - `flutter test --no-pub -j 2 test/domain/verified_body_matcher_test.dart test/domain/exposed_matching_test.dart test/domain/clean_rescan_service_test.dart test/features/clean_rescan_ui_test.dart test/features/smart_collect_screen_test.dart`: **31/31 passed**.
+- **Upgraded ONNX models installed & verified on disk (2026-12-12 via `download_accuracy_models.py`):**
+  - `the app/models/body/yolo11l-seg.onnx` (**110.9 MB**, 640×640 ONNX-verified via `MikeLud/ObjectDetectionYOLO11-ONNX`).
+  - `the app/models/body/rtmpose_l_body7.onnx` (**111.1 MB**, 384×288 ONNX-verified via OpenMMLab `rtmpose-l_simcc-body7_pt-body7_420e-384x288-3f5a1437_20230504.zip`).
+  - `the app/models/reid/dinov2_vits14_reg4.onnx` (**86.7 MB**, exported via `venv_ai` with pre-baked 224×224 positional embeddings and verified in `venv` ONNX Runtime with `max_diff = 0.000011` vs PyTorch; `.probe.npz` cleaned up).
+  - Fixed `download_accuracy_models.py` OpenMMLab RTMPose-l URL, pre-baked 224×224 pos_embed override for DINOv2-reg4 ONNX export, and `with np.load(probe_path)` Windows file-handle close.
+- **Known baseline & remaining work:** Pre-existing unrelated baseline failures (`the app/test_undress.py` 7 CPU failures, `mobile/test/domain/scan_engine_test.dart` 2 timing failures, 11 pre-existing unrelated Flutter UI widget-test failures) were not rerun and remain untouched. Next steps for user: (1) restart the PC Mobile API server so it loads the 3 newly installed ONNX models + updated Python code, (2) rebuild & install release APK (`flutter build apk --release`), (3) take an encrypted backup, and (4) run **Clean rescan from scratch**.
+
 ## Clean Rescan From Scratch (Keep Named People & Characters) — 2026-12-12
 
 - **User request:** Implement the **Clean rescan from scratch** flow (Tasks 4.2 & 5.1 of [docs/plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md](plans/2026-12-10-body-face-accuracy-and-clean-rescan-plan.md)) so the user can wipe all stale detections and provisional clusters and rescan the entire library from scratch without losing named people, named characters, groups, LoRAs, datasets, studio results, tattoos (`body_marks`), outfit/pose categories, or confirmed face/body anchors.

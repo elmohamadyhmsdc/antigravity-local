@@ -81,11 +81,15 @@ def test_embedder_batch_chunking_unit_norm_and_unload():
 
     with patch("onnxruntime.InferenceSession", return_value=fake_sess):
         img, kps = _synthetic_face_image(7)
-        items = [(img, kps)] * 70  # forces 64 + 6 chunking
+        items = [(img, kps)] * 70  # flip_tta=True -> 140 forward passes chunked at 64 -> [64, 64, 12]
         out = embedder.embed_batch(items)
+        check(fake_sess.batch_sizes == [64, 64, 12], f"expected [64, 64, 12] TTA chunks, got {fake_sess.batch_sizes}")
+        fake_sess.batch_sizes.clear()
+        out_no_tta = embedder.embed_batch(items, flip_tta=False)
+        check(fake_sess.batch_sizes == [64, 6], f"expected [64, 6] non-TTA chunks, got {fake_sess.batch_sizes}")
     check(embedder.loaded is True, "session should be loaded after embed_batch")
-    check(fake_sess.batch_sizes == [64, 6], f"expected [64, 6] chunks, got {fake_sess.batch_sizes}")
     check(out.shape == (70, 512) and out.dtype == np.float32, f"output shape: {out.shape}")
+    check(out_no_tta.shape == (70, 512) and out_no_tta.dtype == np.float32, f"non-TTA output shape: {out_no_tta.shape}")
     norms = np.linalg.norm(out, axis=1)
     check(np.allclose(norms, 1.0, atol=1e-5), f"norms not unit: {norms[:5]}")
 

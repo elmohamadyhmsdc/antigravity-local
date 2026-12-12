@@ -238,8 +238,80 @@ def det_sizes(img) -> List[Tuple[int, int]]:
     return sizes
 
 
+def _rotate_image(img: np.ndarray, angle: int) -> np.ndarray:
+    if angle == 90:
+        return cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
+    if angle == 180:
+        return cv2.rotate(img, cv2.ROTATE_180)
+    if angle == 270:
+        return cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    raise ValueError(f"Unsupported rotation angle: {angle}")
+
+
+def _unrotate_points(pts: np.ndarray, angle: int, orig_w: int, orig_h: int) -> np.ndarray:
+    arr = np.asarray(pts, dtype=np.float32).copy()
+    rx = arr[..., 0].copy()
+    ry = arr[..., 1].copy()
+    if angle == 90:
+        arr[..., 0] = ry
+        arr[..., 1] = (orig_h - 1.0) - rx
+    elif angle == 180:
+        arr[..., 0] = (orig_w - 1.0) - rx
+        arr[..., 1] = (orig_h - 1.0) - ry
+    elif angle == 270:
+        arr[..., 0] = (orig_w - 1.0) - ry
+        arr[..., 1] = rx
+    else:
+        raise ValueError(f"Unsupported rotation angle: {angle}")
+    return arr
+
+
+def _unrotate_bbox(bbox, angle: int, orig_w: int, orig_h: int) -> np.ndarray:
+    x1, y1, x2, y2 = [float(v) for v in bbox[:4]]
+    corners = np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], dtype=np.float32)
+    mapped = _unrotate_points(corners, angle, orig_w, orig_h)
+    return np.array(
+        [
+            float(np.clip(mapped[:, 0].min(), 0.0, orig_w)),
+            float(np.clip(mapped[:, 1].min(), 0.0, orig_h)),
+            float(np.clip(mapped[:, 0].max(), 0.0, orig_w)),
+            float(np.clip(mapped[:, 1].max(), 0.0, orig_h)),
+        ],
+        dtype=np.float32,
+    )
+
+
+def _apply_rec_flip_tta(img: np.ndarray, face, model) -> None:
+    """Horizontal-flip TTA for InsightFace recognition (w600k_r50), preserving original embedding_norm."""
+    get_feat = getattr(model, "get_feat", None)
+    if not callable(get_feat) or getattr(face, "kps", None) is None:
+        return
+    try:
+        from insightface.utils import face_align
+
+        aligned = face_align.norm_crop(img, face.kps, 112)
+        if aligned is None or aligned.size == 0:
+            return
+        feats = np.asarray(get_feat([aligned, cv2.flip(aligned, 1)]), dtype=np.float32)
+        if feats.ndim != 2 or feats.shape[0] != 2:
+            return
+        orig_norm = float(np.linalg.norm(feats[0]))
+        if orig_norm <= 1e-12:
+            return
+        u0 = feats[0] / orig_norm
+        n1 = float(np.linalg.norm(feats[1]))
+        u1 = feats[1] / n1 if n1 > 1e-12 else u0
+        avg = u0 + u1
+        avg_norm = float(np.linalg.norm(avg))
+        if avg_norm > 1e-12 and np.isfinite(avg).all():
+            # Preserve the original forward-pass norm scale so face_quality.components norm score isn't distorted.
+            face.embedding = (avg / avg_norm * orig_norm).astype(np.float32)
+    except Exception:
+        pass
+
+
 def detect_faces(face_app, img, *, sizes=None) -> list:
-    """insightface's FaceAnalysis.get, but with per-image detector scales."""
+    """insightface's FaceAnalysis.get, but with per-image detector scales and Flip-TTA."""
     from insightface.app.common import Face
     sizes = det_sizes(img) if sizes is None else sizes
     bboxes, kpss = face_app.det_model.detect(img, input_size=sizes, max_num=0)
@@ -255,8 +327,52 @@ def detect_faces(face_app, img, *, sizes=None) -> list:
         for taskname, model in face_app.models.items():
             if taskname != "detection":
                 model.get(img, face)
+                if taskname == "recognition":
+                    _apply_rec_flip_tta(img, face, model)
         faces.append(face)
     return faces
+
+
+def detect_faces_with_rotation(face_app, img, *, sizes=None) -> list:
+    """Detect faces upright first; if 0 passing faces are found, try 90/270/180° for lying/tilted poses."""
+    from face_routing import box_iou
+
+    upright = detect_faces(face_app, img, sizes=sizes)
+    has_passing = any(
+        float(getattr(f, "det_score", 0.0)) >= face_quality.MIN_DET_SCORE
+        and _box_px(f.bbox) >= face_quality.MIN_FACE_PX
+        for f in upright
+    )
+    if has_passing:
+        return upright
+
+    orig_h, orig_w = img.shape[:2]
+    merged = list(upright)
+    for angle in (90, 270, 180):
+        rot_img = _rotate_image(img, angle)
+        rot_faces = detect_faces(face_app, rot_img, sizes=sizes)
+        found_passing = False
+        for rf in rot_faces:
+            mapped_box = _unrotate_bbox(rf.bbox, angle, orig_w, orig_h)
+            rf.bbox = mapped_box
+            if getattr(rf, "kps", None) is not None:
+                rf.kps = _unrotate_points(rf.kps, angle, orig_w, orig_h)
+            if (float(getattr(rf, "det_score", 0.0)) >= face_quality.MIN_DET_SCORE
+                    and _box_px(mapped_box) >= face_quality.MIN_FACE_PX):
+                found_passing = True
+            # Deduplicate against upright detections by IoU >= 0.45 (prefer higher det_score).
+            replaced = False
+            for idx_m, existing in enumerate(merged):
+                if box_iou(existing.bbox, mapped_box) >= 0.45:
+                    if float(getattr(rf, "det_score", 0.0)) > float(getattr(existing, "det_score", 0.0)):
+                        merged[idx_m] = rf
+                    replaced = True
+                    break
+            if not replaced:
+                merged.append(rf)
+        if found_passing:
+            break
+    return merged
 
 
 def assess_face(img, face) -> Dict:
@@ -286,7 +402,7 @@ def analyze_frame(face_app, body, img, options,
               `face_app` is not used (and may be None) when `detect` is given.
     """
     can_detect = detect is not None or face_app is not None
-    detect = detect or (lambda im: detect_faces(face_app, im))
+    detect = detect or (lambda im: detect_faces_with_rotation(face_app, im))
     assess = assess or assess_face
     timings: Dict[str, float] = {}
     h, w = img.shape[:2]
@@ -497,6 +613,23 @@ def analyze_frame(face_app, body, img, options,
         passes = [g for i, g in enumerate(passes) if i in face_at]
         forced = [g for i, g in enumerate(forced) if i in face_at]
         bodies = [b for i, b in enumerate(bodies) if i in body_at]
+    # Anatomical verification gate: drop faceless furniture/pillow/bedsheet false positives.
+    if bodies:
+        from body_detector import is_plausible_human_body
+        paired_bodies = {bi for _, bi, _ in pairs}
+        kept_body_indices = [
+            bi for bi, b in enumerate(bodies)
+            if is_plausible_human_body(
+                b,
+                img.shape,
+                has_face=(bi in paired_bodies),
+                is_forced=(kind_of(b.bbox, "body") == "person"),
+            )
+        ]
+        if len(kept_body_indices) != len(bodies):
+            body_remap = {old: new for new, old in enumerate(kept_body_indices)}
+            pairs = [(fi, body_remap[bi], s) for fi, bi, s in pairs if bi in body_remap]
+            bodies = [bodies[bi] for bi in kept_body_indices]
     appearances = [pl.appearance_descriptor(img, b.bbox, b.kpts, b.kpt_scores) for b in bodies]
 
     return FrameAnalysis(faces=faces, quality=quality, passes_gate=passes, bodies=bodies,

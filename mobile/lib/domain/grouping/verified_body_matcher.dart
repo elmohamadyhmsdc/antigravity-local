@@ -852,15 +852,15 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
     // Requires sole verified person in the same video or ±20 min session
     // PLUS independent visual confirmation AND rival margin AND zero vetoes.
     final bool visualAutoOk =
-        (chosen.vBest >= 0.72 && vMargin >= 0.06) ||
+        (chosen.vBest >= 0.78 && vMargin >= 0.08) ||
         (chosen.sChest != null &&
             chosen.sButtocks != null &&
-            chosen.sChest! >= 0.65 &&
-            chosen.sButtocks! >= 0.65 &&
-            vMargin >= 0.05) ||
+            chosen.sChest! >= 0.72 &&
+            chosen.sButtocks! >= 0.72 &&
+            vMargin >= 0.06) ||
         (chosen.sOsnet != null &&
-            chosen.sOsnet! >= 0.78 &&
-            osnetMargin >= 0.06 &&
+            chosen.sOsnet! >= 0.82 &&
+            osnetMargin >= 0.08 &&
             (chosen.dSkin == null || chosen.dSkin! <= 12.0));
     final bool isAuto =
         targetPersonId == null &&
@@ -873,26 +873,27 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
     final bool isStrong =
         !chosen.skinVeto &&
         !chosen.morphVeto &&
-        ((chosen.vBest >= 0.76 && vMargin >= 0.04) ||
+        ((chosen.vBest >= 0.82 && vMargin >= 0.06) ||
             (chosen.sChest != null &&
                 chosen.sButtocks != null &&
-                chosen.sChest! >= 0.68 &&
-                chosen.sButtocks! >= 0.68 &&
-                vMargin >= 0.03) ||
-            (chosen.hasMoleMatch && chosen.vBest >= 0.62) ||
+                chosen.sChest! >= 0.74 &&
+                chosen.sButtocks! >= 0.74 &&
+                vMargin >= 0.05) ||
+            (chosen.hasMoleMatch && chosen.vBest >= 0.68) ||
             (chosen.sOsnet != null &&
-                chosen.sOsnet! >= 0.80 &&
-                osnetMargin >= 0.04));
+                chosen.sOsnet! >= 0.84 &&
+                osnetMargin >= 0.06));
 
     BodyCollectBand? band;
     if (!chosen.skinVeto &&
         chosen.inSessionWindow &&
-        (chosen.vBest >= 0.58 || (chosen.sOsnet ?? 0.0) >= 0.68)) {
+        (chosen.vBest >= 0.65 || (chosen.sOsnet ?? 0.0) >= 0.72)) {
       band = BodyCollectBand.sameSession;
     } else if (isStrong) {
       band = BodyCollectBand.strongMatch;
     } else if (!chosen.skinVeto &&
-        (chosen.vBest >= 0.64 || (chosen.sOsnet ?? 0.0) >= 0.74)) {
+        ((chosen.vBest >= 0.72 && vMargin >= 0.04) ||
+            ((chosen.sOsnet ?? 0.0) >= 0.78 && osnetMargin >= 0.04))) {
       band = BodyCollectBand.possible;
     }
 

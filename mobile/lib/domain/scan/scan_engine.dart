@@ -939,7 +939,8 @@ class ScanEngine {
       if (!facesOnly &&
           !libraryRescan &&
           (sinceGroupingFaces >= groupEveryNewFaces ||
-              sinceGroupingPhotos >= groupEveryPhotos)) {
+              sinceGroupingPhotos >= groupEveryPhotos) &&
+          !await CleanRescanService.isActive(_store.db)) {
         await groupNow(incremental: true);
         _emit(snapshot());
       }

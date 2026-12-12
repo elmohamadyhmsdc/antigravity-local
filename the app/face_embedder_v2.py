@@ -158,7 +158,10 @@ class GlintR100Embedder:
         self._output_name = self._session.get_outputs()[0].name
 
     def embed_batch(
-        self, crops_with_kps: Sequence[Tuple[np.ndarray, Optional[np.ndarray]]]
+        self,
+        crops_with_kps: Sequence[Tuple[np.ndarray, Optional[np.ndarray]]],
+        *,
+        flip_tta: bool = True,
     ) -> np.ndarray:
         """Compute L2-normalized (N, 512) float32 embeddings for aligned/resized face crops."""
         if not crops_with_kps:
@@ -166,14 +169,26 @@ class GlintR100Embedder:
         self._ensure_session()
         assert self._session is not None
         active_providers = self._session.get_providers() if hasattr(self._session, "get_providers") else []
-        chunk_size = GPU_MAX_BATCH if "CUDAExecutionProvider" in active_providers else MAX_BATCH
+        max_batch = GPU_MAX_BATCH if "CUDAExecutionProvider" in active_providers else MAX_BATCH
+        chunk_size = max(1, max_batch // 2) if flip_tta else max_batch
         chunks: List[np.ndarray] = []
         for start in range(0, len(crops_with_kps), chunk_size):
             batch_items = crops_with_kps[start : start + chunk_size]
-            tensor = np.stack([align_face_112(img, kps) for img, kps in batch_items], axis=0)
-            raw = self._session.run([self._output_name], {self._input_name: tensor})[0]
-            arr = np.asarray(raw, dtype=np.float32).reshape(len(batch_items), EMBEDDING_DIM)
-            chunks.append(_l2_normalize_rows(arr))
+            aligned = [align_face_112(img, kps) for img, kps in batch_items]
+            if flip_tta:
+                flipped = [np.ascontiguousarray(a[:, :, ::-1], dtype=np.float32) for a in aligned]
+                tensor = np.stack(aligned + flipped, axis=0)
+                raw = self._session.run([self._output_name], {self._input_name: tensor})[0]
+                arr = np.asarray(raw, dtype=np.float32).reshape(len(batch_items) * 2, EMBEDDING_DIM)
+                n = len(batch_items)
+                orig_v = _l2_normalize_rows(arr[:n])
+                flip_v = _l2_normalize_rows(arr[n:])
+                chunks.append(_l2_normalize_rows(orig_v + flip_v))
+            else:
+                tensor = np.stack(aligned, axis=0)
+                raw = self._session.run([self._output_name], {self._input_name: tensor})[0]
+                arr = np.asarray(raw, dtype=np.float32).reshape(len(batch_items), EMBEDDING_DIM)
+                chunks.append(_l2_normalize_rows(arr))
         return np.ascontiguousarray(np.concatenate(chunks, axis=0), dtype="<f4")
 
     def embed_frame_faces(self, bgr_image: np.ndarray, faces: Sequence[Any]) -> List[Optional[np.ndarray]]:

@@ -245,7 +245,7 @@ class ExposedMatcher {
     int bodyId,
     ExposedKind kind, {
     int limit = 200,
-    double minimum = 0.85,
+    double minimum = 0.88,
     int? personId,
   }) async {
     final query = await _embeddingOf(bodyId, kind);
@@ -278,7 +278,7 @@ class ExposedClusters {
   static const enabledKey = 'body_clusters_enabled';
 
   /// Starting values; the Phase 8 gate sets the real ones.
-  static const defaultEps = 0.15;
+  static const defaultEps = 0.12;
   static const defaultMinPoints = 2;
 
   Future<bool> get enabled async => await _db.setting(enabledKey) == 'true';

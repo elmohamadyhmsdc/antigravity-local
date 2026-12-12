@@ -19,8 +19,23 @@ import analysis
 from . import APP_DIR, EMBEDDING_DIM, EMBEDDING_MODEL_ID
 
 
-def _bodies_as_dicts(bodies) -> list:
-    return [{"bbox": [float(v) for v in b.bbox[:4]], "kpts": b.kpts, "kpt_scores": b.kpt_scores} for b in bodies]
+def _bodies_as_dicts(bodies, outlines=None) -> list:
+    out = []
+    for idx, b in enumerate(bodies):
+        d = {
+            "bbox": [float(v) for v in b.bbox[:4]],
+            "kpts": getattr(b, "kpts", None),
+            "kpt_scores": getattr(b, "kpt_scores", None),
+        }
+        m = getattr(b, "mask", None)
+        orig = getattr(b, "mask_origin", None)
+        if m is not None and orig is not None:
+            d["mask"] = m
+            d["mask_origin"] = orig
+        if outlines is not None and idx < len(outlines) and outlines[idx] is not None:
+            d["outline"] = outlines[idx]
+        out.append(d)
+    return out
 
 
 def _character_body_dicts(characters) -> tuple:
@@ -142,14 +157,19 @@ class InsightEngines:
                     res.face_embeddings_v2 = None
             wants_embeddings = getattr(options, "body_embeddings", False)
             if getattr(options, "sensitive", False) or wants_embeddings:
-                self._sensitive_for(img, res, wants_embeddings)
+                self._sensitive_for(
+                    img,
+                    res,
+                    wants_embeddings,
+                    wants_outlines=getattr(options, "outlines", False),
+                )
             return res
 
-    def _sensitive_for(self, img, res, wants_embeddings: bool) -> None:
+    def _sensitive_for(self, img, res, wants_embeddings: bool, wants_outlines: bool = False) -> None:
         """Regions (and, when asked, body vectors) for people AND drawn characters in one detector pass.
         People keep `body_index`; a region on a character's body gets `character_index` instead, and the
         character's vectors go to `res.character_body_embeddings` (aligned with `res.characters`)."""
-        people = _bodies_as_dicts(res.bodies)
+        people = _bodies_as_dicts(res.bodies, getattr(res, "body_outlines", None))
         figures, owner = _character_body_dicts(res.characters)
         regions = self._detect_sensitive(img, people + figures)
         n = len(people)
@@ -164,33 +184,63 @@ class InsightEngines:
                     person_regions.append(region)
                 out.append(region)
         res.sensitive = out
+
+        # Suppress clothing-only OSNet descriptors on any body with exposed chest/lower regions.
+        from body_embeddings import synthetic_exposed_body_box, CHEST_LABELS, LOWER_LABELS, MIN_SCORE
+        patch_labels = CHEST_LABELS | LOWER_LABELS
+        if res.osnet_v1 is not None:
+            for reg in person_regions:
+                bi = reg.get("body_index")
+                if (bi is not None and 0 <= bi < len(res.osnet_v1)
+                        and reg.get("label") in patch_labels
+                        and float(reg.get("score", 0.0)) >= MIN_SCORE):
+                    res.osnet_v1[bi] = None
+
         if wants_embeddings:
-            if not people and not figures:
-                from body_embeddings import synthetic_exposed_body_box, CHEST_LABELS, LOWER_LABELS, MIN_SCORE
+            # Synthesize a clean `partial` body for ANY unassigned exposed regions (not gated on `not people`),
+            # so unclothed close-ups are still captured even when another person is in the background.
+            unassigned = [
+                r for r in out
+                if r.get("body_index") is None
+                and r.get("character_index") is None
+                and r.get("label") in patch_labels
+                and float(r.get("score", 0.0)) >= 0.55
+            ]
+            if unassigned:
                 ih, iw = img.shape[:2]
-                synth = synthetic_exposed_body_box(out, iw, ih)
+                synth = synthetic_exposed_body_box(unassigned, iw, ih, min_score=0.55)
                 if synth is not None:
                     sbox, sscore = synth
                     from types import SimpleNamespace
                     import numpy as np
-                    res.bodies.append(SimpleNamespace(
+                    synth_body = SimpleNamespace(
                         bbox=np.array(sbox, dtype=np.float32),
                         score=float(sscore),
                         kpts=None,
                         kpt_scores=None,
                         extent="partial",
-                    ))
+                    )
+                    new_idx = len(res.bodies)
+                    res.bodies.append(synth_body)
                     res.appearances.append(None)
                     if res.osnet_v1 is not None:
                         res.osnet_v1.append(None)
                     if res.body_outlines is not None:
-                        res.body_outlines.append(None)
-                    people = _bodies_as_dicts(res.bodies)
-                    patch_labels = CHEST_LABELS | LOWER_LABELS
+                        synth_outline = None
+                        if wants_outlines:
+                            if self._outline_engine is None:
+                                from outlines import OutlineEngine
+                                self._outline_engine = OutlineEngine()
+                            try:
+                                synth_outline = self._outline_engine.body_outlines(img, [synth_body])[0]
+                            except Exception:
+                                synth_outline = None
+                        res.body_outlines.append(synth_outline)
+                    people = _bodies_as_dicts(res.bodies, getattr(res, "body_outlines", None))
                     for idx_r, reg in enumerate(out):
                         if (reg.get("body_index") is None and reg.get("character_index") is None
-                                and reg.get("label") in patch_labels and float(reg.get("score", 0.0)) >= MIN_SCORE):
-                            updated = dict(reg, body_index=0)
+                                and reg.get("label") in patch_labels and float(reg.get("score", 0.0)) >= 0.55):
+                            updated = dict(reg, body_index=new_idx)
                             out[idx_r] = updated
                             person_regions.append(updated)
                     res.sensitive = out
