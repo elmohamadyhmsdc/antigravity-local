@@ -575,8 +575,19 @@ def analyze_frame(face_app, body, img, options,
         raise RuntimeError("Character detection requires the installed HumanArt body models.")
     if not faces_only and (options.detect_bodies or want_characters) and body is not None and body.available:
         t = time.perf_counter()
-        if want_characters and getattr(body, "seg_detector", None) is not None:
-            bodies = body.analyze(img, score_thr=options.body_score, prefer_seg=False)
+        # Only fall back to HumanArt YOLOX when the image actually has illustrated/anime content.
+        # Real photos always use YOLO11l-seg (when installed) so overlapping bodies get per-instance masks.
+        use_humanart = bool(
+            want_characters
+            and (
+                illustrated_source
+                or bool(anime_faces)
+                or any(k == "character" for k, _, _ in overrides)
+            )
+        )
+        has_seg = getattr(body, "seg_detector", None) is not None
+        if has_seg:
+            bodies = body.analyze(img, score_thr=options.body_score, prefer_seg=not use_humanart)
         else:
             bodies = body.analyze(img, score_thr=options.body_score)
         if anime_faces:
@@ -590,7 +601,12 @@ def analyze_frame(face_app, body, img, options,
             # at it. Faces the gate drops as crowd background are not worth a second look; drawn faces are.
             wanted = ([f.bbox for i, f in enumerate(faces) if (passes[i] and not drawn[i]) or forced[i]]
                       + [a["bbox"] for a in anime_faces])
-            bodies = body.recover_for_faces(img, wanted, bodies, score_thr=options.body_score)
+            if has_seg:
+                bodies = body.recover_for_faces(
+                    img, wanted, bodies, score_thr=options.body_score, prefer_seg=not use_humanart
+                )
+            else:
+                bodies = body.recover_for_faces(img, wanted, bodies, score_thr=options.body_score)
         timings["body"] = (time.perf_counter() - t) * 1000.0
     body_kinds = [kind_of(b.bbox, "body") for b in bodies]
     characters = []

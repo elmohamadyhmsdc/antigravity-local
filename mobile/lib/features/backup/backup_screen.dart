@@ -20,6 +20,7 @@ import '../../studio_providers.dart';
 import '../shared/empty_state.dart';
 import '../shared/screen_layout.dart';
 import 'password_dialog.dart';
+import 'external_backup_screen.dart';
 
 /// S26 - the phone holds the ONLY copy of the library, so this is where it is protected: export one
 /// `.agbackup` file to Android Files, or restore it later, replacing the library.
@@ -233,6 +234,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         children: [
           ScreenIntro(title: l10n.backupHeadline, body: l10n.backupIntro),
+          Card(
+            child: ListTile(
+              key: const Key('backup-external-drive'),
+              leading: const Icon(Icons.storage_outlined),
+              title: Text(l10n.externalBackupEntry),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy
+                  ? null
+                  : () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(builder: (_) => const ExternalBackupScreen()),
+                    ),
+            ),
+          ),
           Card(
             child: ListTile(
               key: const Key('last-backup'),

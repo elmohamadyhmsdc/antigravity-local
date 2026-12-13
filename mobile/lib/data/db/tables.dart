@@ -954,3 +954,54 @@ class ReviewDoubtful extends Table {
   @override
   Set<Column> get primaryKey => {faceId};
 }
+
+@DataClassName('ExternalBackupRunRow')
+class ExternalBackupRuns extends Table {
+  TextColumn get id => text()();
+  TextColumn get serverId => text()();
+  TextColumn get pcRunId => text().nullable()();
+  TextColumn get driveLetter => text()();
+  TextColumn get driveLabel => text()();
+  TextColumn get rootFolder => text()();
+  TextColumn get status => text()();
+  BoolColumn get includeDbBackup => boolean()();
+  BoolColumn get enumerated => boolean().withDefault(const Constant(false))();
+  BoolColumn get dbBackupUploaded => boolean().withDefault(const Constant(false))();
+  IntColumn get totalItems => integer().withDefault(const Constant(0))();
+  IntColumn get totalBytes => integer().withDefault(const Constant(0))();
+  IntColumn get startedAt => integer()();
+  IntColumn get updatedAt => integer()();
+  IntColumn get finishedAt => integer().nullable()();
+  TextColumn get lastError => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('ExternalBackupItemRow')
+class ExternalBackupItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get runId =>
+      text().references(ExternalBackupRuns, #id, onDelete: KeyAction.cascade)();
+  TextColumn get assetId => text()();
+  IntColumn get mediaId =>
+      integer().nullable().references(Media, #id, onDelete: KeyAction.setNull)();
+  TextColumn get kind => text()();
+  TextColumn get bucket => text()();
+  TextColumn get targetRelPath => text()();
+  TextColumn get originalRelPath => text().nullable()();
+  TextColumn get fileName => text()();
+  IntColumn get sizeBytes => integer().withDefault(const Constant(0))();
+  IntColumn get modifiedAt => integer()();
+  TextColumn get scanStatus => text().nullable()();
+  TextColumn get scanError => text().nullable()();
+  TextColumn get sha256 => text().nullable()();
+  IntColumn get bytesUploaded => integer().withDefault(const Constant(0))();
+  TextColumn get status => text()();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+  TextColumn get lastError => text().nullable()();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [{runId, assetId}];
+}

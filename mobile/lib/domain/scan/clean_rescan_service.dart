@@ -761,6 +761,22 @@ class CleanRescanService {
           if (bodyRow != null &&
               bodyRow.ownership != 'none' &&
               !bodyRow.hidden) {
+            // Never overwrite a body whose detected face belongs to a different person.
+            if (bodyRow.faceId != null) {
+              final linkedFace = await (db.select(
+                db.faces,
+              )..where((f) => f.id.equals(bodyRow.faceId!))).getSingleOrNull();
+              if (linkedFace != null && linkedFace.personId != null) {
+                if (linkedFace.personId != person.id) {
+                  continue;
+                }
+                // Already cleanly linked via its face to the same person; no stale manual override needed.
+                usedDetections.add(detKey);
+                matched = true;
+                applied++;
+                break;
+              }
+            }
             await BodyLinkGuard(db).onManualLink(bodyRow.id, person.id);
             await db.customUpdate(
               "UPDATE bodies SET person_id = ?, link_method = 'manual', link_confidence = NULL WHERE id = ?",

@@ -17,6 +17,7 @@ import 'pinned_http.dart';
 import 'dtos/jobs.dart';
 import 'video_api.dart';
 import 'studio_api.dart';
+import 'external_backup_api.dart';
 import 'resource_api.dart';
 import 'dtos/resources.dart';
 import 'dtos/targeted.dart';
@@ -230,6 +231,8 @@ class HttpMobileApi
 
   ServerSession session;
   final Dio _dio;
+
+  ExternalBackupApi get externalBackup => ExternalBackupApi(_dio);
 
   void close() => _dio.close(force: false);
 

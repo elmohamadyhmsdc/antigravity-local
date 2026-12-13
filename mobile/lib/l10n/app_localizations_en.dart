@@ -6779,4 +6779,116 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get queueTaskMagicOrganize => 'Magic Organize';
+
+  @override
+  String get externalBackupEntry => 'Back up all media to PC or external drive';
+
+  @override
+  String get externalBackupTitle => 'External drive backup';
+
+  @override
+  String get externalBackupPreparing => 'Preparing media';
+
+  @override
+  String get externalBackupOffline =>
+      'Connect to your paired PC to start or resume a backup.';
+
+  @override
+  String get externalBackupWrongPc =>
+      'Connect to the PC used for this backup to resume it.';
+
+  @override
+  String get externalBackupDestination => 'PC destination';
+
+  @override
+  String get externalBackupRefresh => 'Refresh drives';
+
+  @override
+  String get externalBackupNoDrives => 'No available drives on the PC.';
+
+  @override
+  String get externalBackupRoot => 'Backup folder name';
+
+  @override
+  String get externalBackupInvalidRoot => 'Enter a valid Windows folder name.';
+
+  @override
+  String get externalBackupDatabase => 'Also save library database (.agbackup)';
+
+  @override
+  String get externalBackupDatabaseDetail =>
+      'Saves an unencrypted archive of the library database and crops.';
+
+  @override
+  String get externalBackupSystem => 'System drive';
+
+  @override
+  String get externalBackupExisting => 'Existing backup';
+
+  @override
+  String get externalBackupFat32 => 'FAT32 files must be smaller than 4 GiB.';
+
+  @override
+  String get externalBackupStart => 'Start backup';
+
+  @override
+  String get externalBackupPause => 'Pause backup';
+
+  @override
+  String get externalBackupResume => 'Resume backup';
+
+  @override
+  String get externalBackupRunning => 'Backup in progress';
+
+  @override
+  String get externalBackupPaused => 'Backup paused';
+
+  @override
+  String get externalBackupFinished => 'Backup finished';
+
+  @override
+  String get externalBackupFinishedErrors => 'Backup finished with issues';
+
+  @override
+  String externalBackupProgress(int processed, int total) {
+    return '$processed of $total files processed';
+  }
+
+  @override
+  String externalBackupSpace(String free, String total) {
+    return '$free free of $total';
+  }
+
+  @override
+  String externalBackupBytes(String bytes) {
+    return '$bytes transferred';
+  }
+
+  @override
+  String externalBackupSpeed(String speed) {
+    return '$speed/s';
+  }
+
+  @override
+  String get externalBackupVerified => 'Backed up';
+
+  @override
+  String get externalBackupSkipped => 'Already on drive';
+
+  @override
+  String get externalBackupRelocated => 'Moved on drive';
+
+  @override
+  String get externalBackupFailed => 'Failed';
+
+  @override
+  String get externalBackupUnreadable => 'Unreadable';
+
+  @override
+  String externalBackupRetry(int count) {
+    return 'Retry failed ($count)';
+  }
+
+  @override
+  String get externalBackupNoDetails => 'No items in this category.';
 }

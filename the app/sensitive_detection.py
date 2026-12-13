@@ -160,29 +160,101 @@ def plausible_on_torso(label: str, centre, axis) -> bool:
     return True
 
 
+def _mask_coverage(region_box: Sequence[float], body: Dict) -> Optional[float]:
+    """Fraction of `region_box` covered by the body's instance mask, or None when no mask exists."""
+    mask = body.get("mask")
+    origin = body.get("mask_origin")
+    if mask is None or origin is None:
+        return None
+    m = np.asarray(mask)
+    if m.ndim != 2 or m.shape[0] <= 0 or m.shape[1] <= 0:
+        return None
+    rx1, ry1 = int(np.floor(region_box[0])), int(np.floor(region_box[1]))
+    rx2, ry2 = int(np.ceil(region_box[2])), int(np.ceil(region_box[3]))
+    r_area = max(rx2 - rx1, 0) * max(ry2 - ry1, 0)
+    if r_area <= 0:
+        return None
+    ox, oy = int(origin[0]), int(origin[1])
+    mh, mw = m.shape
+    ix1, iy1 = max(rx1, ox), max(ry1, oy)
+    ix2, iy2 = min(rx2, ox + mw), min(ry2, oy + mh)
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0.0
+    hits = int(np.count_nonzero(m[iy1 - oy:iy2 - oy, ix1 - ox:ix2 - ox]))
+    return float(hits) / float(r_area)
+
+
+def _plausible_on_single_body_fallback(label: str, centre, axis) -> bool:
+    """Generous torso envelope for a lone bent/lying/twisted person so valid regions stay attached
+    instead of spawning a duplicate orphan partial body."""
+    shoulders, hips, length = axis
+    direction = (hips - shoulders) / length
+    rel = np.asarray(centre, dtype=np.float64) - shoulders
+    t = float(rel @ direction) / length
+    lateral = abs(float(rel @ np.array([-direction[1], direction[0]]))) / length
+    if lateral > 1.8:
+        return False
+    if label in CHEST_LABELS:
+        return -0.35 <= t <= 1.25
+    if label in BELLY_LABELS:
+        return -0.10 <= t <= 1.45
+    if label in PELVIC_LABELS:
+        return 0.35 <= t <= 2.10
+    return True
+
+
 def assign_regions_to_bodies(regions: Sequence[Dict], bodies: Sequence[Dict]) -> List[Optional[int]]:
     """body index per region (None when no body fits).
 
-    `bodies`: dicts with `bbox` (x1, y1, x2, y2 pixels) and optional `kpts` (17 x 2) / `kpt_scores`.
+    `bodies`: dicts with `bbox` (x1, y1, x2, y2 pixels) and optional `kpts` (17 x 2) / `kpt_scores`
+    and optional `mask` / `mask_origin` (YOLO11-seg instance mask).
     The region centre must lie inside the body box. Bodies whose torso keypoints are visible must find
     the region plausible; on close-ups without torso keypoints containment plus overlap decides.
-    Ties go to the largest overlap."""
+    When instance masks are present on overlapping bodies, mask coverage disambiguates the owner."""
     axes = [_torso_axis(b.get("kpts"), b.get("kpt_scores")) for b in bodies]
+    sole_body = len(bodies) == 1
     result: List[Optional[int]] = []
     for region in regions:
         box = region["bbox"]
+        r_area = max(float(box[2] - box[0]), 0.0) * max(float(box[3] - box[1]), 0.0)
         centre = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
-        candidates = []
+        raw_candidates = []
         for i, body in enumerate(bodies):
             bb = body["bbox"]
             if not (bb[0] <= centre[0] <= bb[2] and bb[1] <= centre[1] <= bb[3]):
                 continue
+            ov = _overlap(box, bb)
+            m_cov = _mask_coverage(box, body)
             if axes[i] is not None and not plausible_on_torso(region["label"], centre, axes[i]):
-                continue
+                # On a single-person bent/lying photo, don't drop a region clearly inside the lone body.
+                if not (
+                    sole_body
+                    and _plausible_on_single_body_fallback(region["label"], centre, axes[i])
+                    and ((m_cov is not None and m_cov >= 0.20) or (m_cov is None and r_area > 0 and ov / r_area >= 0.65))
+                ):
+                    continue
             area = (bb[2] - bb[0]) * (bb[3] - bb[1])
-            # largest overlap; on a tie the tighter body (a nested box is the more specific owner)
-            candidates.append((round(_overlap(box, bb), 3), -area, -i, i))
-        result.append(max(candidates)[3] if candidates else None)
+            raw_candidates.append((i, m_cov, ov, area))
+        if not raw_candidates:
+            result.append(None)
+            continue
+        # When instance masks exist on candidate overlapping bodies, prefer the mask that actually
+        # covers the exposed region rather than rectangular bbox overlap alone.
+        masked = [c for c in raw_candidates if c[1] is not None]
+        if len(raw_candidates) > 1 and masked:
+            best_mask_cov = max(c[1] for c in masked)
+            if best_mask_cov >= 0.25:
+                filtered = [c for c in raw_candidates if c[1] is None or c[1] >= 0.05]
+                if filtered:
+                    raw_candidates = filtered
+            scored = [
+                (round(c[1] if c[1] is not None else -1.0, 3), round(c[2], 3), -c[3], -c[0], c[0])
+                for c in raw_candidates
+            ]
+            result.append(max(scored)[4])
+        else:
+            scored = [(round(c[2], 3), -c[3], -c[0], c[0]) for c in raw_candidates]
+            result.append(max(scored)[3])
     return result
 
 

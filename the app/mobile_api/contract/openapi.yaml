@@ -26,6 +26,439 @@ security:
   - bearer: []
 
 paths:
+  /v1/backup/drives:
+    get:
+      summary: List selectable PC drives
+      parameters:
+      - name: root_folder
+        in: query
+        required: false
+        schema:
+          type: string
+          default: AntigravityBackup
+      responses:
+        '200':
+          description: List selectable PC drives
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupDriveList'
+        '400':
+          description: Invalid backup request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid paired device token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/backup/runs:
+    post:
+      summary: Start or resume a drive-local backup run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupStart'
+      responses:
+        '201':
+          description: Start or resume a drive-local backup run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupRun'
+        '400':
+          description: Invalid backup request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid paired device token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Run, item, or selected drive not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Backup drive unavailable (drive_disconnected) or ledger busy (backup_busy)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '507':
+          description: Insufficient free space after reserving 256 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/backup/runs/{run_id}:
+    get:
+      summary: Read the run status and per-item counts
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Read the run status and per-item counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupRun'
+        '400':
+          description: Invalid backup request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid paired device token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Run, item, or selected drive not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Backup drive unavailable (drive_disconnected) or ledger busy (backup_busy)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/backup/runs/{run_id}/plan:
+    post:
+      summary: Plan up to 400 items and check the committed ledger
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupPlanRequest'
+      responses:
+        '200':
+          description: Plan up to 400 items and check the committed ledger
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupPlanResponse'
+        '400':
+          description: Invalid backup request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid paired device token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Run, item, or selected drive not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Backup drive unavailable (drive_disconnected) or ledger busy (backup_busy)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/backup/runs/{run_id}/items/{item_key}/chunk:
+    put:
+      summary: Stream media bytes directly to the selected drive
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: item_key
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+      - name: Content-Range
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Inclusive bytes start-end/total. Omit for a whole file or a zero-byte
+          file.
+      - name: X-Content-SHA256
+        in: header
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9a-f]{64}$
+        description: SHA-256 of the whole file. May be omitted if included in the plan.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: File verified and committed
+          headers:
+            Upload-Offset:
+              schema:
+                type: integer
+                minimum: 0
+              description: Next byte expected on the destination.
+        '202':
+          description: Chunk accepted
+          headers:
+            Upload-Offset:
+              schema:
+                type: integer
+                minimum: 0
+              description: Next byte expected on the destination.
+        '400':
+          description: Invalid backup request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid paired device token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Run, item, or selected drive not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '408':
+          description: Upload body stalled or ended early
+          headers:
+            Upload-Offset:
+              schema:
+                type: integer
+                minimum: 0
+              description: Next byte expected on the destination.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Upload offset mismatch
+          headers:
+            Upload-Offset:
+              schema:
+                type: integer
+                minimum: 0
+              description: Next byte expected on the destination.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: SHA-256 mismatch or FAT32 file size exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Backup drive unavailable (drive_disconnected) or ledger busy (backup_busy)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '507':
+          description: Insufficient free space after reserving 256 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/backup/runs/{run_id}/unreadable:
+    post:
+      summary: Record media the device cannot read
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupUnreadable'
+      responses:
+        '200':
+          description: Record media the device cannot read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupUnreadableResult'
+        '400':
+          description: Invalid backup request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid paired device token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Run, item, or selected drive not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Backup drive unavailable (drive_disconnected) or ledger busy (backup_busy)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/backup/runs/{run_id}/finalize:
+    post:
+      summary: Write the manifest and unreadable report
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Write the manifest and unreadable report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupRun'
+        '400':
+          description: Invalid backup request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid paired device token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Run, item, or selected drive not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Backup drive unavailable (drive_disconnected) or ledger busy (backup_busy)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/backup/runs/{run_id}/db-backup:
+    put:
+      summary: Stream a complete companion .agbackup archive
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Content-Length
+        in: header
+        required: true
+        schema:
+          type: integer
+          minimum: 0
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Stream a complete companion .agbackup archive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupArchive'
+        '400':
+          description: Invalid backup request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid paired device token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Run, item, or selected drive not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '408':
+          description: Upload body stalled or ended early
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: SHA-256 mismatch or FAT32 file size exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Backup drive unavailable (drive_disconnected) or ledger busy (backup_busy)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '507':
+          description: Insufficient free space after reserving 256 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/health:
     get:
       summary: Liveness and identity (no auth)
@@ -661,6 +1094,233 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    BackupDrive:
+      type: object
+      required:
+      - letter
+      - root_path
+      - label
+      - fs_type
+      - drive_type
+      - total_bytes
+      - free_bytes
+      - is_system
+      - has_existing_backup
+      - max_file_bytes
+      properties:
+        letter:
+          type: string
+          pattern: ^[A-Z]$
+        root_path:
+          type: string
+        label:
+          type: string
+        fs_type:
+          type: string
+        drive_type:
+          type: string
+          enum:
+          - fixed
+          - removable
+          - network
+        total_bytes:
+          type: integer
+          minimum: 0
+        free_bytes:
+          type: integer
+          minimum: 0
+        is_system:
+          type: boolean
+        has_existing_backup:
+          type: boolean
+        max_file_bytes:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+    BackupDriveList:
+      type: object
+      required:
+      - drives
+      properties:
+        drives:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackupDrive'
+    BackupStart:
+      type: object
+      required:
+      - drive_letter
+      properties:
+        drive_letter:
+          type: string
+          pattern: ^[A-Za-z]$
+        root_folder:
+          type: string
+          default: AntigravityBackup
+        request_id:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+    BackupRun:
+      type: object
+      required:
+      - run_id
+      - device_id
+      - device_name
+      - drive_letter
+      - root_folder
+      - status
+      - created_at
+      - updated_at
+      - finished_at
+      - counts
+      properties:
+        run_id:
+          type: string
+        device_id:
+          type: string
+        device_name:
+          type: string
+        drive_letter:
+          type: string
+        root_folder:
+          type: string
+        status:
+          type: string
+          enum:
+          - running
+          - completed
+          - completed_with_errors
+        created_at:
+          type: integer
+          minimum: 0
+        updated_at:
+          type: integer
+          minimum: 0
+        finished_at:
+          type:
+          - integer
+          - 'null'
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+    BackupItem:
+      type: object
+      required:
+      - asset_id
+      - bucket
+      - target_rel_path
+      - size_bytes
+      - modified_at
+      properties:
+        asset_id:
+          type: string
+        bucket:
+          type: string
+        target_rel_path:
+          type: string
+        original_rel_path:
+          type:
+          - string
+          - 'null'
+        file_name:
+          type:
+          - string
+          - 'null'
+        size_bytes:
+          type: integer
+          minimum: 0
+        modified_at:
+          type: integer
+          minimum: 0
+        scan_status:
+          type:
+          - string
+          - 'null'
+        scan_error:
+          type:
+          - string
+          - 'null'
+        sha256:
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9a-f]{64}$
+    BackupPlanRequest:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          maxItems: 400
+          items:
+            $ref: '#/components/schemas/BackupItem'
+    BackupPlanResult:
+      type: object
+      required:
+      - item_key
+      - asset_id
+      - status
+      - partial_offset
+      - target_rel_path
+      properties:
+        item_key:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+        asset_id:
+          type: string
+        status:
+          type: string
+          enum:
+          - need_upload
+          - already_backed_up
+          - relocated
+        partial_offset:
+          type: integer
+          minimum: 0
+        target_rel_path:
+          type: string
+    BackupPlanResponse:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackupPlanResult'
+    BackupUnreadable:
+      type: object
+      required:
+      - item
+      - reason
+      properties:
+        item:
+          $ref: '#/components/schemas/BackupItem'
+        reason:
+          type: string
+    BackupUnreadableResult:
+      type: object
+      required:
+      - item_key
+      - status
+      properties:
+        item_key:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+        status:
+          type: string
+          const: unreadable_device
+    BackupArchive:
+      type: object
+      required:
+      - file_name
+      properties:
+        file_name:
+          type: string
     # ---------------------------------------------------------------- basics
     Sha256:
       type: string

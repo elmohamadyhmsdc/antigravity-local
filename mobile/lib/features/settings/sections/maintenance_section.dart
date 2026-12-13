@@ -40,7 +40,7 @@ final _faceRefreshRequestedProvider = StreamProvider.autoDispose<bool>(
   (ref) => ref.watch(libraryRepositoryProvider).faceRefresh.watchRequested(),
 );
 
-enum _GroupingRepairAction { rebuild, rescan, cleanRescan }
+enum _GroupingRepairAction { rebuild, smartBodyRefresh, rescan, cleanRescan }
 
 class MaintenanceSection extends ConsumerStatefulWidget {
   const MaintenanceSection({
@@ -89,6 +89,22 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
                       : () => Navigator.pop(
                           context,
                           _GroupingRepairAction.rebuild,
+                        ),
+                ),
+                ListTile(
+                  key: const Key('settings-smart-body-refresh'),
+                  leading: const Icon(Icons.accessibility_new_outlined),
+                  title: const Text('Smart body refresh (photos only)'),
+                  subtitle: Text(
+                    repairWaiting
+                        ? l10n.libraryIdentityRepairQueued
+                        : 'Re-scans only multi-body, exposed, or unpaired-body real photos with YOLO11l-seg masks, then regroups. Skips all videos and anime.',
+                  ),
+                  onTap: repairWaiting
+                      ? null
+                      : () => Navigator.pop(
+                          context,
+                          _GroupingRepairAction.smartBodyRefresh,
                         ),
                 ),
                 ListTile(
@@ -146,6 +162,8 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
           cancelLabel: l10n.cancel,
         );
         if (confirmed && mounted) await sortNow(context, ref, rebuild: true);
+      case _GroupingRepairAction.smartBodyRefresh:
+        await _confirmAndStartSmartBodyRefresh();
       case _GroupingRepairAction.rescan:
         final repairRequested =
             ref.read(_libraryRepairRequestedProvider).value ?? false;
@@ -154,6 +172,45 @@ class _MaintenanceSectionState extends ConsumerState<MaintenanceSection> {
         await _confirmAndStartCleanRescan();
       case null:
         return;
+    }
+  }
+
+  Future<void> _confirmAndStartSmartBodyRefresh() async {
+    final l10n = AppLocalizations.of(context);
+    final rescan = ref.read(libraryRepositoryProvider).identityRescan;
+    final count = await rescan.countSmartBodyRefreshPhotos();
+    if (!mounted) return;
+    if (count == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No real photos need a body refresh right now. You can run Regroup directly.',
+          ),
+        ),
+      );
+      return;
+    }
+    final confirmed = await confirm(
+      context,
+      title: 'Smart body refresh ($count photos)',
+      body:
+          'Re-scan $count real photo${count == 1 ? '' : 's'} (multi-body, exposed, or unpaired-body) with YOLO11l-seg instance masks and masked DINOv2, then run a full regroup?\n\n'
+          'All videos, anime/illustrated images, named people, and confirmed faces stay untouched.',
+      confirmLabel: 'Start refresh',
+      cancelLabel: l10n.cancel,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _requestingLibraryScan = true);
+    try {
+      await startScan(ref, enumerate: false, smartBodyRefresh: true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.scanError('$error'))));
+      }
+    } finally {
+      if (mounted) setState(() => _requestingLibraryScan = false);
     }
   }
 

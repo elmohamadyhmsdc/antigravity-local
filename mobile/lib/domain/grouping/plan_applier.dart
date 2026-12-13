@@ -45,9 +45,10 @@ class PlanApplier {
     final people = await _personIds();
     var assigned = 0, newPeople = 0, inNew = 0;
 
+    final repeatScoreFloor = kind == 'character' ? 0.85 : 0.55;
     for (final a in plan.assignments) {
       if (!a.isAuto || !people.contains(a.personId)) continue;
-      assigned += await _db.customUpdate(
+      var changed = await _db.customUpdate(
         // the last NOT EXISTS is the one-person-per-frame rule against faces the person already has
         "UPDATE faces SET person_id = ?1 WHERE id = ?2 AND person_id IS NULL AND review_dismissed = 0 AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.face_id = faces.id AND r.person_id = ?3) AND EXISTS (SELECT 1 FROM persons p WHERE p.id = ?4 AND p.grouping_locked = 0) AND NOT ${faceConflictWithPerson('faces.id', '?5')} AND faces.hidden = 0 AND (faces.ownership IS NULL OR faces.ownership != 'none') AND faces.kind = ?6",
         variables: [
@@ -60,6 +61,22 @@ class PlanApplier {
         ],
         updates: {_db.faces},
       );
+      if (changed == 0 &&
+          a.score >= repeatScoreFloor &&
+          await _canAssignSameFrameRepeat(a.faceId, a.personId)) {
+        changed = await _db.customUpdate(
+          "UPDATE faces SET person_id = ?1 WHERE id = ?2 AND person_id IS NULL AND review_dismissed = 0 AND NOT EXISTS (SELECT 1 FROM face_rejections r WHERE r.face_id = faces.id AND r.person_id = ?3) AND EXISTS (SELECT 1 FROM persons p WHERE p.id = ?4 AND p.grouping_locked = 0) AND faces.hidden = 0 AND (faces.ownership IS NULL OR faces.ownership != 'none') AND faces.kind = ?5",
+          variables: [
+            Variable.withInt(a.personId),
+            Variable.withInt(a.faceId),
+            Variable.withInt(a.personId),
+            Variable.withInt(a.personId),
+            Variable.withString(kind),
+          ],
+          updates: {_db.faces},
+        );
+      }
+      assigned += changed;
     }
 
     for (final g in plan.groups) {
@@ -246,21 +263,38 @@ class PlanApplier {
           isClothingOnlyLink(l.method)) {
         continue;
       }
-      if (l.method == 'face_body' &&
-          (await _db
-                  .customSelect(
-                    'SELECT ${bodySharesFrameWithPerson('?1', '?2')} AS conflict',
-                    variables: [
-                      Variable.withInt(l.bodyId),
-                      Variable.withInt(l.personId),
-                    ],
-                  )
-                  .getSingle())
-              .read<bool>('conflict')) {
-        continue;
-      }
       linked += await _db.customUpdate(
-        "UPDATE bodies SET person_id = ?1, link_method = ?2, link_confidence = ?3 WHERE id = ?4 AND person_id IS NULL AND face_id IS NULL AND link_method IS NOT 'manual' AND (ownership IS NULL OR ownership != 'none') AND hidden = 0 AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = bodies.id AND r.person_id = ?5) AND NOT ${bodyConflictWithPerson('bodies.id', '?6')} AND bodies.kind = ?7",
+        '''
+        UPDATE bodies SET person_id = ?1, link_method = ?2, link_confidence = ?3
+        WHERE id = ?4 AND person_id IS NULL AND face_id IS NULL AND link_method IS NOT 'manual'
+          AND (ownership IS NULL OR ownership != 'none') AND hidden = 0
+          AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = bodies.id AND r.person_id = ?5)
+          AND NOT ${bodyConflictWithPerson('bodies.id', '?6')}
+          AND NOT ${bodySharesFrameWithPerson('?4', '?1')}
+          AND NOT EXISTS (
+            SELECT 1 FROM faces uf
+            WHERE uf.media_id = bodies.media_id
+              AND uf.frame_number IS bodies.frame_number
+              AND uf.kind = bodies.kind
+              AND uf.hidden = 0
+              AND (uf.ownership IS NULL OR uf.ownership != 'none')
+              AND NOT EXISTS (
+                SELECT 1 FROM bodies ob
+                WHERE ob.face_id = uf.id AND ob.hidden = 0
+              )
+              AND (
+                (uf.bbox_x + uf.bbox_w / 2.0 BETWEEN bodies.bbox_x AND bodies.bbox_x + bodies.bbox_w
+                 AND uf.bbox_y + uf.bbox_h / 2.0 BETWEEN bodies.bbox_y AND bodies.bbox_y + bodies.bbox_h)
+                OR (SELECT COUNT(*) FROM bodies sb
+                    WHERE sb.media_id = bodies.media_id
+                      AND sb.frame_number IS bodies.frame_number
+                      AND sb.kind = bodies.kind
+                      AND sb.hidden = 0
+                      AND (sb.ownership IS NULL OR sb.ownership != 'none')) = 1
+              )
+          )
+          AND bodies.kind = ?7
+        ''',
         variables: [
           Variable.withInt(l.personId),
           Variable.withString(l.method),
@@ -276,9 +310,90 @@ class PlanApplier {
     return linked;
   });
 
+  bool _sameFrameRepeatMatch({
+    required Uint8List embA,
+    required Uint8List embB,
+    required String modelA,
+    required String modelB,
+    Uint8List? glintA,
+    Uint8List? glintB,
+    String? glintModelA,
+    String? glintModelB,
+  }) {
+    if (modelA != modelB) return false;
+    final dim = kind == 'character' ? characterEmbeddingDim : embeddingDim;
+    final floor = kind == 'character' ? 0.86 : 0.58;
+    if (embA.length != dim * 4 || embB.length != dim * 4) return false;
+    final a = vectorFromBlob(embA), b = vectorFromBlob(embB);
+    if (kind == 'person' && (isDrawnFace(a) || isDrawnFace(b))) return false;
+    final s1 = faceSimilarity(a, b);
+    if (!s1.isFinite || s1 < floor) return false;
+    if (kind == 'person' &&
+        glintA != null &&
+        glintB != null &&
+        glintA.length == dim * 4 &&
+        glintB.length == dim * 4 &&
+        (glintModelA == null || glintModelA == 'glintr100@1') &&
+        (glintModelB == null || glintModelB == 'glintr100@1')) {
+      final s2 = faceSimilarity(vectorFromBlob(glintA), vectorFromBlob(glintB));
+      if (!s2.isFinite || s2 < floor) return false;
+    }
+    return true;
+  }
+
+  /// True when [faceId] was blocked only by another face of [personId] in the same
+  /// photo/frame and every such face is unmistakably the same person (mirror/collage).
+  Future<bool> _canAssignSameFrameRepeat(int faceId, int personId) async {
+    final rows = await _db
+        .customSelect(
+          '''
+      SELECT c.embedding AS c_emb, c.model_id AS c_model,
+             c.glint_embedding AS c_glint, c.glint_model_id AS c_glint_model,
+             o.embedding AS o_emb, o.model_id AS o_model,
+             o.glint_embedding AS o_glint, o.glint_model_id AS o_glint_model
+      FROM faces c
+      JOIN faces o ON o.person_id = ?2 AND o.id != c.id
+        AND o.hidden = 0 AND (o.ownership IS NULL OR o.ownership != 'none')
+      WHERE c.id = ?1 AND c.person_id IS NULL AND c.hidden = 0
+        AND (c.ownership IS NULL OR c.ownership != 'none')
+        AND c.kind = ?3 AND o.kind = ?3
+        AND EXISTS (
+          SELECT 1 FROM (${faceOccurrences('?1')}) cand
+          WHERE EXISTS (
+            SELECT 1 FROM (${faceOccurrences('o.id')}) occ
+            WHERE occ.media_id = cand.media_id AND occ.frame_number IS cand.frame_number
+          )
+        )
+      ''',
+          variables: [
+            Variable.withInt(faceId),
+            Variable.withInt(personId),
+            Variable.withString(kind),
+          ],
+          readsFrom: {_db.faces, _db.mediaDetections, _db.media},
+        )
+        .get();
+    if (rows.isEmpty) return false;
+    for (final r in rows) {
+      if (!_sameFrameRepeatMatch(
+        embA: r.read<Uint8List>('c_emb'),
+        embB: r.read<Uint8List>('o_emb'),
+        modelA: r.read<String>('c_model'),
+        modelB: r.read<String>('o_model'),
+        glintA: r.readNullable<Uint8List>('c_glint'),
+        glintB: r.readNullable<Uint8List>('o_glint'),
+        glintModelA: r.readNullable<String>('c_glint_model'),
+        glintModelB: r.readNullable<String>('o_glint_model'),
+      )) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Future<bool> _groupHasConflict(List<int> ids) async {
     final marks = List.filled(ids.length, '?').join(',');
-    final conflicts = await _db
+    final pairs = await _db
         .customSelect(
           '''
       WITH members AS (SELECT id FROM faces WHERE id IN ($marks)),
@@ -289,14 +404,40 @@ class PlanApplier {
         SELECT d.ref_id, d.media_id, d.frame_number FROM media_detections d
         JOIN members x ON x.id = d.ref_id JOIN media m ON m.id = d.media_id
         WHERE d.kind = 'f' AND (m.kind = 'photo' OR d.frame_number IS NOT NULL)
+      ),
+      shared_pairs AS (
+        SELECT DISTINCT a.id AS id_a, b.id AS id_b
+        FROM occurrences a
+        JOIN occurrences b
+          ON b.media_id = a.media_id AND b.frame_number IS a.frame_number AND b.id > a.id
       )
-      SELECT 1 FROM occurrences GROUP BY media_id, frame_number
-      HAVING COUNT(DISTINCT id) > 1 LIMIT 1
+      SELECT fa.embedding AS emb_a, fa.model_id AS model_a,
+             fa.glint_embedding AS glint_a, fa.glint_model_id AS glint_model_a,
+             fb.embedding AS emb_b, fb.model_id AS model_b,
+             fb.glint_embedding AS glint_b, fb.glint_model_id AS glint_model_b
+      FROM shared_pairs p
+      JOIN faces fa ON fa.id = p.id_a
+      JOIN faces fb ON fb.id = p.id_b
     ''',
           variables: [for (final id in ids) Variable.withInt(id)],
+          readsFrom: {_db.faces, _db.mediaDetections, _db.media},
         )
         .get();
-    return conflicts.isNotEmpty;
+    for (final r in pairs) {
+      if (!_sameFrameRepeatMatch(
+        embA: r.read<Uint8List>('emb_a'),
+        embB: r.read<Uint8List>('emb_b'),
+        modelA: r.read<String>('model_a'),
+        modelB: r.read<String>('model_b'),
+        glintA: r.readNullable<Uint8List>('glint_a'),
+        glintB: r.readNullable<Uint8List>('glint_b'),
+        glintModelA: r.readNullable<String>('glint_model_a'),
+        glintModelB: r.readNullable<String>('glint_model_b'),
+      )) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// True when every face of the group comes from the same file. A photo cannot give two faces of

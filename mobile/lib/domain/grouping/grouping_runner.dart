@@ -413,10 +413,7 @@ class GroupingRunner {
     }
 
     onRebuildProgress?.call(GroupingRebuildStage.bodies);
-    final repairedBodies =
-        (pass == _GroupingPass.repair && repairPersonId == null) ||
-            rebuilding ||
-            libraryRepair
+    final repairedBodies = repairPersonId == null
         ? await BodyFaceLinks(_db).repairIsolated(kind)
         : 0;
     var bodiesLinked = await relinkBodies();
@@ -451,7 +448,7 @@ class GroupingRunner {
           newPeople: result.newPeople,
           facesInNewPeople: result.facesInNewPeople,
         );
-        if (rebuilding || libraryRepair) {
+        if (rebuilding || libraryRepair || pass == _GroupingPass.full) {
           bodiesLinked = await relinkBodies();
           if (kind == 'person') {
             bodiesLinked += await VerifiedBodyMatcher(_db).applyAutoLinks();

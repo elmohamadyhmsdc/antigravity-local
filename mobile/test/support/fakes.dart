@@ -6,8 +6,10 @@ import 'dart:typed_data';
 import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/api/api_exception.dart';
 import 'package:antigravity_mobile/data/api/dtos/analyze.dart';
+import 'package:antigravity_mobile/data/api/dtos/external_backup.dart';
 import 'package:antigravity_mobile/data/api/dtos/grouping.dart';
 import 'package:antigravity_mobile/data/api/dtos/system.dart';
+import 'package:antigravity_mobile/data/api/external_backup_api.dart';
 import 'package:antigravity_mobile/data/api/mobile_api.dart';
 import 'package:antigravity_mobile/data/db/app_database.dart';
 import 'package:antigravity_mobile/data/files/file_store.dart';
@@ -21,6 +23,7 @@ import 'package:antigravity_mobile/library_providers.dart';
 import 'package:antigravity_mobile/providers.dart';
 import 'package:antigravity_mobile/features/reface/reface_media.dart';
 import 'package:antigravity_mobile/features/reface/reface_video_trimmer.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -335,7 +338,7 @@ class FakeMobileApi implements MobileApi {
 }
 
 /// The phone's photo library, made of byte arrays.
-class FakeMediaLibrary implements MediaLibrary, VideoMediaLibrary {
+class FakeMediaLibrary implements MediaLibrary, VideoMediaLibrary, BackupMediaSource {
   FakeMediaLibrary({
     List<AlbumInfo>? albums,
     Map<String, List<AssetInfo>>? assets,
@@ -357,6 +360,27 @@ class FakeMediaLibrary implements MediaLibrary, VideoMediaLibrary {
   final reads = <String>[];
   final maxSides = <int>[];
   var cacheClears = 0;
+
+  @override
+  Future<bool> requestBackupAccess() async => access;
+
+  @override
+  Stream<List<BackupAssetDescriptor>> allDeviceMedia({int pageSize = 400}) =>
+      photos(_assets.keys.toSet(), pageSize: pageSize).map(
+        (page) => [for (final asset in page) BackupAssetDescriptor(asset: asset)],
+      );
+
+  final backupOpens = <String>[];
+
+  @override
+  Future<BackupReadableFile> openRawForBackup(String assetId) async {
+    backupOpens.add(assetId);
+    final file = files[assetId];
+    if (file == null || unreadable.contains(assetId)) {
+      return const BackupReadableFile(null, reason: 'File is inaccessible');
+    }
+    return BackupReadableFile(file, size: await file.length());
+  }
 
   @override
   Future<File?> videoFile(String assetId) async => files[assetId];
@@ -600,6 +624,7 @@ class TestEnv {
     mediaLibraryProvider.overrideWithValue(library),
     embeddingIndexProvider.overrideWithValue(index),
     scanKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
+    externalBackupKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
     glintKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
     poseSemanticsKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
     pcTaskQueueKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
@@ -632,5 +657,87 @@ class TestEnv {
     await tester.pumpAndSettle();
     await db.close();
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+  }
+}
+
+class FakeExternalBackupApi extends ExternalBackupApi {
+  FakeExternalBackupApi() : super(Dio());
+
+  static const drive = BackupDrive(
+    letter: 'X', label: 'Archive', fileSystem: 'FAT32',
+    totalBytes: 16 << 30, freeBytes: 8 << 30,
+    isSystem: true, hasExistingBackup: true, maxFileBytes: 4294967295,
+  );
+  final plans = <BackupPlanItem>[];
+  final planBatches = <List<BackupPlanItem>>[];
+  final requests = <String>[];
+  final uploads = <String>[];
+  final unreadable = <String>[];
+  final planStatus = <String, String>{};
+  final uploadFailures = <String, Object>{};
+  final offsets = <String, int>{};
+  final reportedOffsets = <String, int>{};
+  Future<void> Function(String key)? duringUpload;
+  int finalized = 0;
+  int archives = 0;
+
+  @override
+  Future<List<BackupDrive>> listDrives({String rootFolder = ExternalBackupApi.defaultRoot}) async =>
+      [drive];
+
+  @override
+  Future<PcBackupRun> startOrResumeRun({
+    required String drive, required String rootFolder, required String requestId,
+  }) async {
+    requests.add('$drive/$rootFolder/$requestId');
+    return const PcBackupRun('pc-run', 'running', {});
+  }
+
+  @override
+  Future<List<BackupPlanResult>> planBatch(String id, List<BackupPlanItem> items) async {
+    planBatches.add(List.of(items));
+    plans.addAll(items);
+    return [
+      for (final item in items)
+        BackupPlanResult(
+          itemKey: item.assetId, assetId: item.assetId,
+          status: planStatus[item.assetId] ?? 'need_upload',
+          targetPath: item.targetPath, offset: offsets[item.assetId] ?? 0,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> uploadFileResumable(
+    String id, String key, File file, {
+    required String sha256, required int size, int offset = 0,
+    FutureOr<void> Function(int)? onOffset, CancelToken? cancelToken,
+  }) async {
+    uploads.add(key);
+    reportedOffsets[key] = offset;
+    await duringUpload?.call(key);
+    if (cancelToken?.isCancelled ?? false) {
+      throw const ExternalBackupException(null, 'cancel', 'Cancelled');
+    }
+    final error = uploadFailures[key];
+    if (error != null) throw error;
+    await onOffset?.call(size);
+  }
+
+  @override
+  Future<void> recordUnreadable(String id, BackupPlanItem item, String reason) async {
+    unreadable.add(item.assetId);
+  }
+
+  @override
+  Future<PcBackupRun> finalize(String id) async {
+    finalized++;
+    return PcBackupRun(id, unreadable.isEmpty ? 'completed' : 'completed_with_errors', {});
+  }
+
+  @override
+  Future<void> uploadDbBackup(String id, File file, {CancelToken? cancelToken}) async {
+    if (!await file.exists()) throw StateError('Expected database archive');
+    archives++;
   }
 }

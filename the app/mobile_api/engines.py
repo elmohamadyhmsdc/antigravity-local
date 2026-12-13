@@ -197,14 +197,25 @@ class InsightEngines:
                     res.osnet_v1[bi] = None
 
         if wants_embeddings:
-            # Synthesize a clean `partial` body for ANY unassigned exposed regions (not gated on `not people`),
-            # so unclothed close-ups are still captured even when another person is in the background.
+            # Synthesize a clean `partial` body only for unassigned exposed regions that fall OUTSIDE
+            # every already-detected person body box (never spawn a duplicate orphan body on top of an
+            # existing person whose torso gate rejected a bent/twisted region).
+            def _inside_existing_body(reg_box) -> bool:
+                cx = 0.5 * (float(reg_box[0]) + float(reg_box[2]))
+                cy = 0.5 * (float(reg_box[1]) + float(reg_box[3]))
+                for b in res.bodies:
+                    bb = b.bbox
+                    if float(bb[0]) <= cx <= float(bb[2]) and float(bb[1]) <= cy <= float(bb[3]):
+                        return True
+                return False
+
             unassigned = [
                 r for r in out
                 if r.get("body_index") is None
                 and r.get("character_index") is None
                 and r.get("label") in patch_labels
                 and float(r.get("score", 0.0)) >= 0.55
+                and not _inside_existing_body(r["bbox"])
             ]
             if unassigned:
                 ih, iw = img.shape[:2]
@@ -236,10 +247,25 @@ class InsightEngines:
                             except Exception:
                                 synth_outline = None
                         res.body_outlines.append(synth_outline)
+                    # On a close-up single-person photo where YOLO missed the body completely, pair
+                    # the sole synthetic partial body with the lone passing face if they overlap or
+                    # sit directly adjacent (so it inherits the face owner instead of becoming an orphan).
+                    if new_idx == 0 and len(res.bodies) == 1:
+                        passing_faces = [i for i, ok in enumerate(res.passes_gate) if ok]
+                        if len(passing_faces) == 1 and passing_faces[0] not in res.body_of_face:
+                            fi = passing_faces[0]
+                            fx1, fy1, fx2, fy2 = [float(v) for v in res.faces[fi].bbox[:4]]
+                            fw = max(fx2 - fx1, 1.0)
+                            fh = max(fy2 - fy1, 1.0)
+                            sx1, sy1, sx2, sy2 = [float(v) for v in sbox]
+                            dx = max(0.0, max(fx1 - sx2, sx1 - fx2))
+                            dy = max(0.0, max(fy1 - sy2, sy1 - fy2))
+                            if dx <= 1.2 * fw and dy <= 2.2 * fh:
+                                res.pairs.append((fi, new_idx, 0.55))
                     people = _bodies_as_dicts(res.bodies, getattr(res, "body_outlines", None))
+                    unassigned_ids = {id(r) for r in unassigned}
                     for idx_r, reg in enumerate(out):
-                        if (reg.get("body_index") is None and reg.get("character_index") is None
-                                and reg.get("label") in patch_labels and float(reg.get("score", 0.0)) >= 0.55):
+                        if id(reg) in unassigned_ids:
                             updated = dict(reg, body_index=new_idx)
                             out[idx_r] = updated
                             person_regions.append(updated)

@@ -169,6 +169,10 @@ Future<int> seedBody(
   int? frameNumber,
   String? cropPath,
   double score = 0.9,
+  double x = 0.2,
+  double y = 0.1,
+  double w = 0.4,
+  double h = 0.8,
 }) async {
   final id = await db
       .into(db.bodies)
@@ -179,10 +183,10 @@ Future<int> seedBody(
           personId: Value(personId),
           linkMethod: Value(linkMethod),
           linkConfidence: Value(linkConfidence),
-          bboxX: 0.2,
-          bboxY: 0.1,
-          bboxW: 0.4,
-          bboxH: 0.8,
+          bboxX: x,
+          bboxY: y,
+          bboxW: w,
+          bboxH: h,
           score: score,
           appearance: Value(
             appearance == null ? null : packFloat32(appearance),
@@ -203,10 +207,10 @@ Future<int> seedBody(
             mediaId: mediaId,
             kind: 'b',
             refId: id,
-            x: 0.2,
-            y: 0.1,
-            w: 0.4,
-            h: 0.8,
+            x: x,
+            y: y,
+            w: w,
+            h: h,
           ),
         );
   }

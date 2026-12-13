@@ -417,18 +417,64 @@ def _assign_within_frames(s: np.ndarray, frame_keys) -> np.ndarray:
     return choice
 
 
-def _observation_penalties(e: np.ndarray, qualities: Sequence[float], frame_keys,
-                           params: GroupingParams) -> np.ndarray:
+SAME_FRAME_REPEAT_FACE_SIM = 0.58
+SAME_FRAME_REPEAT_CHAR_SIM = 0.86
+
+
+def _same_frame_repeat_threshold(dim: int) -> float:
+    return SAME_FRAME_REPEAT_CHAR_SIM if dim >= 700 else SAME_FRAME_REPEAT_FACE_SIM
+
+
+def _same_frame_identity_match(
+    e: np.ndarray,
+    i: int,
+    j: int,
+    e2: Optional[np.ndarray] = None,
+    valid_v2: Optional[np.ndarray] = None,
+) -> bool:
+    """True only when two faces in the same photo/frame are unmistakably the same person
+    (e.g. a mirror reflection or multi-panel collage), requiring dual-model agreement when available."""
+    thr = _same_frame_repeat_threshold(int(e.shape[1]))
+    if float(e[i] @ e[j]) < thr:
+        return False
+    if e2 is not None and valid_v2 is not None and bool(valid_v2[i]) and bool(valid_v2[j]):
+        if float(e2[i] @ e2[j]) < thr:
+            return False
+    return True
+
+
+def _observation_penalties(
+    e: np.ndarray,
+    qualities: Sequence[float],
+    frame_keys,
+    params: GroupingParams,
+    *,
+    allow_same_frame_repeats: bool = False,
+    e2: Optional[np.ndarray] = None,
+    valid_v2: Optional[np.ndarray] = None,
+) -> np.ndarray:
     """Require stronger evidence for low-quality detections and similar faces in the same frame."""
     penalties = 0.10 * np.clip(0.80 - np.asarray(qualities, dtype=np.float32), 0, 0.80)
+    repeat_thr = _same_frame_repeat_threshold(int(e.shape[1])) if len(e) else SAME_FRAME_REPEAT_FACE_SIM
+    has_v2 = e2 is not None and valid_v2 is not None and bool(np.any(valid_v2))
     for idx in _group_by_frame(frame_keys):
         if len(idx) < 2:
             continue
         faces = e[idx]
+        idx_arr = np.asarray(idx, dtype=int)
         for offset in range(0, len(idx), 256):
             end = min(offset + 256, len(idx))
             similarities = faces[offset:end] @ faces.T
             similarities[np.arange(end - offset), np.arange(offset, end)] = -1.0
+            if allow_same_frame_repeats:
+                # Mirror / collage views of the same person are not look-alike strangers.
+                same_id = similarities >= repeat_thr
+                if has_v2:
+                    sub_idx = idx_arr[offset:end]
+                    sims2 = e2[sub_idx] @ e2[idx_arr].T
+                    both_v2 = valid_v2[sub_idx, None] & valid_v2[None, idx_arr]
+                    same_id = same_id & (~both_v2 | (sims2 >= repeat_thr))
+                similarities = np.where(same_id, -1.0, similarities)
             penalties[idx[offset:end]] += np.clip(
                 similarities.max(axis=1) - params.match_auto + params.match_margin, 0, 0.08)
     return penalties
@@ -439,9 +485,10 @@ def match_faces(embeddings: np.ndarray, models: Dict[int, PersonModel], params: 
                 rejected: Optional[Sequence[Iterable[int]]] = None,
                 alike: Optional[Dict[int, set]] = None, *,
                 adaptive_qualities: Optional[Sequence[float]] = None,
-                embeddings_v2: Optional[np.ndarray] = None) -> List[Match]:
+                embeddings_v2: Optional[np.ndarray] = None,
+                allow_same_frame_repeats: bool = False) -> List[Match]:
     """Best known person for each face, honouring "not this person" feedback and
-    the one-person-per-frame rule.
+    the one-person-per-frame rule (with high-confidence mirror/collage repeat support when enabled).
 
     `alike` maps a person id to the people that are (almost certainly) the same real person, i.e.
     duplicates the user has not merged yet. Such a person is not a rival: a face that fits both
@@ -464,8 +511,48 @@ def match_faces(embeddings: np.ndarray, models: Dict[int, PersonModel], params: 
                     s[i, col[pid]] = -2.0
     keys = frame_keys if frame_keys is not None else [None] * n
     choice = _assign_within_frames(s, keys)
-    observation_penalties = (np.zeros(n) if adaptive_qualities is None else
-                             _observation_penalties(normalize_rows(embeddings), adaptive_qualities, keys, params))
+    e_norm = normalize_rows(embeddings) if (adaptive_qualities is not None or allow_same_frame_repeats) else None
+    e2_norm, valid_v2 = _normalize_valid_rows(embeddings_v2) if allow_same_frame_repeats else (None, None)
+    if allow_same_frame_repeats and n >= 2 and e_norm is not None:
+        dim = int(e_norm.shape[1])
+        repeat_score_floor = params.match_auto if dim >= 700 else max(params.match_auto, 0.52)
+        for idx in _group_by_frame(keys):
+            if len(idx) < 2:
+                continue
+            taken_by_col: Dict[int, List[int]] = defaultdict(list)
+            for i0 in idx:
+                c0 = int(choice[i0])
+                if c0 >= 0 and float(s[i0, c0]) >= params.match_auto:
+                    taken_by_col[c0].append(i0)
+            if not taken_by_col:
+                continue
+            for i in idx:
+                best_c = int(s[i].argmax())
+                if best_c == choice[i] or float(s[i, best_c]) < repeat_score_floor:
+                    continue
+                if veto_mask is not None and bool(veto_mask[i, best_c]):
+                    continue
+                if choice[i] >= 0 and float(s[i, best_c]) <= float(s[i, choice[i]]) + 0.05:
+                    continue
+                owners = taken_by_col.get(best_c)
+                if not owners:
+                    continue
+                if any(_same_frame_identity_match(e_norm, i, i0, e2_norm, valid_v2) for i0 in owners):
+                    choice[i] = best_c
+                    owners.append(i)
+    observation_penalties = (
+        np.zeros(n)
+        if adaptive_qualities is None
+        else _observation_penalties(
+            e_norm,
+            adaptive_qualities,
+            keys,
+            params,
+            allow_same_frame_repeats=allow_same_frame_repeats,
+            e2=e2_norm,
+            valid_v2=valid_v2,
+        )
+    )
     # Broad models need more evidence because one similar exemplar can otherwise
     # outweigh a poor fit with the identity's other saved views. Verified (named or
     # confirmed) people earn wide spread through genuine multi-angle coverage, not contamination.
@@ -656,8 +743,10 @@ def _finalize_clusters(
     e2: Optional[np.ndarray] = None,
     valid_v2: Optional[np.ndarray] = None,
     build_subs: bool = False,
+    allow_same_frame_repeats: bool = False,
 ) -> List[Cluster]:
-    """Enforce one-face-per-frame, drop tiny clusters, attach loose faces, merge alike groups, and score."""
+    """Enforce one-face-per-frame (allowing verified mirror/collage repeats when enabled),
+    drop tiny clusters, attach loose faces, merge alike groups, and score."""
     # One face per frame per cluster: keep the member closest to the cluster centre
     for lab in set(labels[labels >= 0].tolist()):
         idx = np.where(labels == lab)[0]
@@ -668,9 +757,11 @@ def _finalize_clusters(
             if key is None:
                 continue
             if key in seen:
+                if allow_same_frame_repeats and _same_frame_identity_match(e, int(i), seen[key], e2, valid_v2):
+                    continue
                 labels[i] = -1
             else:
-                seen[key] = i
+                seen[key] = int(i)
 
     # Drop clusters that are too small to count as a group
     for lab in set(labels[labels >= 0].tolist()):
@@ -698,19 +789,34 @@ def _finalize_clusters(
                         if build_subs:
                             m.sub_protos_v2 = build_sub_prototypes(m.members_v2)
         loose_v2 = e2[loose] if has_v2 and bool(np.any(valid_v2[loose])) else None
-        matches = match_faces(e[loose], models, params,
-                              adaptive_qualities=q[loose] if adaptive else None,
-                              embeddings_v2=loose_v2)
+        matches = match_faces(
+            e[loose],
+            models,
+            params,
+            adaptive_qualities=q[loose] if adaptive else None,
+            embeddings_v2=loose_v2,
+            allow_same_frame_repeats=allow_same_frame_repeats,
+        )
+        repeat_floor = params.match_auto if int(e.shape[1]) >= 700 else max(params.match_auto, 0.55)
         for m in matches:
             if m.decision != "auto":
                 continue
-            i = loose[m.index]
+            i = int(loose[m.index])
             members = np.where(labels == m.person_id)[0]
-            if keys[i] is not None and any(keys[j] == keys[i] for j in members):
-                continue
+            same_frame_members = [int(j) for j in members if keys[i] is not None and keys[j] == keys[i]]
+            if same_frame_members:
+                if not (
+                    allow_same_frame_repeats
+                    and m.score >= repeat_floor
+                    and all(_same_frame_identity_match(e, i, j, e2, valid_v2) for j in same_frame_members)
+                ):
+                    continue
             labels[i] = m.person_id
 
-    labels = _merge_alike_groups(e, q, keys, labels, params.merge_auto, e2=e2, valid_v2=valid_v2)
+    labels = _merge_alike_groups(
+        e, q, keys, labels, params.merge_auto,
+        e2=e2, valid_v2=valid_v2, allow_same_frame_repeats=allow_same_frame_repeats,
+    )
 
     clusters = []
     for lab in set(labels[labels >= 0].tolist()):
@@ -906,7 +1012,14 @@ def graph_cluster_faces(
     labels = np.full(n, -1, dtype=int)
     if len(seeds) >= 2:
         seed_keys = [keys[i] for i in seeds]
-        penalties = _observation_penalties(e, q, keys, params)[seeds] if adaptive else None
+        penalties = (
+            _observation_penalties(
+                e, q, keys, params,
+                allow_same_frame_repeats=True, e2=e2, valid_v2=valid_v2,
+            )[seeds]
+            if adaptive
+            else None
+        )
         edge_floor = 1.0 - params.cluster_distance
         adj = _mutual_knn_graph(
             e[seeds],
@@ -925,6 +1038,7 @@ def graph_cluster_faces(
     return _finalize_clusters(
         e, q, keys, labels, params,
         adaptive=adaptive, e2=e2, valid_v2=valid_v2, build_subs=True,
+        allow_same_frame_repeats=True,
     )
 
 
@@ -1039,10 +1153,11 @@ def split_contaminated_person(
 
 def _merge_alike_groups(e: np.ndarray, q: np.ndarray, keys, labels: np.ndarray, threshold: float, *,
                         e2: Optional[np.ndarray] = None,
-                        valid_v2: Optional[np.ndarray] = None) -> np.ndarray:
+                        valid_v2: Optional[np.ndarray] = None,
+                        allow_same_frame_repeats: bool = False) -> np.ndarray:
     """Average linkage stops early on pose-split groups of one person; fold
     groups whose person-pair score clears `threshold` (union-find, best pair
-    first, never across a same-frame conflict)."""
+    first, never across a same-frame conflict unless all shared-frame pairs are verified repeats)."""
     labs = sorted(set(labels[labels >= 0].tolist()))
     if len(labs) < 2:
         return labels
@@ -1067,7 +1182,13 @@ def _merge_alike_groups(e: np.ndarray, q: np.ndarray, keys, labels: np.ndarray, 
         if sc >= threshold:
             pairs.append((sc, a, b))
     parent = {lab: lab for lab in labs}
-    frames = {lab: {keys[i] for i in np.where(labels == lab)[0] if keys[i] is not None} for lab in labs}
+    members_by_frame: Dict[int, Dict[Hashable, List[int]]] = {}
+    for lab in labs:
+        by_f: Dict[Hashable, List[int]] = defaultdict(list)
+        for i in np.where(labels == lab)[0]:
+            if keys[i] is not None:
+                by_f[keys[i]].append(int(i))
+        members_by_frame[lab] = by_f
 
     def root(x):
         while parent[x] != x:
@@ -1077,10 +1198,22 @@ def _merge_alike_groups(e: np.ndarray, q: np.ndarray, keys, labels: np.ndarray, 
 
     for _, a, b in sorted(pairs, reverse=True):
         ra, rb = root(a), root(b)
-        if ra == rb or frames[ra] & frames[rb]:
+        if ra == rb:
             continue
+        shared_keys = members_by_frame[ra].keys() & members_by_frame[rb].keys()
+        if shared_keys:
+            if not allow_same_frame_repeats:
+                continue
+            if not all(
+                _same_frame_identity_match(e, ia, ib, e2, valid_v2)
+                for fk in shared_keys
+                for ia in members_by_frame[ra][fk]
+                for ib in members_by_frame[rb][fk]
+            ):
+                continue
         parent[rb] = ra
-        frames[ra] |= frames.pop(rb)
+        for fk, idxs in members_by_frame.pop(rb).items():
+            members_by_frame[ra][fk].extend(idxs)
     out = labels.copy()
     for lab in labs:
         out[labels == lab] = root(lab)
@@ -1323,7 +1456,16 @@ def face_body_score(face_box, body_box, face_kps=None, body_kpts=None, body_kpt_
                     return float(.65 + .20 * inside / len(reliable) - nose_gap)
         return 0.0
     rel_y = ((fy1 + fy2) / 2 - by1) / bh
-    v = 1.0 if rel_y <= 0.35 else max(0.0, 1.0 - (rel_y - 0.35) / 0.25)
+    rel_x = ((fx1 + fx2) / 2 - bx1) / bw
+    v_upright = 1.0 if rel_y <= 0.35 else max(0.0, 1.0 - (rel_y - 0.35) / 0.25)
+    # Lying, sideways, or tight close-up boxes (width comparable to or exceeding height) can place
+    # the head near any edge (left, right, top, or bottom) rather than strictly the top 35%.
+    if bw >= 0.85 * bh:
+        edge_dist = min(rel_x, 1.0 - rel_x, rel_y, 1.0 - rel_y)
+        v_lying = 1.0 if edge_dist <= 0.38 else max(0.35, 1.0 - (edge_dist - 0.38) / 0.30)
+        v = max(v_upright, v_lying)
+    else:
+        v = v_upright
     ratio = fw / bw
     s = 1.0 if 0.1 <= ratio <= 0.85 else 0.5
     geo = containment * v * s
@@ -1348,6 +1490,10 @@ def face_body_score(face_box, body_box, face_kps=None, body_kpts=None, body_kpt_
     if face_kps is not None and ks[0] >= KPT_VISIBLE:
         nose_d = float(np.linalg.norm(np.asarray(face_kps, dtype=np.float32)[2] - k[0])) / fw
         kp = 0.5 * kp + 0.5 * max(0.0, 1.0 - nose_d / 0.5)
+    # When pose head keypoints confirm this face inside the body (e.g., bent-over or inverted pose),
+    # do not let upright-only vertical assumptions zero out the geometric term.
+    if kp >= 0.60 and v < 0.75:
+        geo = containment * 0.75 * s
     return 0.4 * geo + 0.6 * kp
 
 

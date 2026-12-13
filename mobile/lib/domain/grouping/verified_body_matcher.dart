@@ -181,6 +181,9 @@ class _CandidateBodyData {
     this.morphology = const _MorphologyData(),
     this.rejectedPids = const {},
     this.distinctBodyIds = const {},
+    this.hasUnpairedFaceInFrame = false,
+    this.hasOverlappingUnpairedFace = false,
+    this.isSoleBodyWithFaceInFrame = false,
   });
 
   final int bodyId;
@@ -196,6 +199,9 @@ class _CandidateBodyData {
   final _MorphologyData morphology;
   final Set<int> rejectedPids;
   final Set<int> distinctBodyIds;
+  final bool hasUnpairedFaceInFrame;
+  final bool hasOverlappingUnpairedFace;
+  final bool isSoleBodyWithFaceInFrame;
 }
 
 class _SessionEvent {
@@ -453,9 +459,9 @@ double _scorePatch(Float32List vec, _PatchModel model, {int topK = 3}) {
       final s = _dot(vec, sp);
       if (s > bestSub) bestSub = s;
     }
-    return 0.25 * protoSim + 0.45 * bestSub + 0.30 * topMean;
+    return 0.35 * protoSim + 0.40 * bestSub + 0.25 * topMean;
   }
-  return 0.45 * protoSim + 0.55 * topMean;
+  return 0.50 * protoSim + 0.50 * topMean;
 }
 
 double _scoreOsnet(Float32List vec, List<Float32List> members, {int topK = 3}) {
@@ -638,7 +644,7 @@ _EvalEntry? _evalCandidateAgainstProfile({
 
   final vBest = math.max(sChest ?? 0.0, sButtocks ?? 0.0);
   final dSkin = _skinDistance(cand.morphology.skinToneLab, prof.skinToneLab);
-  final skinVeto = dSkin != null && dSkin > 18.0;
+  final skinVeto = dSkin != null && dSkin > 15.0;
   final skinMatch = dSkin != null && dSkin <= 8.5;
 
   var morphVeto = false;
@@ -755,6 +761,11 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
     if (cand.chest == null && cand.buttocks == null && cand.osnet == null) {
       continue;
     }
+    // Never attribute a body to another person when it is the sole body in a photo containing a
+    // visible face, or when an unpaired visible face sits directly on/above this body box.
+    if (cand.isSoleBodyWithFaceInFrame || cand.hasOverlappingUnpairedFace) {
+      continue;
+    }
     final frameKey = cand.mediaId == null
         ? null
         : '${cand.mediaId}:${cand.frameNumber ?? ''}';
@@ -778,18 +789,18 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
       if (targetEval == null || targetEval.skinVeto) continue;
       final couldBeSession =
           targetEval.inSessionWindow &&
-          (targetEval.vBest >= 0.58 || (targetEval.sOsnet ?? 0.0) >= 0.68);
+          (targetEval.vBest >= 0.70 || (targetEval.sOsnet ?? 0.0) >= 0.75);
       final couldBeStrong =
           !targetEval.morphVeto &&
-          (targetEval.vBest >= 0.76 ||
+          (targetEval.vBest >= 0.82 ||
               (targetEval.sChest != null &&
                   targetEval.sButtocks != null &&
-                  targetEval.sChest! >= 0.68 &&
-                  targetEval.sButtocks! >= 0.68) ||
-              (targetEval.hasMoleMatch && targetEval.vBest >= 0.62) ||
-              (targetEval.sOsnet != null && targetEval.sOsnet! >= 0.80));
+                  targetEval.sChest! >= 0.75 &&
+                  targetEval.sButtocks! >= 0.75) ||
+              (targetEval.hasMoleMatch && targetEval.vBest >= 0.65) ||
+              (targetEval.sOsnet != null && targetEval.sOsnet! >= 0.84));
       final couldBePossible =
-          targetEval.vBest >= 0.64 || (targetEval.sOsnet ?? 0.0) >= 0.74;
+          targetEval.vBest >= 0.75 || (targetEval.sOsnet ?? 0.0) >= 0.79;
       if (!couldBeSession && !couldBeStrong && !couldBePossible) continue;
 
       chosen = targetEval;
@@ -851,49 +862,64 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
     // Strict Multi-Signal Auto-Link (LoRA Purity First):
     // Requires sole verified person in the same video or ±20 min session
     // PLUS independent visual confirmation AND rival margin AND zero vetoes.
+    // Without a rival visual profile, demand a higher absolute bar instead of
+    // trusting a vacuous margin.
+    final vAutoFloor = hasRivalVisual ? 0.84 : 0.88;
+    final dualAutoFloor = hasRivalVisual ? 0.78 : 0.82;
+    final osnetAutoFloor = hasRivalOsnet ? 0.85 : 0.88;
+    final sessionSkinOk =
+        chosen.inSameVideo || chosen.dSkin == null || chosen.dSkin! <= 11.0;
     final bool visualAutoOk =
-        (chosen.vBest >= 0.78 && vMargin >= 0.08) ||
-        (chosen.sChest != null &&
-            chosen.sButtocks != null &&
-            chosen.sChest! >= 0.72 &&
-            chosen.sButtocks! >= 0.72 &&
-            vMargin >= 0.06) ||
-        (chosen.sOsnet != null &&
-            chosen.sOsnet! >= 0.82 &&
-            osnetMargin >= 0.08 &&
-            (chosen.dSkin == null || chosen.dSkin! <= 12.0));
+        sessionSkinOk &&
+        ((chosen.vBest >= vAutoFloor && vMargin >= 0.09) ||
+            (chosen.sChest != null &&
+                chosen.sButtocks != null &&
+                chosen.sChest! >= dualAutoFloor &&
+                chosen.sButtocks! >= dualAutoFloor &&
+                vMargin >= 0.07) ||
+            (chosen.sOsnet != null &&
+                chosen.sOsnet! >= osnetAutoFloor &&
+                osnetMargin >= 0.09 &&
+                (chosen.dSkin == null || chosen.dSkin! <= 12.0)));
     final bool isAuto =
         targetPersonId == null &&
+        !cand.hasUnpairedFaceInFrame &&
         chosen.solePersonInSession &&
         !chosen.skinVeto &&
         !chosen.morphVeto &&
         visualAutoOk;
 
     // Strong suggestion (for Review & Smart Collect Strong Match band).
+    final vStrongFloor = hasRivalVisual ? 0.85 : 0.88;
+    final dualStrongFloor = hasRivalVisual ? 0.78 : 0.82;
+    final osnetStrongFloor = hasRivalOsnet ? 0.86 : 0.89;
     final bool isStrong =
         !chosen.skinVeto &&
         !chosen.morphVeto &&
-        ((chosen.vBest >= 0.82 && vMargin >= 0.06) ||
+        ((chosen.vBest >= vStrongFloor && vMargin >= 0.08) ||
             (chosen.sChest != null &&
                 chosen.sButtocks != null &&
-                chosen.sChest! >= 0.74 &&
-                chosen.sButtocks! >= 0.74 &&
-                vMargin >= 0.05) ||
+                chosen.sChest! >= dualStrongFloor &&
+                chosen.sButtocks! >= dualStrongFloor &&
+                vMargin >= 0.06) ||
             (chosen.hasMoleMatch && chosen.vBest >= 0.68) ||
             (chosen.sOsnet != null &&
-                chosen.sOsnet! >= 0.84 &&
-                osnetMargin >= 0.06));
+                chosen.sOsnet! >= osnetStrongFloor &&
+                osnetMargin >= 0.08));
 
+    final vPossibleFloor = hasRivalVisual ? 0.78 : 0.82;
+    final osnetPossibleFloor = hasRivalOsnet ? 0.81 : 0.84;
     BodyCollectBand? band;
     if (!chosen.skinVeto &&
         chosen.inSessionWindow &&
-        (chosen.vBest >= 0.65 || (chosen.sOsnet ?? 0.0) >= 0.72)) {
+        (chosen.vBest >= 0.74 || (chosen.sOsnet ?? 0.0) >= 0.78)) {
       band = BodyCollectBand.sameSession;
     } else if (isStrong) {
       band = BodyCollectBand.strongMatch;
     } else if (!chosen.skinVeto &&
-        ((chosen.vBest >= 0.72 && vMargin >= 0.04) ||
-            ((chosen.sOsnet ?? 0.0) >= 0.78 && osnetMargin >= 0.04))) {
+        ((chosen.vBest >= vPossibleFloor && vMargin >= 0.06) ||
+            ((chosen.sOsnet ?? 0.0) >= osnetPossibleFloor &&
+                osnetMargin >= 0.06))) {
       band = BodyCollectBand.possible;
     }
 
@@ -911,8 +937,13 @@ List<_ScoredBodyMatch> _evaluateBodiesIsolate({
         margin: margin,
         isAuto: isAuto,
         isStrongSuggestion:
-            isStrong ||
-            (chosen.inSessionWindow && !chosen.skinVeto && chosen.vBest >= 0.64),
+            !cand.hasUnpairedFaceInFrame &&
+            (isStrong ||
+                (chosen.inSessionWindow &&
+                    !chosen.skinVeto &&
+                    !chosen.morphVeto &&
+                    chosen.vBest >= 0.78 &&
+                    vMargin >= 0.07)),
         band: band,
         reasons: chosen.reasons,
         chestScore: chosen.sChest,
@@ -994,6 +1025,9 @@ class _RawCandidateBodyRow {
     required this.morphologyJson,
     required this.rejectedPids,
     required this.distinctBodyIds,
+    this.hasUnpairedFaceInFrame = false,
+    this.hasOverlappingUnpairedFace = false,
+    this.isSoleBodyWithFaceInFrame = false,
   });
 
   final int id;
@@ -1009,6 +1043,9 @@ class _RawCandidateBodyRow {
   final String? morphologyJson;
   final Set<int> rejectedPids;
   final Set<int> distinctBodyIds;
+  final bool hasUnpairedFaceInFrame;
+  final bool hasOverlappingUnpairedFace;
+  final bool isSoleBodyWithFaceInFrame;
 }
 
 ({List<_PersonBodyProfile> profiles, Map<int, int> confirmedCountByPid})
@@ -1121,6 +1158,9 @@ List<_CandidateBodyData> _parseCandidateBodiesWork(
         morphology: _parseMorphology(r.morphologyJson),
         rejectedPids: r.rejectedPids,
         distinctBodyIds: r.distinctBodyIds,
+        hasUnpairedFaceInFrame: r.hasUnpairedFaceInFrame,
+        hasOverlappingUnpairedFace: r.hasOverlappingUnpairedFace,
+        isSoleBodyWithFaceInFrame: r.isSoleBodyWithFaceInFrame,
       ),
     );
   }
@@ -1462,7 +1502,46 @@ class VerifiedBodyMatcher {
           '''
           SELECT b.id, b.media_id, b.frame_number, b.timestamp_ms, b.crop_path,
                  b.chest_embedding, b.buttocks_embedding, b.osnet_v1, b.morphology,
-                 m.taken_at, m.kind AS media_kind
+                 m.taken_at, m.kind AS media_kind,
+                 CASE WHEN b.media_id IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM faces uf
+                   WHERE uf.media_id = b.media_id
+                     AND uf.frame_number IS b.frame_number
+                     AND uf.kind = 'person' AND uf.hidden = 0
+                     AND (uf.ownership IS NULL OR uf.ownership != 'none')
+                     AND uf.face_px >= 28
+                     AND NOT EXISTS (
+                       SELECT 1 FROM bodies ob
+                       WHERE ob.face_id = uf.id AND ob.hidden = 0
+                     )
+                 ) THEN 1 ELSE 0 END AS has_unpaired_face,
+                 CASE WHEN b.media_id IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM faces uf
+                   WHERE uf.media_id = b.media_id
+                     AND uf.frame_number IS b.frame_number
+                     AND uf.kind = 'person' AND uf.hidden = 0
+                     AND (uf.ownership IS NULL OR uf.ownership != 'none')
+                     AND NOT EXISTS (
+                       SELECT 1 FROM bodies ob
+                       WHERE ob.face_id = uf.id AND ob.hidden = 0
+                     )
+                     AND uf.bbox_x + uf.bbox_w / 2.0 BETWEEN b.bbox_x - 0.05 * b.bbox_w AND b.bbox_x + 1.05 * b.bbox_w
+                     AND uf.bbox_y + uf.bbox_h / 2.0 BETWEEN b.bbox_y - 0.25 * b.bbox_h AND b.bbox_y + 1.05 * b.bbox_h
+                 ) THEN 1 ELSE 0 END AS has_overlapping_unpaired_face,
+                 CASE WHEN b.media_id IS NOT NULL
+                   AND (SELECT COUNT(*) FROM bodies sb
+                        WHERE sb.media_id = b.media_id
+                          AND sb.frame_number IS b.frame_number
+                          AND sb.kind = 'person' AND sb.hidden = 0
+                          AND (sb.ownership IS NULL OR sb.ownership != 'none')) = 1
+                   AND EXISTS (
+                     SELECT 1 FROM faces af
+                     WHERE af.media_id = b.media_id
+                       AND af.frame_number IS b.frame_number
+                       AND af.kind = 'person' AND af.hidden = 0
+                       AND (af.ownership IS NULL OR af.ownership != 'none')
+                   )
+                 THEN 1 ELSE 0 END AS is_sole_body_with_face
           FROM bodies b
           LEFT JOIN media m ON m.id = b.media_id
           WHERE b.kind = 'person' AND b.hidden = 0
@@ -1471,7 +1550,7 @@ class VerifiedBodyMatcher {
             AND (b.chest_embedding IS NOT NULL OR b.buttocks_embedding IS NOT NULL OR b.osnet_v1 IS NOT NULL)
           ORDER BY b.id
           ''',
-          readsFrom: {_db.bodies, _db.media},
+          readsFrom: {_db.bodies, _db.media, _db.faces},
         )
         .get();
 
@@ -1491,6 +1570,11 @@ class VerifiedBodyMatcher {
           morphologyJson: r.readNullable<String>('morphology'),
           rejectedPids: rejectedByBody[r.read<int>('id')] ?? const {},
           distinctBodyIds: distinctByBody[r.read<int>('id')] ?? const {},
+          hasUnpairedFaceInFrame: r.read<int>('has_unpaired_face') != 0,
+          hasOverlappingUnpairedFace:
+              r.read<int>('has_overlapping_unpaired_face') != 0,
+          isSoleBodyWithFaceInFrame:
+              r.read<int>('is_sole_body_with_face') != 0,
         ),
     ];
 
@@ -1543,7 +1627,8 @@ class VerifiedBodyMatcher {
           "WHERE id = ?3 AND person_id IS NULL AND face_id IS NULL AND link_method IS NOT 'manual' "
           "AND (ownership IS NULL OR ownership != 'none') AND hidden = 0 AND kind = 'person' "
           'AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = bodies.id AND r.person_id = ?1) '
-          'AND NOT ${bodyConflictWithPerson('bodies.id', '?1')}',
+          'AND NOT ${bodyConflictWithPerson('bodies.id', '?1')} '
+          'AND NOT ${bodySharesFrameWithPerson('?3', '?1')}',
           variables: [
             Variable.withInt(m.personId),
             Variable.withReal(double.parse(m.score.toStringAsFixed(4))),
@@ -1603,7 +1688,8 @@ class VerifiedBodyMatcher {
           "WHERE b.id = ?1 AND b.person_id IS NULL AND b.face_id IS NULL AND b.hidden = 0 "
           "AND (b.ownership IS NULL OR b.ownership != 'none') "
           'AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = b.id AND r.person_id = ?2) '
-          'AND NOT ${bodyConflictWithPerson('b.id', '?2')}',
+          'AND NOT ${bodyConflictWithPerson('b.id', '?2')} '
+          'AND NOT ${bodySharesFrameWithPerson('?1', '?2')}',
           variables: [
             Variable.withInt(m.bodyId),
             Variable.withInt(m.personId),

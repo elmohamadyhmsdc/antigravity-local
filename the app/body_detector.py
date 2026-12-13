@@ -198,7 +198,39 @@ def tile_windows(w: int, h: int, size: int, overlap: float = 0.25):
     return [(x, y, min(size, w - x), min(size, h - y)) for y in starts(h) for x in starts(w)]
 
 
-def _merge_person_indices(dets: np.ndarray, iou_thr: float = 0.5, contain_thr: float = 0.85) -> List[int]:
+def _mask_containment(
+    mask_a: Optional[np.ndarray],
+    orig_a: Optional[Tuple[int, int]],
+    mask_b: Optional[np.ndarray],
+    orig_b: Optional[Tuple[int, int]],
+) -> Optional[float]:
+    """Fraction of `mask_a`'s foreground pixels that also belong to `mask_b`, or None if unavailable."""
+    if mask_a is None or orig_a is None or mask_b is None or orig_b is None:
+        return None
+    ah, aw = mask_a.shape[:2]
+    bh, bw = mask_b.shape[:2]
+    if ah <= 0 or aw <= 0 or bh <= 0 or bw <= 0:
+        return None
+    a_area = int(np.count_nonzero(mask_a))
+    if a_area <= 0:
+        return None
+    ax1, ay1 = int(orig_a[0]), int(orig_a[1])
+    bx1, by1 = int(orig_b[0]), int(orig_b[1])
+    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+    ix2, iy2 = min(ax1 + aw, bx1 + bw), min(ay1 + ah, by1 + bh)
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0.0
+    sub_a = mask_a[iy1 - ay1:iy2 - ay1, ix1 - ax1:ix2 - ax1] > 0
+    sub_b = mask_b[iy1 - by1:iy2 - by1, ix1 - bx1:ix2 - bx1] > 0
+    return float(np.count_nonzero(sub_a & sub_b)) / float(a_area)
+
+
+def _merge_person_indices(
+    dets: np.ndarray,
+    iou_thr: float = 0.5,
+    contain_thr: float = 0.85,
+    masks: Optional[List[Tuple[Optional[np.ndarray], Optional[Tuple[int, int]]]]] = None,
+) -> List[int]:
     if len(dets) == 0:
         return []
     if len(dets) == 1:
@@ -217,7 +249,17 @@ def _merge_person_indices(dets: np.ndarray, iou_thr: float = 0.5, contain_thr: f
                 continue
             inter = iw * ih
             other = max(a2 - a1, 1e-6) * max(b2 - b1, 1e-6)
-            if inter / (area + other - inter) >= iou_thr or inter / area >= contain_thr:
+            iou = inter / (area + other - inter)
+            if iou >= iou_thr:
+                dup = True
+                break
+            if inter / area >= contain_thr:
+                # If per-person instance masks exist and disagree (< 50% foreground overlap),
+                # this is a distinct foreground person sitting inside a wider background box.
+                if masks is not None and i < len(masks) and j < len(masks):
+                    mc = _mask_containment(masks[i][0], masks[i][1], masks[j][0], masks[j][1])
+                    if mc is not None and mc < 0.50:
+                        continue
                 dup = True
                 break
         if not dup:
@@ -447,7 +489,7 @@ class YoloSegPersonDetector:
         if not all_dets:
             return np.zeros((0, 5), dtype=np.float32), []
         merged_dets = np.concatenate(all_dets, axis=0)
-        keep_idx = _merge_person_indices(merged_dets)
+        keep_idx = _merge_person_indices(merged_dets, masks=all_masks)
         keep_idx = [i for i in keep_idx if (merged_dets[i, 3] - merged_dets[i, 1]) >= min_height]
         keep_idx.sort(key=lambda i: -float(merged_dets[i, 4]))
         return merged_dets[keep_idx], [all_masks[i] for i in keep_idx]
@@ -603,7 +645,7 @@ class BodyAnalyzer:
         return bodies
 
     def recover_for_faces(self, img_bgr: np.ndarray, face_boxes, bodies: List[Body], score_thr: float = 0.5,
-                          max_faces: int = 8) -> List[Body]:
+                          max_faces: int = 8, *, prefer_seg: bool = True) -> List[Body]:
         """Look closely for the body of every face that has none yet; returns `bodies` plus what was found.
 
         A face with no body is usually a person who is small in the picture (the detector sees the whole
@@ -631,11 +673,14 @@ class BodyAnalyzer:
             if wx2 - wx1 < 32 or wy2 - wy1 < 32:
                 continue
             crop_win = img_bgr[wy1:wy2, wx1:wx2]
-            if self.seg_detector is not None:
+            if prefer_seg and self.seg_detector is not None:
                 raw, raw_masks = self.seg_detector._raw_with_masks(crop_win, min(score_thr, 0.4))
-            else:
+            elif self.detector is not None:
                 raw = self.detector._raw(crop_win, min(score_thr, 0.4))
                 raw_masks = [(None, None)] * len(raw)
+            else:
+                raw = np.zeros((0, 5), dtype=np.float32)
+                raw_masks = []
             best = None
             for idx_d, d in enumerate(raw):
                 box = np.array([d[0] + wx1, d[1] + wy1, d[2] + wx1, d[3] + wy1], np.float32)

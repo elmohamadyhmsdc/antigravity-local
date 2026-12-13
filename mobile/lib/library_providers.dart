@@ -38,6 +38,10 @@ import 'data/repositories/kind_corrections.dart';
 import 'data/repositories/review_questions.dart';
 import 'data/repositories/review_repository.dart';
 import 'domain/backup/backup_service.dart';
+import 'data/api/dtos/external_backup.dart';
+import 'data/api/external_backup_api.dart';
+import 'data/api/mobile_api.dart' show HttpMobileApi;
+import 'domain/backup/external_backup_engine.dart';
 import 'domain/corrections/body_link_guard.dart';
 import 'domain/corrections/correction_service.dart';
 import 'domain/corrections/corrections_queries.dart';
@@ -871,6 +875,44 @@ final pcTaskQueueStateProvider = StreamProvider<PcTaskQueueState>((ref) async* {
   final queue = ref.watch(pcTaskQueueProvider);
   yield queue.state;
   yield* queue.stream;
+});
+
+final externalBackupKeepAliveProvider = Provider<ScanKeepAlive>(
+  (ref) => ForegroundServiceKeepAlive(
+    channelName: 'external_backup',
+    channelDescription: _en.externalBackupTitle,
+  ),
+);
+
+final externalBackupApiProvider = Provider<ExternalBackupApi?>((ref) {
+  final api = ref.watch(mobileApiProvider);
+  return api is HttpMobileApi ? api.externalBackup : null;
+});
+
+final externalBackupDrivesProvider = FutureProvider.autoDispose
+    .family<List<BackupDrive>, String>((ref, root) async {
+      final api = ref.watch(externalBackupApiProvider);
+      return api == null ? [] : api.listDrives(rootFolder: root);
+    });
+
+final externalBackupEngineProvider = Provider<ExternalBackupEngine>((ref) {
+  final engine = ExternalBackupEngine(
+    db: ref.watch(databaseProvider),
+    media: ref.watch(mediaLibraryProvider) as BackupMediaSource,
+    keepAlive: ref.watch(externalBackupKeepAliveProvider),
+    notificationTitle: _en.externalBackupTitle,
+    preparingText: _en.externalBackupPreparing,
+    connection: () {
+      final session = ref.read(sessionProvider);
+      final api = ref.read(externalBackupApiProvider);
+      return session == null || api == null ? null : (id: session.serverId, api: api);
+    },
+    exportDatabase: (dir) => ref.read(backupServiceProvider).export(
+      dir, recordBackup: false,
+    ),
+  );
+  ref.onDispose(engine.dispose);
+  return engine;
 });
 
 final backupServiceProvider = Provider<BackupService>(

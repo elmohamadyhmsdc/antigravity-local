@@ -41,6 +41,53 @@ class IdentityRescan {
           .map((row) => row != null && row.value.isNotEmpty)
           .distinct();
 
+  static const _smartBodyRefreshSql = '''
+    SELECT DISTINCT m.id FROM media m
+    WHERE m.kind = 'photo'
+      AND m.illustrated = 0
+      AND m.ai_origin IS NULL
+      AND m.scan_status = 'done'
+      AND (
+        (SELECT COUNT(*) FROM bodies b
+         WHERE b.media_id = m.id AND b.kind = 'person' AND b.hidden = 0
+           AND (b.ownership IS NULL OR b.ownership != 'none')) >= 2
+        OR EXISTS (
+          SELECT 1 FROM bodies b
+          WHERE b.media_id = m.id AND b.kind = 'person' AND b.hidden = 0
+            AND (b.ownership IS NULL OR b.ownership != 'none')
+            AND (b.chest_embedding IS NOT NULL OR b.buttocks_embedding IS NOT NULL)
+        )
+        OR EXISTS (
+          SELECT 1 FROM bodies b
+          WHERE b.media_id = m.id AND b.kind = 'person' AND b.hidden = 0
+            AND (b.ownership IS NULL OR b.ownership != 'none')
+            AND (
+              b.extent = 'partial'
+              OR (b.face_id IS NULL AND EXISTS (
+                SELECT 1 FROM faces f
+                WHERE f.media_id = m.id AND f.kind = 'person' AND f.hidden = 0
+                  AND (f.ownership IS NULL OR f.ownership != 'none')
+              ))
+            )
+        )
+      )
+  ''';
+
+  Future<int> countSmartBodyRefreshPhotos() async =>
+      (await db
+              .customSelect(
+                'SELECT COUNT(*) AS n FROM ($_smartBodyRefreshSql)',
+                readsFrom: {db.media, db.bodies, db.faces},
+              )
+              .getSingle())
+          .read<int>('n');
+
+  Future<void> queueSmartBodyRefresh() => db.transaction(() async {
+    if ((await db.setting(_libraryKey) ?? '').isEmpty) {
+      await db.putSetting(_libraryKey, 'queued_bodies');
+    }
+  });
+
   Future<void> queueLibrary() => db.transaction(() async {
     if ((await db.setting(_libraryKey) ?? '').isEmpty) {
       await db.putSetting(_libraryKey, 'queued');
@@ -82,8 +129,10 @@ class IdentityRescan {
         ]),
       );
 
-  Future<bool> hasQueued() async =>
-      await db.setting(_libraryKey) == 'queued' || (await _queued()).isNotEmpty;
+  Future<bool> hasQueued() async {
+    final lib = await db.setting(_libraryKey);
+    return lib == 'queued' || lib == 'queued_bodies' || (await _queued()).isNotEmpty;
+  }
 
   Future<Set<int>> reservedPersonIds() async => {
     if (await personId() case final int id) id,
@@ -112,18 +161,27 @@ class IdentityRescan {
   /// Only one request owns the media markers at a time.
   Future<void> activateNext() => db.transaction(() async {
     if (await personId() != null || await libraryActive()) return;
-    if (await db.setting(_libraryKey) == 'queued') {
+    final libState = await db.setting(_libraryKey);
+    if (libState == 'queued' || libState == 'queued_bodies') {
       await _clearScope();
-      await db.customInsert(
-        "INSERT INTO settings (key, value) "
-        "SELECT '$prefix' || id, 'pending' FROM (${_scopeSql('IS NOT NULL')} "
-        "UNION SELECT m.id FROM media m JOIN bodies b ON b.media_id = m.id "
-        "WHERE m.kind IN ('photo', 'video') AND m.ai_origin IS NULL AND b.kind = 'person' "
-        "AND b.hidden = 0 AND b.ownership IS NOT 'none' AND b.osnet_v1 IS NULL)",
-        updates: {db.settings},
-      );
-      await _resetScope();
-      await db.putSetting(_libraryKey, 'active');
+      if (libState == 'queued_bodies') {
+        await db.customInsert(
+          "INSERT INTO settings (key, value) "
+          "SELECT '$prefix' || id, 'pending' FROM ($_smartBodyRefreshSql)",
+          updates: {db.settings},
+        );
+      } else {
+        await db.customInsert(
+          "INSERT INTO settings (key, value) "
+          "SELECT '$prefix' || id, 'pending' FROM (${_scopeSql('IS NOT NULL')} "
+          "UNION SELECT m.id FROM media m JOIN bodies b ON b.media_id = m.id "
+          "WHERE m.kind IN ('photo', 'video') AND m.ai_origin IS NULL AND b.kind = 'person' "
+          "AND b.hidden = 0 AND b.ownership IS NOT 'none' AND b.osnet_v1 IS NULL)",
+          updates: {db.settings},
+        );
+      }
+      final count = await _resetScope();
+      await db.putSetting(_libraryKey, count > 0 ? 'active' : '');
       return;
     }
     final queued = await _queued();

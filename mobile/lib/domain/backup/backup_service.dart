@@ -28,6 +28,9 @@ const backupFormat = 'agbackup';
 const backupFormatVersion = 1;
 const backupExtension = 'agbackup';
 
+/// The most recent schema version that changed portable library data.
+const backupSchemaVersion = 24;
+
 class BackupTable {
   const BackupTable(this.name);
   final String name;
@@ -210,7 +213,7 @@ class BackupService {
         'format_version': backupFormatVersion,
         'created_by': 'antigravity-mobile',
         'created_at': now.toUtc().toIso8601String(),
-        'schema_version': AppDatabase.currentSchemaVersion,
+        'schema_version': backupSchemaVersion,
         'rows': rows,
         'crops': crops.length,
         'db_files': hashes,

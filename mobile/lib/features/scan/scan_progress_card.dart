@@ -414,6 +414,7 @@ Future<void> startScan(
   Set<String>? albumIds,
   bool repairCharacters = false,
   bool repairLibraryIdentities = false,
+  bool smartBodyRefresh = false,
   bool refreshFaces = false,
   int? repairPersonId,
   bool resumeRepairs = true,
@@ -422,6 +423,7 @@ Future<void> startScan(
   if (engine.isRunning &&
       repairPersonId == null &&
       !repairLibraryIdentities &&
+      !smartBodyRefresh &&
       !refreshFaces) {
     return;
   }
@@ -433,6 +435,10 @@ Future<void> startScan(
   if (!ref.context.mounted) return;
   if (refreshFaces) {
     await engine.queueFaceRefresh();
+    return;
+  }
+  if (smartBodyRefresh) {
+    await engine.queueSmartBodyRefresh();
     return;
   }
   if (repairLibraryIdentities) {

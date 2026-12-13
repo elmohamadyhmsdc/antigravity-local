@@ -198,6 +198,13 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(
+      ref.read(externalBackupEngineProvider).recoverInterrupted().then(
+        (_) {}, onError: (Object error, StackTrace stack) {
+          debugPrint('External backup recovery failed: $error');
+        },
+      ),
+    );
     if (ref.read(autoResumeScanProvider)) {
       // anime/cartoon faces older scans put in People; a failure leaves them for the next start
       unawaited(

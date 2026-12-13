@@ -316,6 +316,15 @@ class ScanEngine {
     await _startQueuedRescans(pauseVersion);
   }
 
+  /// Fast targeted body-only photo refresh (multi-body, exposed, or unpaired-body real photos;
+  /// skips all videos and illustrated/anime media) followed by full regrouping.
+  Future<void> queueSmartBodyRefresh() async {
+    final pauseVersion = _pauseVersion;
+    await _requireIdentityRepair();
+    await _repo.identityRescan.queueSmartBodyRefresh();
+    await _startQueuedRescans(pauseVersion);
+  }
+
   static const _faceRefreshNeedsPc =
       'Update the PC server and check the People and Characters face models to use the quick face scan.';
 

@@ -92,6 +92,8 @@ class LibraryStats {
     BodyDistinct,
     FaceConfirmations,
     ReviewDoubtful,
+    ExternalBackupRuns,
+    ExternalBackupItems,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -99,7 +101,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Bump together with a new `if (from < N)` step in [migration] and a test in
   /// test/data/app_database_test.dart.
-  static const currentSchemaVersion = 24;
+  static const currentSchemaVersion = 25;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -108,6 +110,7 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
+      await _createExternalBackupIndexes();
       await _createBrowseIndexes();
       await _createGlintIndexes();
       await _createPoseTables();
@@ -407,12 +410,24 @@ class AppDatabase extends _$AppDatabase {
       if (from < 24) {
         await addMissing(faces, [faces.glintEmbedding, faces.glintModelId]);
       }
+      if (from < 25) {
+        await transaction(() async {
+          await m.createTable(externalBackupRuns);
+          await m.createTable(externalBackupItems);
+          await _createExternalBackupIndexes();
+        });
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await _createGlintIndexes();
       await _createPoseTables();
     },
+  );
+
+  Future<void> _createExternalBackupIndexes() => customStatement(
+    'CREATE INDEX IF NOT EXISTS external_backup_items_run_status '
+    'ON external_backup_items (run_id, status)',
   );
 
   Future<void> _createBrowseIndexes() async {

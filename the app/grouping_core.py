@@ -227,7 +227,14 @@ def _known_person_for(emb: np.ndarray, qual: np.ndarray, rejected: List[Set[int]
 MAX_NEGATIVE_PAIRS = 20_000
 
 
-def negative_similarities(snapshot: Snapshot, e: np.ndarray, keys: Sequence[Optional[Hashable]]) -> List[float]:
+def negative_similarities(
+    snapshot: Snapshot,
+    e: np.ndarray,
+    keys: Sequence[Optional[Hashable]],
+    *,
+    e_v2: Optional[np.ndarray] = None,
+    allow_same_frame_repeats: bool = False,
+) -> List[float]:
     """Similarities of pairs that are certainly two different people: unsorted faces seen in one photo /
     frame, and people marked distinct (the user said so, or they appear together). What "auto" calibrates on."""
     out: List[float] = []
@@ -235,12 +242,29 @@ def negative_similarities(snapshot: Snapshot, e: np.ndarray, keys: Sequence[Opti
     for i, k in enumerate(keys):
         if k is not None:
             by_key.setdefault(k, []).append(i)
+    e2_norm, valid_v2 = pl._normalize_valid_rows(e_v2) if allow_same_frame_repeats else (None, None)
+    v1_only_repeat_thr = 0.86 if (len(e) and int(e.shape[1]) >= 700) else 0.62
+    dual_repeat_thr = 0.86 if (len(e) and int(e.shape[1]) >= 700) else 0.58
     for idx in by_key.values():
         if len(idx) < 2:
             continue
         sims = e[idx] @ e[idx].T
         iu = np.triu_indices(len(idx), 1)
-        out.extend(sims[iu].tolist())
+        if allow_same_frame_repeats:
+            # Do not treat unmistakable mirror/collage reflections of the same person as
+            # known-different negative pairs that force strict look-alike mode library-wide.
+            for r, c in zip(iu[0].tolist(), iu[1].tolist()):
+                s1 = float(sims[r, c])
+                ia, ib = idx[r], idx[c]
+                if e2_norm is not None and valid_v2 is not None and bool(valid_v2[ia]) and bool(valid_v2[ib]):
+                    s2 = float(e2_norm[ia] @ e2_norm[ib])
+                    if s1 >= dual_repeat_thr and s2 >= dual_repeat_thr:
+                        continue
+                elif s1 >= v1_only_repeat_thr:
+                    continue
+                out.append(s1)
+        else:
+            out.extend(sims[iu].tolist())
         if len(out) >= MAX_NEGATIVE_PAIRS:
             return out[:MAX_NEGATIVE_PAIRS]
     models = snapshot.models
@@ -316,9 +340,13 @@ def plan(snapshot: Snapshot, mode: str = "apply", stages: Iterable[str] = APPLY_
     if isinstance(strictness, pl.GroupingParams):
         params = strictness
     elif strictness == pl.AUTO:
-        params = pl.auto_params(negative_similarities(snapshot, e, keys))
+        params = pl.auto_params(
+            negative_similarities(snapshot, e, keys, e_v2=e_v2, allow_same_frame_repeats=use_graph_v2)
+        )
     elif strictness == "character":
-        params = pl.character_auto_params(negative_similarities(snapshot, e, keys))
+        params = pl.character_auto_params(
+            negative_similarities(snapshot, e, keys, e_v2=e_v2, allow_same_frame_repeats=use_graph_v2)
+        )
     else:
         params = pl.params_for(strictness)
 
@@ -340,7 +368,8 @@ def plan(snapshot: Snapshot, mode: str = "apply", stages: Iterable[str] = APPLY_
         accepted = ("auto", "suggest") if review else ("auto",)
         for m in pl.match_faces(e, models, params, keys, rejected, alike,
                                 adaptive_qualities=q if adaptive else None,
-                                embeddings_v2=match_v2):
+                                embeddings_v2=match_v2,
+                                allow_same_frame_repeats=use_graph_v2):
             if adaptive and m.decision == "suggest" and m.score >= params.match_auto:
                 ambiguous.add(m.index)
             if m.decision in accepted:

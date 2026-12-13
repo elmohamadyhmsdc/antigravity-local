@@ -23747,6 +23747,1986 @@ class ReviewDoubtfulCompanion extends UpdateCompanion<ReviewDoubtfulRow> {
   }
 }
 
+class $ExternalBackupRunsTable extends ExternalBackupRuns
+    with TableInfo<$ExternalBackupRunsTable, ExternalBackupRunRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ExternalBackupRunsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
+    'server_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pcRunIdMeta = const VerificationMeta(
+    'pcRunId',
+  );
+  @override
+  late final GeneratedColumn<String> pcRunId = GeneratedColumn<String>(
+    'pc_run_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _driveLetterMeta = const VerificationMeta(
+    'driveLetter',
+  );
+  @override
+  late final GeneratedColumn<String> driveLetter = GeneratedColumn<String>(
+    'drive_letter',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _driveLabelMeta = const VerificationMeta(
+    'driveLabel',
+  );
+  @override
+  late final GeneratedColumn<String> driveLabel = GeneratedColumn<String>(
+    'drive_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _rootFolderMeta = const VerificationMeta(
+    'rootFolder',
+  );
+  @override
+  late final GeneratedColumn<String> rootFolder = GeneratedColumn<String>(
+    'root_folder',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _includeDbBackupMeta = const VerificationMeta(
+    'includeDbBackup',
+  );
+  @override
+  late final GeneratedColumn<bool> includeDbBackup = GeneratedColumn<bool>(
+    'include_db_backup',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("include_db_backup" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _enumeratedMeta = const VerificationMeta(
+    'enumerated',
+  );
+  @override
+  late final GeneratedColumn<bool> enumerated = GeneratedColumn<bool>(
+    'enumerated',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enumerated" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _dbBackupUploadedMeta = const VerificationMeta(
+    'dbBackupUploaded',
+  );
+  @override
+  late final GeneratedColumn<bool> dbBackupUploaded = GeneratedColumn<bool>(
+    'db_backup_uploaded',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("db_backup_uploaded" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _totalItemsMeta = const VerificationMeta(
+    'totalItems',
+  );
+  @override
+  late final GeneratedColumn<int> totalItems = GeneratedColumn<int>(
+    'total_items',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalBytesMeta = const VerificationMeta(
+    'totalBytes',
+  );
+  @override
+  late final GeneratedColumn<int> totalBytes = GeneratedColumn<int>(
+    'total_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _startedAtMeta = const VerificationMeta(
+    'startedAt',
+  );
+  @override
+  late final GeneratedColumn<int> startedAt = GeneratedColumn<int>(
+    'started_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _finishedAtMeta = const VerificationMeta(
+    'finishedAt',
+  );
+  @override
+  late final GeneratedColumn<int> finishedAt = GeneratedColumn<int>(
+    'finished_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    serverId,
+    pcRunId,
+    driveLetter,
+    driveLabel,
+    rootFolder,
+    status,
+    includeDbBackup,
+    enumerated,
+    dbBackupUploaded,
+    totalItems,
+    totalBytes,
+    startedAt,
+    updatedAt,
+    finishedAt,
+    lastError,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'external_backup_runs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ExternalBackupRunRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_serverIdMeta);
+    }
+    if (data.containsKey('pc_run_id')) {
+      context.handle(
+        _pcRunIdMeta,
+        pcRunId.isAcceptableOrUnknown(data['pc_run_id']!, _pcRunIdMeta),
+      );
+    }
+    if (data.containsKey('drive_letter')) {
+      context.handle(
+        _driveLetterMeta,
+        driveLetter.isAcceptableOrUnknown(
+          data['drive_letter']!,
+          _driveLetterMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_driveLetterMeta);
+    }
+    if (data.containsKey('drive_label')) {
+      context.handle(
+        _driveLabelMeta,
+        driveLabel.isAcceptableOrUnknown(data['drive_label']!, _driveLabelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_driveLabelMeta);
+    }
+    if (data.containsKey('root_folder')) {
+      context.handle(
+        _rootFolderMeta,
+        rootFolder.isAcceptableOrUnknown(data['root_folder']!, _rootFolderMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_rootFolderMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('include_db_backup')) {
+      context.handle(
+        _includeDbBackupMeta,
+        includeDbBackup.isAcceptableOrUnknown(
+          data['include_db_backup']!,
+          _includeDbBackupMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_includeDbBackupMeta);
+    }
+    if (data.containsKey('enumerated')) {
+      context.handle(
+        _enumeratedMeta,
+        enumerated.isAcceptableOrUnknown(data['enumerated']!, _enumeratedMeta),
+      );
+    }
+    if (data.containsKey('db_backup_uploaded')) {
+      context.handle(
+        _dbBackupUploadedMeta,
+        dbBackupUploaded.isAcceptableOrUnknown(
+          data['db_backup_uploaded']!,
+          _dbBackupUploadedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('total_items')) {
+      context.handle(
+        _totalItemsMeta,
+        totalItems.isAcceptableOrUnknown(data['total_items']!, _totalItemsMeta),
+      );
+    }
+    if (data.containsKey('total_bytes')) {
+      context.handle(
+        _totalBytesMeta,
+        totalBytes.isAcceptableOrUnknown(data['total_bytes']!, _totalBytesMeta),
+      );
+    }
+    if (data.containsKey('started_at')) {
+      context.handle(
+        _startedAtMeta,
+        startedAt.isAcceptableOrUnknown(data['started_at']!, _startedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startedAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('finished_at')) {
+      context.handle(
+        _finishedAtMeta,
+        finishedAt.isAcceptableOrUnknown(data['finished_at']!, _finishedAtMeta),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ExternalBackupRunRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ExternalBackupRunRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_id'],
+      )!,
+      pcRunId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pc_run_id'],
+      ),
+      driveLetter: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}drive_letter'],
+      )!,
+      driveLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}drive_label'],
+      )!,
+      rootFolder: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}root_folder'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      includeDbBackup: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}include_db_backup'],
+      )!,
+      enumerated: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enumerated'],
+      )!,
+      dbBackupUploaded: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}db_backup_uploaded'],
+      )!,
+      totalItems: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_items'],
+      )!,
+      totalBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_bytes'],
+      )!,
+      startedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}started_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      finishedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}finished_at'],
+      ),
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+    );
+  }
+
+  @override
+  $ExternalBackupRunsTable createAlias(String alias) {
+    return $ExternalBackupRunsTable(attachedDatabase, alias);
+  }
+}
+
+class ExternalBackupRunRow extends DataClass
+    implements Insertable<ExternalBackupRunRow> {
+  final String id;
+  final String serverId;
+  final String? pcRunId;
+  final String driveLetter;
+  final String driveLabel;
+  final String rootFolder;
+  final String status;
+  final bool includeDbBackup;
+  final bool enumerated;
+  final bool dbBackupUploaded;
+  final int totalItems;
+  final int totalBytes;
+  final int startedAt;
+  final int updatedAt;
+  final int? finishedAt;
+  final String? lastError;
+  const ExternalBackupRunRow({
+    required this.id,
+    required this.serverId,
+    this.pcRunId,
+    required this.driveLetter,
+    required this.driveLabel,
+    required this.rootFolder,
+    required this.status,
+    required this.includeDbBackup,
+    required this.enumerated,
+    required this.dbBackupUploaded,
+    required this.totalItems,
+    required this.totalBytes,
+    required this.startedAt,
+    required this.updatedAt,
+    this.finishedAt,
+    this.lastError,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['server_id'] = Variable<String>(serverId);
+    if (!nullToAbsent || pcRunId != null) {
+      map['pc_run_id'] = Variable<String>(pcRunId);
+    }
+    map['drive_letter'] = Variable<String>(driveLetter);
+    map['drive_label'] = Variable<String>(driveLabel);
+    map['root_folder'] = Variable<String>(rootFolder);
+    map['status'] = Variable<String>(status);
+    map['include_db_backup'] = Variable<bool>(includeDbBackup);
+    map['enumerated'] = Variable<bool>(enumerated);
+    map['db_backup_uploaded'] = Variable<bool>(dbBackupUploaded);
+    map['total_items'] = Variable<int>(totalItems);
+    map['total_bytes'] = Variable<int>(totalBytes);
+    map['started_at'] = Variable<int>(startedAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    if (!nullToAbsent || finishedAt != null) {
+      map['finished_at'] = Variable<int>(finishedAt);
+    }
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    return map;
+  }
+
+  ExternalBackupRunsCompanion toCompanion(bool nullToAbsent) {
+    return ExternalBackupRunsCompanion(
+      id: Value(id),
+      serverId: Value(serverId),
+      pcRunId: pcRunId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pcRunId),
+      driveLetter: Value(driveLetter),
+      driveLabel: Value(driveLabel),
+      rootFolder: Value(rootFolder),
+      status: Value(status),
+      includeDbBackup: Value(includeDbBackup),
+      enumerated: Value(enumerated),
+      dbBackupUploaded: Value(dbBackupUploaded),
+      totalItems: Value(totalItems),
+      totalBytes: Value(totalBytes),
+      startedAt: Value(startedAt),
+      updatedAt: Value(updatedAt),
+      finishedAt: finishedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(finishedAt),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+    );
+  }
+
+  factory ExternalBackupRunRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ExternalBackupRunRow(
+      id: serializer.fromJson<String>(json['id']),
+      serverId: serializer.fromJson<String>(json['serverId']),
+      pcRunId: serializer.fromJson<String?>(json['pcRunId']),
+      driveLetter: serializer.fromJson<String>(json['driveLetter']),
+      driveLabel: serializer.fromJson<String>(json['driveLabel']),
+      rootFolder: serializer.fromJson<String>(json['rootFolder']),
+      status: serializer.fromJson<String>(json['status']),
+      includeDbBackup: serializer.fromJson<bool>(json['includeDbBackup']),
+      enumerated: serializer.fromJson<bool>(json['enumerated']),
+      dbBackupUploaded: serializer.fromJson<bool>(json['dbBackupUploaded']),
+      totalItems: serializer.fromJson<int>(json['totalItems']),
+      totalBytes: serializer.fromJson<int>(json['totalBytes']),
+      startedAt: serializer.fromJson<int>(json['startedAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      finishedAt: serializer.fromJson<int?>(json['finishedAt']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'serverId': serializer.toJson<String>(serverId),
+      'pcRunId': serializer.toJson<String?>(pcRunId),
+      'driveLetter': serializer.toJson<String>(driveLetter),
+      'driveLabel': serializer.toJson<String>(driveLabel),
+      'rootFolder': serializer.toJson<String>(rootFolder),
+      'status': serializer.toJson<String>(status),
+      'includeDbBackup': serializer.toJson<bool>(includeDbBackup),
+      'enumerated': serializer.toJson<bool>(enumerated),
+      'dbBackupUploaded': serializer.toJson<bool>(dbBackupUploaded),
+      'totalItems': serializer.toJson<int>(totalItems),
+      'totalBytes': serializer.toJson<int>(totalBytes),
+      'startedAt': serializer.toJson<int>(startedAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'finishedAt': serializer.toJson<int?>(finishedAt),
+      'lastError': serializer.toJson<String?>(lastError),
+    };
+  }
+
+  ExternalBackupRunRow copyWith({
+    String? id,
+    String? serverId,
+    Value<String?> pcRunId = const Value.absent(),
+    String? driveLetter,
+    String? driveLabel,
+    String? rootFolder,
+    String? status,
+    bool? includeDbBackup,
+    bool? enumerated,
+    bool? dbBackupUploaded,
+    int? totalItems,
+    int? totalBytes,
+    int? startedAt,
+    int? updatedAt,
+    Value<int?> finishedAt = const Value.absent(),
+    Value<String?> lastError = const Value.absent(),
+  }) => ExternalBackupRunRow(
+    id: id ?? this.id,
+    serverId: serverId ?? this.serverId,
+    pcRunId: pcRunId.present ? pcRunId.value : this.pcRunId,
+    driveLetter: driveLetter ?? this.driveLetter,
+    driveLabel: driveLabel ?? this.driveLabel,
+    rootFolder: rootFolder ?? this.rootFolder,
+    status: status ?? this.status,
+    includeDbBackup: includeDbBackup ?? this.includeDbBackup,
+    enumerated: enumerated ?? this.enumerated,
+    dbBackupUploaded: dbBackupUploaded ?? this.dbBackupUploaded,
+    totalItems: totalItems ?? this.totalItems,
+    totalBytes: totalBytes ?? this.totalBytes,
+    startedAt: startedAt ?? this.startedAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    finishedAt: finishedAt.present ? finishedAt.value : this.finishedAt,
+    lastError: lastError.present ? lastError.value : this.lastError,
+  );
+  ExternalBackupRunRow copyWithCompanion(ExternalBackupRunsCompanion data) {
+    return ExternalBackupRunRow(
+      id: data.id.present ? data.id.value : this.id,
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
+      pcRunId: data.pcRunId.present ? data.pcRunId.value : this.pcRunId,
+      driveLetter: data.driveLetter.present
+          ? data.driveLetter.value
+          : this.driveLetter,
+      driveLabel: data.driveLabel.present
+          ? data.driveLabel.value
+          : this.driveLabel,
+      rootFolder: data.rootFolder.present
+          ? data.rootFolder.value
+          : this.rootFolder,
+      status: data.status.present ? data.status.value : this.status,
+      includeDbBackup: data.includeDbBackup.present
+          ? data.includeDbBackup.value
+          : this.includeDbBackup,
+      enumerated: data.enumerated.present
+          ? data.enumerated.value
+          : this.enumerated,
+      dbBackupUploaded: data.dbBackupUploaded.present
+          ? data.dbBackupUploaded.value
+          : this.dbBackupUploaded,
+      totalItems: data.totalItems.present
+          ? data.totalItems.value
+          : this.totalItems,
+      totalBytes: data.totalBytes.present
+          ? data.totalBytes.value
+          : this.totalBytes,
+      startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      finishedAt: data.finishedAt.present
+          ? data.finishedAt.value
+          : this.finishedAt,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExternalBackupRunRow(')
+          ..write('id: $id, ')
+          ..write('serverId: $serverId, ')
+          ..write('pcRunId: $pcRunId, ')
+          ..write('driveLetter: $driveLetter, ')
+          ..write('driveLabel: $driveLabel, ')
+          ..write('rootFolder: $rootFolder, ')
+          ..write('status: $status, ')
+          ..write('includeDbBackup: $includeDbBackup, ')
+          ..write('enumerated: $enumerated, ')
+          ..write('dbBackupUploaded: $dbBackupUploaded, ')
+          ..write('totalItems: $totalItems, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('lastError: $lastError')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    serverId,
+    pcRunId,
+    driveLetter,
+    driveLabel,
+    rootFolder,
+    status,
+    includeDbBackup,
+    enumerated,
+    dbBackupUploaded,
+    totalItems,
+    totalBytes,
+    startedAt,
+    updatedAt,
+    finishedAt,
+    lastError,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ExternalBackupRunRow &&
+          other.id == this.id &&
+          other.serverId == this.serverId &&
+          other.pcRunId == this.pcRunId &&
+          other.driveLetter == this.driveLetter &&
+          other.driveLabel == this.driveLabel &&
+          other.rootFolder == this.rootFolder &&
+          other.status == this.status &&
+          other.includeDbBackup == this.includeDbBackup &&
+          other.enumerated == this.enumerated &&
+          other.dbBackupUploaded == this.dbBackupUploaded &&
+          other.totalItems == this.totalItems &&
+          other.totalBytes == this.totalBytes &&
+          other.startedAt == this.startedAt &&
+          other.updatedAt == this.updatedAt &&
+          other.finishedAt == this.finishedAt &&
+          other.lastError == this.lastError);
+}
+
+class ExternalBackupRunsCompanion
+    extends UpdateCompanion<ExternalBackupRunRow> {
+  final Value<String> id;
+  final Value<String> serverId;
+  final Value<String?> pcRunId;
+  final Value<String> driveLetter;
+  final Value<String> driveLabel;
+  final Value<String> rootFolder;
+  final Value<String> status;
+  final Value<bool> includeDbBackup;
+  final Value<bool> enumerated;
+  final Value<bool> dbBackupUploaded;
+  final Value<int> totalItems;
+  final Value<int> totalBytes;
+  final Value<int> startedAt;
+  final Value<int> updatedAt;
+  final Value<int?> finishedAt;
+  final Value<String?> lastError;
+  final Value<int> rowid;
+  const ExternalBackupRunsCompanion({
+    this.id = const Value.absent(),
+    this.serverId = const Value.absent(),
+    this.pcRunId = const Value.absent(),
+    this.driveLetter = const Value.absent(),
+    this.driveLabel = const Value.absent(),
+    this.rootFolder = const Value.absent(),
+    this.status = const Value.absent(),
+    this.includeDbBackup = const Value.absent(),
+    this.enumerated = const Value.absent(),
+    this.dbBackupUploaded = const Value.absent(),
+    this.totalItems = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.finishedAt = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ExternalBackupRunsCompanion.insert({
+    required String id,
+    required String serverId,
+    this.pcRunId = const Value.absent(),
+    required String driveLetter,
+    required String driveLabel,
+    required String rootFolder,
+    required String status,
+    required bool includeDbBackup,
+    this.enumerated = const Value.absent(),
+    this.dbBackupUploaded = const Value.absent(),
+    this.totalItems = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    required int startedAt,
+    required int updatedAt,
+    this.finishedAt = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       serverId = Value(serverId),
+       driveLetter = Value(driveLetter),
+       driveLabel = Value(driveLabel),
+       rootFolder = Value(rootFolder),
+       status = Value(status),
+       includeDbBackup = Value(includeDbBackup),
+       startedAt = Value(startedAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<ExternalBackupRunRow> custom({
+    Expression<String>? id,
+    Expression<String>? serverId,
+    Expression<String>? pcRunId,
+    Expression<String>? driveLetter,
+    Expression<String>? driveLabel,
+    Expression<String>? rootFolder,
+    Expression<String>? status,
+    Expression<bool>? includeDbBackup,
+    Expression<bool>? enumerated,
+    Expression<bool>? dbBackupUploaded,
+    Expression<int>? totalItems,
+    Expression<int>? totalBytes,
+    Expression<int>? startedAt,
+    Expression<int>? updatedAt,
+    Expression<int>? finishedAt,
+    Expression<String>? lastError,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (serverId != null) 'server_id': serverId,
+      if (pcRunId != null) 'pc_run_id': pcRunId,
+      if (driveLetter != null) 'drive_letter': driveLetter,
+      if (driveLabel != null) 'drive_label': driveLabel,
+      if (rootFolder != null) 'root_folder': rootFolder,
+      if (status != null) 'status': status,
+      if (includeDbBackup != null) 'include_db_backup': includeDbBackup,
+      if (enumerated != null) 'enumerated': enumerated,
+      if (dbBackupUploaded != null) 'db_backup_uploaded': dbBackupUploaded,
+      if (totalItems != null) 'total_items': totalItems,
+      if (totalBytes != null) 'total_bytes': totalBytes,
+      if (startedAt != null) 'started_at': startedAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (finishedAt != null) 'finished_at': finishedAt,
+      if (lastError != null) 'last_error': lastError,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ExternalBackupRunsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? serverId,
+    Value<String?>? pcRunId,
+    Value<String>? driveLetter,
+    Value<String>? driveLabel,
+    Value<String>? rootFolder,
+    Value<String>? status,
+    Value<bool>? includeDbBackup,
+    Value<bool>? enumerated,
+    Value<bool>? dbBackupUploaded,
+    Value<int>? totalItems,
+    Value<int>? totalBytes,
+    Value<int>? startedAt,
+    Value<int>? updatedAt,
+    Value<int?>? finishedAt,
+    Value<String?>? lastError,
+    Value<int>? rowid,
+  }) {
+    return ExternalBackupRunsCompanion(
+      id: id ?? this.id,
+      serverId: serverId ?? this.serverId,
+      pcRunId: pcRunId ?? this.pcRunId,
+      driveLetter: driveLetter ?? this.driveLetter,
+      driveLabel: driveLabel ?? this.driveLabel,
+      rootFolder: rootFolder ?? this.rootFolder,
+      status: status ?? this.status,
+      includeDbBackup: includeDbBackup ?? this.includeDbBackup,
+      enumerated: enumerated ?? this.enumerated,
+      dbBackupUploaded: dbBackupUploaded ?? this.dbBackupUploaded,
+      totalItems: totalItems ?? this.totalItems,
+      totalBytes: totalBytes ?? this.totalBytes,
+      startedAt: startedAt ?? this.startedAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      finishedAt: finishedAt ?? this.finishedAt,
+      lastError: lastError ?? this.lastError,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (serverId.present) {
+      map['server_id'] = Variable<String>(serverId.value);
+    }
+    if (pcRunId.present) {
+      map['pc_run_id'] = Variable<String>(pcRunId.value);
+    }
+    if (driveLetter.present) {
+      map['drive_letter'] = Variable<String>(driveLetter.value);
+    }
+    if (driveLabel.present) {
+      map['drive_label'] = Variable<String>(driveLabel.value);
+    }
+    if (rootFolder.present) {
+      map['root_folder'] = Variable<String>(rootFolder.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (includeDbBackup.present) {
+      map['include_db_backup'] = Variable<bool>(includeDbBackup.value);
+    }
+    if (enumerated.present) {
+      map['enumerated'] = Variable<bool>(enumerated.value);
+    }
+    if (dbBackupUploaded.present) {
+      map['db_backup_uploaded'] = Variable<bool>(dbBackupUploaded.value);
+    }
+    if (totalItems.present) {
+      map['total_items'] = Variable<int>(totalItems.value);
+    }
+    if (totalBytes.present) {
+      map['total_bytes'] = Variable<int>(totalBytes.value);
+    }
+    if (startedAt.present) {
+      map['started_at'] = Variable<int>(startedAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (finishedAt.present) {
+      map['finished_at'] = Variable<int>(finishedAt.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExternalBackupRunsCompanion(')
+          ..write('id: $id, ')
+          ..write('serverId: $serverId, ')
+          ..write('pcRunId: $pcRunId, ')
+          ..write('driveLetter: $driveLetter, ')
+          ..write('driveLabel: $driveLabel, ')
+          ..write('rootFolder: $rootFolder, ')
+          ..write('status: $status, ')
+          ..write('includeDbBackup: $includeDbBackup, ')
+          ..write('enumerated: $enumerated, ')
+          ..write('dbBackupUploaded: $dbBackupUploaded, ')
+          ..write('totalItems: $totalItems, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('lastError: $lastError, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ExternalBackupItemsTable extends ExternalBackupItems
+    with TableInfo<$ExternalBackupItemsTable, ExternalBackupItemRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ExternalBackupItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _runIdMeta = const VerificationMeta('runId');
+  @override
+  late final GeneratedColumn<String> runId = GeneratedColumn<String>(
+    'run_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES external_backup_runs (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _assetIdMeta = const VerificationMeta(
+    'assetId',
+  );
+  @override
+  late final GeneratedColumn<String> assetId = GeneratedColumn<String>(
+    'asset_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mediaIdMeta = const VerificationMeta(
+    'mediaId',
+  );
+  @override
+  late final GeneratedColumn<int> mediaId = GeneratedColumn<int>(
+    'media_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES media (id) ON DELETE SET NULL',
+    ),
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bucketMeta = const VerificationMeta('bucket');
+  @override
+  late final GeneratedColumn<String> bucket = GeneratedColumn<String>(
+    'bucket',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetRelPathMeta = const VerificationMeta(
+    'targetRelPath',
+  );
+  @override
+  late final GeneratedColumn<String> targetRelPath = GeneratedColumn<String>(
+    'target_rel_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _originalRelPathMeta = const VerificationMeta(
+    'originalRelPath',
+  );
+  @override
+  late final GeneratedColumn<String> originalRelPath = GeneratedColumn<String>(
+    'original_rel_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta(
+    'fileName',
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sizeBytesMeta = const VerificationMeta(
+    'sizeBytes',
+  );
+  @override
+  late final GeneratedColumn<int> sizeBytes = GeneratedColumn<int>(
+    'size_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _modifiedAtMeta = const VerificationMeta(
+    'modifiedAt',
+  );
+  @override
+  late final GeneratedColumn<int> modifiedAt = GeneratedColumn<int>(
+    'modified_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _scanStatusMeta = const VerificationMeta(
+    'scanStatus',
+  );
+  @override
+  late final GeneratedColumn<String> scanStatus = GeneratedColumn<String>(
+    'scan_status',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _scanErrorMeta = const VerificationMeta(
+    'scanError',
+  );
+  @override
+  late final GeneratedColumn<String> scanError = GeneratedColumn<String>(
+    'scan_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sha256Meta = const VerificationMeta('sha256');
+  @override
+  late final GeneratedColumn<String> sha256 = GeneratedColumn<String>(
+    'sha256',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _bytesUploadedMeta = const VerificationMeta(
+    'bytesUploaded',
+  );
+  @override
+  late final GeneratedColumn<int> bytesUploaded = GeneratedColumn<int>(
+    'bytes_uploaded',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _attemptsMeta = const VerificationMeta(
+    'attempts',
+  );
+  @override
+  late final GeneratedColumn<int> attempts = GeneratedColumn<int>(
+    'attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    runId,
+    assetId,
+    mediaId,
+    kind,
+    bucket,
+    targetRelPath,
+    originalRelPath,
+    fileName,
+    sizeBytes,
+    modifiedAt,
+    scanStatus,
+    scanError,
+    sha256,
+    bytesUploaded,
+    status,
+    attempts,
+    lastError,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'external_backup_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ExternalBackupItemRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('run_id')) {
+      context.handle(
+        _runIdMeta,
+        runId.isAcceptableOrUnknown(data['run_id']!, _runIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_runIdMeta);
+    }
+    if (data.containsKey('asset_id')) {
+      context.handle(
+        _assetIdMeta,
+        assetId.isAcceptableOrUnknown(data['asset_id']!, _assetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_assetIdMeta);
+    }
+    if (data.containsKey('media_id')) {
+      context.handle(
+        _mediaIdMeta,
+        mediaId.isAcceptableOrUnknown(data['media_id']!, _mediaIdMeta),
+      );
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('bucket')) {
+      context.handle(
+        _bucketMeta,
+        bucket.isAcceptableOrUnknown(data['bucket']!, _bucketMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bucketMeta);
+    }
+    if (data.containsKey('target_rel_path')) {
+      context.handle(
+        _targetRelPathMeta,
+        targetRelPath.isAcceptableOrUnknown(
+          data['target_rel_path']!,
+          _targetRelPathMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_targetRelPathMeta);
+    }
+    if (data.containsKey('original_rel_path')) {
+      context.handle(
+        _originalRelPathMeta,
+        originalRelPath.isAcceptableOrUnknown(
+          data['original_rel_path']!,
+          _originalRelPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('file_name')) {
+      context.handle(
+        _fileNameMeta,
+        fileName.isAcceptableOrUnknown(data['file_name']!, _fileNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileNameMeta);
+    }
+    if (data.containsKey('size_bytes')) {
+      context.handle(
+        _sizeBytesMeta,
+        sizeBytes.isAcceptableOrUnknown(data['size_bytes']!, _sizeBytesMeta),
+      );
+    }
+    if (data.containsKey('modified_at')) {
+      context.handle(
+        _modifiedAtMeta,
+        modifiedAt.isAcceptableOrUnknown(data['modified_at']!, _modifiedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modifiedAtMeta);
+    }
+    if (data.containsKey('scan_status')) {
+      context.handle(
+        _scanStatusMeta,
+        scanStatus.isAcceptableOrUnknown(data['scan_status']!, _scanStatusMeta),
+      );
+    }
+    if (data.containsKey('scan_error')) {
+      context.handle(
+        _scanErrorMeta,
+        scanError.isAcceptableOrUnknown(data['scan_error']!, _scanErrorMeta),
+      );
+    }
+    if (data.containsKey('sha256')) {
+      context.handle(
+        _sha256Meta,
+        sha256.isAcceptableOrUnknown(data['sha256']!, _sha256Meta),
+      );
+    }
+    if (data.containsKey('bytes_uploaded')) {
+      context.handle(
+        _bytesUploadedMeta,
+        bytesUploaded.isAcceptableOrUnknown(
+          data['bytes_uploaded']!,
+          _bytesUploadedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('attempts')) {
+      context.handle(
+        _attemptsMeta,
+        attempts.isAcceptableOrUnknown(data['attempts']!, _attemptsMeta),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {runId, assetId},
+  ];
+  @override
+  ExternalBackupItemRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ExternalBackupItemRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      runId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}run_id'],
+      )!,
+      assetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}asset_id'],
+      )!,
+      mediaId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}media_id'],
+      ),
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      bucket: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bucket'],
+      )!,
+      targetRelPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_rel_path'],
+      )!,
+      originalRelPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}original_rel_path'],
+      ),
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      sizeBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size_bytes'],
+      )!,
+      modifiedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}modified_at'],
+      )!,
+      scanStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}scan_status'],
+      ),
+      scanError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}scan_error'],
+      ),
+      sha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sha256'],
+      ),
+      bytesUploaded: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bytes_uploaded'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      attempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attempts'],
+      )!,
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ExternalBackupItemsTable createAlias(String alias) {
+    return $ExternalBackupItemsTable(attachedDatabase, alias);
+  }
+}
+
+class ExternalBackupItemRow extends DataClass
+    implements Insertable<ExternalBackupItemRow> {
+  final int id;
+  final String runId;
+  final String assetId;
+  final int? mediaId;
+  final String kind;
+  final String bucket;
+  final String targetRelPath;
+  final String? originalRelPath;
+  final String fileName;
+  final int sizeBytes;
+  final int modifiedAt;
+  final String? scanStatus;
+  final String? scanError;
+  final String? sha256;
+  final int bytesUploaded;
+  final String status;
+  final int attempts;
+  final String? lastError;
+  final int updatedAt;
+  const ExternalBackupItemRow({
+    required this.id,
+    required this.runId,
+    required this.assetId,
+    this.mediaId,
+    required this.kind,
+    required this.bucket,
+    required this.targetRelPath,
+    this.originalRelPath,
+    required this.fileName,
+    required this.sizeBytes,
+    required this.modifiedAt,
+    this.scanStatus,
+    this.scanError,
+    this.sha256,
+    required this.bytesUploaded,
+    required this.status,
+    required this.attempts,
+    this.lastError,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['run_id'] = Variable<String>(runId);
+    map['asset_id'] = Variable<String>(assetId);
+    if (!nullToAbsent || mediaId != null) {
+      map['media_id'] = Variable<int>(mediaId);
+    }
+    map['kind'] = Variable<String>(kind);
+    map['bucket'] = Variable<String>(bucket);
+    map['target_rel_path'] = Variable<String>(targetRelPath);
+    if (!nullToAbsent || originalRelPath != null) {
+      map['original_rel_path'] = Variable<String>(originalRelPath);
+    }
+    map['file_name'] = Variable<String>(fileName);
+    map['size_bytes'] = Variable<int>(sizeBytes);
+    map['modified_at'] = Variable<int>(modifiedAt);
+    if (!nullToAbsent || scanStatus != null) {
+      map['scan_status'] = Variable<String>(scanStatus);
+    }
+    if (!nullToAbsent || scanError != null) {
+      map['scan_error'] = Variable<String>(scanError);
+    }
+    if (!nullToAbsent || sha256 != null) {
+      map['sha256'] = Variable<String>(sha256);
+    }
+    map['bytes_uploaded'] = Variable<int>(bytesUploaded);
+    map['status'] = Variable<String>(status);
+    map['attempts'] = Variable<int>(attempts);
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    map['updated_at'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  ExternalBackupItemsCompanion toCompanion(bool nullToAbsent) {
+    return ExternalBackupItemsCompanion(
+      id: Value(id),
+      runId: Value(runId),
+      assetId: Value(assetId),
+      mediaId: mediaId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(mediaId),
+      kind: Value(kind),
+      bucket: Value(bucket),
+      targetRelPath: Value(targetRelPath),
+      originalRelPath: originalRelPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(originalRelPath),
+      fileName: Value(fileName),
+      sizeBytes: Value(sizeBytes),
+      modifiedAt: Value(modifiedAt),
+      scanStatus: scanStatus == null && nullToAbsent
+          ? const Value.absent()
+          : Value(scanStatus),
+      scanError: scanError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(scanError),
+      sha256: sha256 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sha256),
+      bytesUploaded: Value(bytesUploaded),
+      status: Value(status),
+      attempts: Value(attempts),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory ExternalBackupItemRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ExternalBackupItemRow(
+      id: serializer.fromJson<int>(json['id']),
+      runId: serializer.fromJson<String>(json['runId']),
+      assetId: serializer.fromJson<String>(json['assetId']),
+      mediaId: serializer.fromJson<int?>(json['mediaId']),
+      kind: serializer.fromJson<String>(json['kind']),
+      bucket: serializer.fromJson<String>(json['bucket']),
+      targetRelPath: serializer.fromJson<String>(json['targetRelPath']),
+      originalRelPath: serializer.fromJson<String?>(json['originalRelPath']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
+      modifiedAt: serializer.fromJson<int>(json['modifiedAt']),
+      scanStatus: serializer.fromJson<String?>(json['scanStatus']),
+      scanError: serializer.fromJson<String?>(json['scanError']),
+      sha256: serializer.fromJson<String?>(json['sha256']),
+      bytesUploaded: serializer.fromJson<int>(json['bytesUploaded']),
+      status: serializer.fromJson<String>(json['status']),
+      attempts: serializer.fromJson<int>(json['attempts']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'runId': serializer.toJson<String>(runId),
+      'assetId': serializer.toJson<String>(assetId),
+      'mediaId': serializer.toJson<int?>(mediaId),
+      'kind': serializer.toJson<String>(kind),
+      'bucket': serializer.toJson<String>(bucket),
+      'targetRelPath': serializer.toJson<String>(targetRelPath),
+      'originalRelPath': serializer.toJson<String?>(originalRelPath),
+      'fileName': serializer.toJson<String>(fileName),
+      'sizeBytes': serializer.toJson<int>(sizeBytes),
+      'modifiedAt': serializer.toJson<int>(modifiedAt),
+      'scanStatus': serializer.toJson<String?>(scanStatus),
+      'scanError': serializer.toJson<String?>(scanError),
+      'sha256': serializer.toJson<String?>(sha256),
+      'bytesUploaded': serializer.toJson<int>(bytesUploaded),
+      'status': serializer.toJson<String>(status),
+      'attempts': serializer.toJson<int>(attempts),
+      'lastError': serializer.toJson<String?>(lastError),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  ExternalBackupItemRow copyWith({
+    int? id,
+    String? runId,
+    String? assetId,
+    Value<int?> mediaId = const Value.absent(),
+    String? kind,
+    String? bucket,
+    String? targetRelPath,
+    Value<String?> originalRelPath = const Value.absent(),
+    String? fileName,
+    int? sizeBytes,
+    int? modifiedAt,
+    Value<String?> scanStatus = const Value.absent(),
+    Value<String?> scanError = const Value.absent(),
+    Value<String?> sha256 = const Value.absent(),
+    int? bytesUploaded,
+    String? status,
+    int? attempts,
+    Value<String?> lastError = const Value.absent(),
+    int? updatedAt,
+  }) => ExternalBackupItemRow(
+    id: id ?? this.id,
+    runId: runId ?? this.runId,
+    assetId: assetId ?? this.assetId,
+    mediaId: mediaId.present ? mediaId.value : this.mediaId,
+    kind: kind ?? this.kind,
+    bucket: bucket ?? this.bucket,
+    targetRelPath: targetRelPath ?? this.targetRelPath,
+    originalRelPath: originalRelPath.present
+        ? originalRelPath.value
+        : this.originalRelPath,
+    fileName: fileName ?? this.fileName,
+    sizeBytes: sizeBytes ?? this.sizeBytes,
+    modifiedAt: modifiedAt ?? this.modifiedAt,
+    scanStatus: scanStatus.present ? scanStatus.value : this.scanStatus,
+    scanError: scanError.present ? scanError.value : this.scanError,
+    sha256: sha256.present ? sha256.value : this.sha256,
+    bytesUploaded: bytesUploaded ?? this.bytesUploaded,
+    status: status ?? this.status,
+    attempts: attempts ?? this.attempts,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  ExternalBackupItemRow copyWithCompanion(ExternalBackupItemsCompanion data) {
+    return ExternalBackupItemRow(
+      id: data.id.present ? data.id.value : this.id,
+      runId: data.runId.present ? data.runId.value : this.runId,
+      assetId: data.assetId.present ? data.assetId.value : this.assetId,
+      mediaId: data.mediaId.present ? data.mediaId.value : this.mediaId,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      bucket: data.bucket.present ? data.bucket.value : this.bucket,
+      targetRelPath: data.targetRelPath.present
+          ? data.targetRelPath.value
+          : this.targetRelPath,
+      originalRelPath: data.originalRelPath.present
+          ? data.originalRelPath.value
+          : this.originalRelPath,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
+      modifiedAt: data.modifiedAt.present
+          ? data.modifiedAt.value
+          : this.modifiedAt,
+      scanStatus: data.scanStatus.present
+          ? data.scanStatus.value
+          : this.scanStatus,
+      scanError: data.scanError.present ? data.scanError.value : this.scanError,
+      sha256: data.sha256.present ? data.sha256.value : this.sha256,
+      bytesUploaded: data.bytesUploaded.present
+          ? data.bytesUploaded.value
+          : this.bytesUploaded,
+      status: data.status.present ? data.status.value : this.status,
+      attempts: data.attempts.present ? data.attempts.value : this.attempts,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExternalBackupItemRow(')
+          ..write('id: $id, ')
+          ..write('runId: $runId, ')
+          ..write('assetId: $assetId, ')
+          ..write('mediaId: $mediaId, ')
+          ..write('kind: $kind, ')
+          ..write('bucket: $bucket, ')
+          ..write('targetRelPath: $targetRelPath, ')
+          ..write('originalRelPath: $originalRelPath, ')
+          ..write('fileName: $fileName, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('modifiedAt: $modifiedAt, ')
+          ..write('scanStatus: $scanStatus, ')
+          ..write('scanError: $scanError, ')
+          ..write('sha256: $sha256, ')
+          ..write('bytesUploaded: $bytesUploaded, ')
+          ..write('status: $status, ')
+          ..write('attempts: $attempts, ')
+          ..write('lastError: $lastError, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    runId,
+    assetId,
+    mediaId,
+    kind,
+    bucket,
+    targetRelPath,
+    originalRelPath,
+    fileName,
+    sizeBytes,
+    modifiedAt,
+    scanStatus,
+    scanError,
+    sha256,
+    bytesUploaded,
+    status,
+    attempts,
+    lastError,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ExternalBackupItemRow &&
+          other.id == this.id &&
+          other.runId == this.runId &&
+          other.assetId == this.assetId &&
+          other.mediaId == this.mediaId &&
+          other.kind == this.kind &&
+          other.bucket == this.bucket &&
+          other.targetRelPath == this.targetRelPath &&
+          other.originalRelPath == this.originalRelPath &&
+          other.fileName == this.fileName &&
+          other.sizeBytes == this.sizeBytes &&
+          other.modifiedAt == this.modifiedAt &&
+          other.scanStatus == this.scanStatus &&
+          other.scanError == this.scanError &&
+          other.sha256 == this.sha256 &&
+          other.bytesUploaded == this.bytesUploaded &&
+          other.status == this.status &&
+          other.attempts == this.attempts &&
+          other.lastError == this.lastError &&
+          other.updatedAt == this.updatedAt);
+}
+
+class ExternalBackupItemsCompanion
+    extends UpdateCompanion<ExternalBackupItemRow> {
+  final Value<int> id;
+  final Value<String> runId;
+  final Value<String> assetId;
+  final Value<int?> mediaId;
+  final Value<String> kind;
+  final Value<String> bucket;
+  final Value<String> targetRelPath;
+  final Value<String?> originalRelPath;
+  final Value<String> fileName;
+  final Value<int> sizeBytes;
+  final Value<int> modifiedAt;
+  final Value<String?> scanStatus;
+  final Value<String?> scanError;
+  final Value<String?> sha256;
+  final Value<int> bytesUploaded;
+  final Value<String> status;
+  final Value<int> attempts;
+  final Value<String?> lastError;
+  final Value<int> updatedAt;
+  const ExternalBackupItemsCompanion({
+    this.id = const Value.absent(),
+    this.runId = const Value.absent(),
+    this.assetId = const Value.absent(),
+    this.mediaId = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.bucket = const Value.absent(),
+    this.targetRelPath = const Value.absent(),
+    this.originalRelPath = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.modifiedAt = const Value.absent(),
+    this.scanStatus = const Value.absent(),
+    this.scanError = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.bytesUploaded = const Value.absent(),
+    this.status = const Value.absent(),
+    this.attempts = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  ExternalBackupItemsCompanion.insert({
+    this.id = const Value.absent(),
+    required String runId,
+    required String assetId,
+    this.mediaId = const Value.absent(),
+    required String kind,
+    required String bucket,
+    required String targetRelPath,
+    this.originalRelPath = const Value.absent(),
+    required String fileName,
+    this.sizeBytes = const Value.absent(),
+    required int modifiedAt,
+    this.scanStatus = const Value.absent(),
+    this.scanError = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.bytesUploaded = const Value.absent(),
+    required String status,
+    this.attempts = const Value.absent(),
+    this.lastError = const Value.absent(),
+    required int updatedAt,
+  }) : runId = Value(runId),
+       assetId = Value(assetId),
+       kind = Value(kind),
+       bucket = Value(bucket),
+       targetRelPath = Value(targetRelPath),
+       fileName = Value(fileName),
+       modifiedAt = Value(modifiedAt),
+       status = Value(status),
+       updatedAt = Value(updatedAt);
+  static Insertable<ExternalBackupItemRow> custom({
+    Expression<int>? id,
+    Expression<String>? runId,
+    Expression<String>? assetId,
+    Expression<int>? mediaId,
+    Expression<String>? kind,
+    Expression<String>? bucket,
+    Expression<String>? targetRelPath,
+    Expression<String>? originalRelPath,
+    Expression<String>? fileName,
+    Expression<int>? sizeBytes,
+    Expression<int>? modifiedAt,
+    Expression<String>? scanStatus,
+    Expression<String>? scanError,
+    Expression<String>? sha256,
+    Expression<int>? bytesUploaded,
+    Expression<String>? status,
+    Expression<int>? attempts,
+    Expression<String>? lastError,
+    Expression<int>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (runId != null) 'run_id': runId,
+      if (assetId != null) 'asset_id': assetId,
+      if (mediaId != null) 'media_id': mediaId,
+      if (kind != null) 'kind': kind,
+      if (bucket != null) 'bucket': bucket,
+      if (targetRelPath != null) 'target_rel_path': targetRelPath,
+      if (originalRelPath != null) 'original_rel_path': originalRelPath,
+      if (fileName != null) 'file_name': fileName,
+      if (sizeBytes != null) 'size_bytes': sizeBytes,
+      if (modifiedAt != null) 'modified_at': modifiedAt,
+      if (scanStatus != null) 'scan_status': scanStatus,
+      if (scanError != null) 'scan_error': scanError,
+      if (sha256 != null) 'sha256': sha256,
+      if (bytesUploaded != null) 'bytes_uploaded': bytesUploaded,
+      if (status != null) 'status': status,
+      if (attempts != null) 'attempts': attempts,
+      if (lastError != null) 'last_error': lastError,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  ExternalBackupItemsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? runId,
+    Value<String>? assetId,
+    Value<int?>? mediaId,
+    Value<String>? kind,
+    Value<String>? bucket,
+    Value<String>? targetRelPath,
+    Value<String?>? originalRelPath,
+    Value<String>? fileName,
+    Value<int>? sizeBytes,
+    Value<int>? modifiedAt,
+    Value<String?>? scanStatus,
+    Value<String?>? scanError,
+    Value<String?>? sha256,
+    Value<int>? bytesUploaded,
+    Value<String>? status,
+    Value<int>? attempts,
+    Value<String?>? lastError,
+    Value<int>? updatedAt,
+  }) {
+    return ExternalBackupItemsCompanion(
+      id: id ?? this.id,
+      runId: runId ?? this.runId,
+      assetId: assetId ?? this.assetId,
+      mediaId: mediaId ?? this.mediaId,
+      kind: kind ?? this.kind,
+      bucket: bucket ?? this.bucket,
+      targetRelPath: targetRelPath ?? this.targetRelPath,
+      originalRelPath: originalRelPath ?? this.originalRelPath,
+      fileName: fileName ?? this.fileName,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      modifiedAt: modifiedAt ?? this.modifiedAt,
+      scanStatus: scanStatus ?? this.scanStatus,
+      scanError: scanError ?? this.scanError,
+      sha256: sha256 ?? this.sha256,
+      bytesUploaded: bytesUploaded ?? this.bytesUploaded,
+      status: status ?? this.status,
+      attempts: attempts ?? this.attempts,
+      lastError: lastError ?? this.lastError,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (runId.present) {
+      map['run_id'] = Variable<String>(runId.value);
+    }
+    if (assetId.present) {
+      map['asset_id'] = Variable<String>(assetId.value);
+    }
+    if (mediaId.present) {
+      map['media_id'] = Variable<int>(mediaId.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (bucket.present) {
+      map['bucket'] = Variable<String>(bucket.value);
+    }
+    if (targetRelPath.present) {
+      map['target_rel_path'] = Variable<String>(targetRelPath.value);
+    }
+    if (originalRelPath.present) {
+      map['original_rel_path'] = Variable<String>(originalRelPath.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (sizeBytes.present) {
+      map['size_bytes'] = Variable<int>(sizeBytes.value);
+    }
+    if (modifiedAt.present) {
+      map['modified_at'] = Variable<int>(modifiedAt.value);
+    }
+    if (scanStatus.present) {
+      map['scan_status'] = Variable<String>(scanStatus.value);
+    }
+    if (scanError.present) {
+      map['scan_error'] = Variable<String>(scanError.value);
+    }
+    if (sha256.present) {
+      map['sha256'] = Variable<String>(sha256.value);
+    }
+    if (bytesUploaded.present) {
+      map['bytes_uploaded'] = Variable<int>(bytesUploaded.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (attempts.present) {
+      map['attempts'] = Variable<int>(attempts.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExternalBackupItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('runId: $runId, ')
+          ..write('assetId: $assetId, ')
+          ..write('mediaId: $mediaId, ')
+          ..write('kind: $kind, ')
+          ..write('bucket: $bucket, ')
+          ..write('targetRelPath: $targetRelPath, ')
+          ..write('originalRelPath: $originalRelPath, ')
+          ..write('fileName: $fileName, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('modifiedAt: $modifiedAt, ')
+          ..write('scanStatus: $scanStatus, ')
+          ..write('scanError: $scanError, ')
+          ..write('sha256: $sha256, ')
+          ..write('bytesUploaded: $bytesUploaded, ')
+          ..write('status: $status, ')
+          ..write('attempts: $attempts, ')
+          ..write('lastError: $lastError, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -23831,6 +25811,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $FaceConfirmationsTable faceConfirmations =
       $FaceConfirmationsTable(this);
   late final $ReviewDoubtfulTable reviewDoubtful = $ReviewDoubtfulTable(this);
+  late final $ExternalBackupRunsTable externalBackupRuns =
+      $ExternalBackupRunsTable(this);
+  late final $ExternalBackupItemsTable externalBackupItems =
+      $ExternalBackupItemsTable(this);
   late final Index mediaScanStatus = Index(
     'media_scan_status',
     'CREATE INDEX media_scan_status ON media (scan_status)',
@@ -23996,6 +25980,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     bodyDistinct,
     faceConfirmations,
     reviewDoubtful,
+    externalBackupRuns,
+    externalBackupItems,
     mediaScanStatus,
     mediaAlbumLinksPerson,
     facesPersonId,
@@ -24453,6 +26439,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('review_doubtful', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'external_backup_runs',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('external_backup_items', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'media',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('external_backup_items', kind: UpdateKind.update)],
     ),
   ]);
 }
@@ -27632,6 +29632,30 @@ final class $$MediaTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<
+    $ExternalBackupItemsTable,
+    List<ExternalBackupItemRow>
+  >
+  _externalBackupItemsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.externalBackupItems,
+        aliasName: 'media__id__external_backup_items__media_id',
+      );
+
+  $$ExternalBackupItemsTableProcessedTableManager get externalBackupItemsRefs {
+    final manager = $$ExternalBackupItemsTableTableManager(
+      $_db,
+      $_db.externalBackupItems,
+    ).filter((f) => f.mediaId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _externalBackupItemsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$MediaTableFilterComposer extends Composer<_$AppDatabase, $MediaTable> {
@@ -27968,6 +29992,31 @@ class $$MediaTableFilterComposer extends Composer<_$AppDatabase, $MediaTable> {
           }) => $$PersonMediaMovesTableFilterComposer(
             $db: $db,
             $table: $db.personMediaMoves,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> externalBackupItemsRefs(
+    Expression<bool> Function($$ExternalBackupItemsTableFilterComposer f) f,
+  ) {
+    final $$ExternalBackupItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.externalBackupItems,
+      getReferencedColumn: (t) => t.mediaId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExternalBackupItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.externalBackupItems,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -28421,6 +30470,32 @@ class $$MediaTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> externalBackupItemsRefs<T extends Object>(
+    Expression<T> Function($$ExternalBackupItemsTableAnnotationComposer a) f,
+  ) {
+    final $$ExternalBackupItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.externalBackupItems,
+          getReferencedColumn: (t) => t.mediaId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ExternalBackupItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.externalBackupItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
 }
 
 class $$MediaTableTableManager
@@ -28446,6 +30521,7 @@ class $$MediaTableTableManager
             bool equipmentObjectsRefs,
             bool equipmentPhotosRefs,
             bool personMediaMovesRefs,
+            bool externalBackupItemsRefs,
           })
         > {
   $$MediaTableTableManager(_$AppDatabase db, $MediaTable table)
@@ -28574,6 +30650,7 @@ class $$MediaTableTableManager
                 equipmentObjectsRefs = false,
                 equipmentPhotosRefs = false,
                 personMediaMovesRefs = false,
+                externalBackupItemsRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -28587,6 +30664,7 @@ class $$MediaTableTableManager
                     if (equipmentObjectsRefs) db.equipmentObjects,
                     if (equipmentPhotosRefs) db.equipmentPhotos,
                     if (personMediaMovesRefs) db.personMediaMoves,
+                    if (externalBackupItemsRefs) db.externalBackupItems,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -28772,6 +30850,27 @@ class $$MediaTableTableManager
                               ),
                           typedResults: items,
                         ),
+                      if (externalBackupItemsRefs)
+                        await $_getPrefetchedData<
+                          MediaRow,
+                          $MediaTable,
+                          ExternalBackupItemRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$MediaTableReferences
+                              ._externalBackupItemsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$MediaTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).externalBackupItemsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.mediaId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -28802,6 +30901,7 @@ typedef $$MediaTableProcessedTableManager =
         bool equipmentObjectsRefs,
         bool equipmentPhotosRefs,
         bool personMediaMovesRefs,
+        bool externalBackupItemsRefs,
       })
     >;
 typedef $$MediaAlbumLinksTableCreateCompanionBuilder =
@@ -49079,6 +51179,1257 @@ typedef $$ReviewDoubtfulTableProcessedTableManager =
         bool suggestedPersonId,
       })
     >;
+typedef $$ExternalBackupRunsTableCreateCompanionBuilder =
+    ExternalBackupRunsCompanion Function({
+      required String id,
+      required String serverId,
+      Value<String?> pcRunId,
+      required String driveLetter,
+      required String driveLabel,
+      required String rootFolder,
+      required String status,
+      required bool includeDbBackup,
+      Value<bool> enumerated,
+      Value<bool> dbBackupUploaded,
+      Value<int> totalItems,
+      Value<int> totalBytes,
+      required int startedAt,
+      required int updatedAt,
+      Value<int?> finishedAt,
+      Value<String?> lastError,
+      Value<int> rowid,
+    });
+typedef $$ExternalBackupRunsTableUpdateCompanionBuilder =
+    ExternalBackupRunsCompanion Function({
+      Value<String> id,
+      Value<String> serverId,
+      Value<String?> pcRunId,
+      Value<String> driveLetter,
+      Value<String> driveLabel,
+      Value<String> rootFolder,
+      Value<String> status,
+      Value<bool> includeDbBackup,
+      Value<bool> enumerated,
+      Value<bool> dbBackupUploaded,
+      Value<int> totalItems,
+      Value<int> totalBytes,
+      Value<int> startedAt,
+      Value<int> updatedAt,
+      Value<int?> finishedAt,
+      Value<String?> lastError,
+      Value<int> rowid,
+    });
+
+final class $$ExternalBackupRunsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $ExternalBackupRunsTable,
+          ExternalBackupRunRow
+        > {
+  $$ExternalBackupRunsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MultiTypedResultKey<
+    $ExternalBackupItemsTable,
+    List<ExternalBackupItemRow>
+  >
+  _externalBackupItemsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.externalBackupItems,
+        aliasName: 'external_backup_runs__id__external_backup_items__run_id',
+      );
+
+  $$ExternalBackupItemsTableProcessedTableManager get externalBackupItemsRefs {
+    final manager = $$ExternalBackupItemsTableTableManager(
+      $_db,
+      $_db.externalBackupItems,
+    ).filter((f) => f.runId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _externalBackupItemsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$ExternalBackupRunsTableFilterComposer
+    extends Composer<_$AppDatabase, $ExternalBackupRunsTable> {
+  $$ExternalBackupRunsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pcRunId => $composableBuilder(
+    column: $table.pcRunId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get driveLetter => $composableBuilder(
+    column: $table.driveLetter,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get driveLabel => $composableBuilder(
+    column: $table.driveLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rootFolder => $composableBuilder(
+    column: $table.rootFolder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get includeDbBackup => $composableBuilder(
+    column: $table.includeDbBackup,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enumerated => $composableBuilder(
+    column: $table.enumerated,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get dbBackupUploaded => $composableBuilder(
+    column: $table.dbBackupUploaded,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalItems => $composableBuilder(
+    column: $table.totalItems,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> externalBackupItemsRefs(
+    Expression<bool> Function($$ExternalBackupItemsTableFilterComposer f) f,
+  ) {
+    final $$ExternalBackupItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.externalBackupItems,
+      getReferencedColumn: (t) => t.runId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExternalBackupItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.externalBackupItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$ExternalBackupRunsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ExternalBackupRunsTable> {
+  $$ExternalBackupRunsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pcRunId => $composableBuilder(
+    column: $table.pcRunId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get driveLetter => $composableBuilder(
+    column: $table.driveLetter,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get driveLabel => $composableBuilder(
+    column: $table.driveLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get rootFolder => $composableBuilder(
+    column: $table.rootFolder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get includeDbBackup => $composableBuilder(
+    column: $table.includeDbBackup,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enumerated => $composableBuilder(
+    column: $table.enumerated,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get dbBackupUploaded => $composableBuilder(
+    column: $table.dbBackupUploaded,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalItems => $composableBuilder(
+    column: $table.totalItems,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ExternalBackupRunsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ExternalBackupRunsTable> {
+  $$ExternalBackupRunsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get serverId =>
+      $composableBuilder(column: $table.serverId, builder: (column) => column);
+
+  GeneratedColumn<String> get pcRunId =>
+      $composableBuilder(column: $table.pcRunId, builder: (column) => column);
+
+  GeneratedColumn<String> get driveLetter => $composableBuilder(
+    column: $table.driveLetter,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get driveLabel => $composableBuilder(
+    column: $table.driveLabel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get rootFolder => $composableBuilder(
+    column: $table.rootFolder,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<bool> get includeDbBackup => $composableBuilder(
+    column: $table.includeDbBackup,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get enumerated => $composableBuilder(
+    column: $table.enumerated,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get dbBackupUploaded => $composableBuilder(
+    column: $table.dbBackupUploaded,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalItems => $composableBuilder(
+    column: $table.totalItems,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get finishedAt => $composableBuilder(
+    column: $table.finishedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  Expression<T> externalBackupItemsRefs<T extends Object>(
+    Expression<T> Function($$ExternalBackupItemsTableAnnotationComposer a) f,
+  ) {
+    final $$ExternalBackupItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.externalBackupItems,
+          getReferencedColumn: (t) => t.runId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ExternalBackupItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.externalBackupItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$ExternalBackupRunsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ExternalBackupRunsTable,
+          ExternalBackupRunRow,
+          $$ExternalBackupRunsTableFilterComposer,
+          $$ExternalBackupRunsTableOrderingComposer,
+          $$ExternalBackupRunsTableAnnotationComposer,
+          $$ExternalBackupRunsTableCreateCompanionBuilder,
+          $$ExternalBackupRunsTableUpdateCompanionBuilder,
+          (ExternalBackupRunRow, $$ExternalBackupRunsTableReferences),
+          ExternalBackupRunRow,
+          PrefetchHooks Function({bool externalBackupItemsRefs})
+        > {
+  $$ExternalBackupRunsTableTableManager(
+    _$AppDatabase db,
+    $ExternalBackupRunsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ExternalBackupRunsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ExternalBackupRunsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ExternalBackupRunsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> serverId = const Value.absent(),
+                Value<String?> pcRunId = const Value.absent(),
+                Value<String> driveLetter = const Value.absent(),
+                Value<String> driveLabel = const Value.absent(),
+                Value<String> rootFolder = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<bool> includeDbBackup = const Value.absent(),
+                Value<bool> enumerated = const Value.absent(),
+                Value<bool> dbBackupUploaded = const Value.absent(),
+                Value<int> totalItems = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<int> startedAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int?> finishedAt = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ExternalBackupRunsCompanion(
+                id: id,
+                serverId: serverId,
+                pcRunId: pcRunId,
+                driveLetter: driveLetter,
+                driveLabel: driveLabel,
+                rootFolder: rootFolder,
+                status: status,
+                includeDbBackup: includeDbBackup,
+                enumerated: enumerated,
+                dbBackupUploaded: dbBackupUploaded,
+                totalItems: totalItems,
+                totalBytes: totalBytes,
+                startedAt: startedAt,
+                updatedAt: updatedAt,
+                finishedAt: finishedAt,
+                lastError: lastError,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String serverId,
+                Value<String?> pcRunId = const Value.absent(),
+                required String driveLetter,
+                required String driveLabel,
+                required String rootFolder,
+                required String status,
+                required bool includeDbBackup,
+                Value<bool> enumerated = const Value.absent(),
+                Value<bool> dbBackupUploaded = const Value.absent(),
+                Value<int> totalItems = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                required int startedAt,
+                required int updatedAt,
+                Value<int?> finishedAt = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ExternalBackupRunsCompanion.insert(
+                id: id,
+                serverId: serverId,
+                pcRunId: pcRunId,
+                driveLetter: driveLetter,
+                driveLabel: driveLabel,
+                rootFolder: rootFolder,
+                status: status,
+                includeDbBackup: includeDbBackup,
+                enumerated: enumerated,
+                dbBackupUploaded: dbBackupUploaded,
+                totalItems: totalItems,
+                totalBytes: totalBytes,
+                startedAt: startedAt,
+                updatedAt: updatedAt,
+                finishedAt: finishedAt,
+                lastError: lastError,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ExternalBackupRunsTable, ExternalBackupRunRow>(
+                    table,
+                  ),
+                  $$ExternalBackupRunsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({externalBackupItemsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (externalBackupItemsRefs) db.externalBackupItems,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (externalBackupItemsRefs)
+                    await $_getPrefetchedData<
+                      ExternalBackupRunRow,
+                      $ExternalBackupRunsTable,
+                      ExternalBackupItemRow
+                    >(
+                      currentTable: table,
+                      referencedTable: $$ExternalBackupRunsTableReferences
+                          ._externalBackupItemsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$ExternalBackupRunsTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).externalBackupItemsRefs,
+                      referencedItemsForCurrentItem: (item, referencedItems) =>
+                          referencedItems.where((e) => e.runId == item.id),
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ExternalBackupRunsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ExternalBackupRunsTable,
+      ExternalBackupRunRow,
+      $$ExternalBackupRunsTableFilterComposer,
+      $$ExternalBackupRunsTableOrderingComposer,
+      $$ExternalBackupRunsTableAnnotationComposer,
+      $$ExternalBackupRunsTableCreateCompanionBuilder,
+      $$ExternalBackupRunsTableUpdateCompanionBuilder,
+      (ExternalBackupRunRow, $$ExternalBackupRunsTableReferences),
+      ExternalBackupRunRow,
+      PrefetchHooks Function({bool externalBackupItemsRefs})
+    >;
+typedef $$ExternalBackupItemsTableCreateCompanionBuilder =
+    ExternalBackupItemsCompanion Function({
+      Value<int> id,
+      required String runId,
+      required String assetId,
+      Value<int?> mediaId,
+      required String kind,
+      required String bucket,
+      required String targetRelPath,
+      Value<String?> originalRelPath,
+      required String fileName,
+      Value<int> sizeBytes,
+      required int modifiedAt,
+      Value<String?> scanStatus,
+      Value<String?> scanError,
+      Value<String?> sha256,
+      Value<int> bytesUploaded,
+      required String status,
+      Value<int> attempts,
+      Value<String?> lastError,
+      required int updatedAt,
+    });
+typedef $$ExternalBackupItemsTableUpdateCompanionBuilder =
+    ExternalBackupItemsCompanion Function({
+      Value<int> id,
+      Value<String> runId,
+      Value<String> assetId,
+      Value<int?> mediaId,
+      Value<String> kind,
+      Value<String> bucket,
+      Value<String> targetRelPath,
+      Value<String?> originalRelPath,
+      Value<String> fileName,
+      Value<int> sizeBytes,
+      Value<int> modifiedAt,
+      Value<String?> scanStatus,
+      Value<String?> scanError,
+      Value<String?> sha256,
+      Value<int> bytesUploaded,
+      Value<String> status,
+      Value<int> attempts,
+      Value<String?> lastError,
+      Value<int> updatedAt,
+    });
+
+final class $$ExternalBackupItemsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $ExternalBackupItemsTable,
+          ExternalBackupItemRow
+        > {
+  $$ExternalBackupItemsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $ExternalBackupRunsTable _runIdTable(_$AppDatabase db) => db
+      .externalBackupRuns
+      .createAlias('external_backup_items__run_id__external_backup_runs__id');
+
+  $$ExternalBackupRunsTableProcessedTableManager get runId {
+    final $_column = $_itemColumn<String>('run_id')!;
+
+    final manager = $$ExternalBackupRunsTableTableManager(
+      $_db,
+      $_db.externalBackupRuns,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_runIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $MediaTable _mediaIdTable(_$AppDatabase db) =>
+      db.media.createAlias('external_backup_items__media_id__media__id');
+
+  $$MediaTableProcessedTableManager? get mediaId {
+    final $_column = $_itemColumn<int>('media_id');
+    if ($_column == null) return null;
+    final manager = $$MediaTableTableManager(
+      $_db,
+      $_db.media,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_mediaIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ExternalBackupItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $ExternalBackupItemsTable> {
+  $$ExternalBackupItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get assetId => $composableBuilder(
+    column: $table.assetId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bucket => $composableBuilder(
+    column: $table.bucket,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetRelPath => $composableBuilder(
+    column: $table.targetRelPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get originalRelPath => $composableBuilder(
+    column: $table.originalRelPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get modifiedAt => $composableBuilder(
+    column: $table.modifiedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get scanStatus => $composableBuilder(
+    column: $table.scanStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get scanError => $composableBuilder(
+    column: $table.scanError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bytesUploaded => $composableBuilder(
+    column: $table.bytesUploaded,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get attempts => $composableBuilder(
+    column: $table.attempts,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ExternalBackupRunsTableFilterComposer get runId {
+    final $$ExternalBackupRunsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.runId,
+      referencedTable: $db.externalBackupRuns,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExternalBackupRunsTableFilterComposer(
+            $db: $db,
+            $table: $db.externalBackupRuns,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$MediaTableFilterComposer get mediaId {
+    final $$MediaTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.mediaId,
+      referencedTable: $db.media,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaTableFilterComposer(
+            $db: $db,
+            $table: $db.media,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ExternalBackupItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ExternalBackupItemsTable> {
+  $$ExternalBackupItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get assetId => $composableBuilder(
+    column: $table.assetId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bucket => $composableBuilder(
+    column: $table.bucket,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetRelPath => $composableBuilder(
+    column: $table.targetRelPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get originalRelPath => $composableBuilder(
+    column: $table.originalRelPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get modifiedAt => $composableBuilder(
+    column: $table.modifiedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get scanStatus => $composableBuilder(
+    column: $table.scanStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get scanError => $composableBuilder(
+    column: $table.scanError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bytesUploaded => $composableBuilder(
+    column: $table.bytesUploaded,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get attempts => $composableBuilder(
+    column: $table.attempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ExternalBackupRunsTableOrderingComposer get runId {
+    final $$ExternalBackupRunsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.runId,
+      referencedTable: $db.externalBackupRuns,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExternalBackupRunsTableOrderingComposer(
+            $db: $db,
+            $table: $db.externalBackupRuns,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$MediaTableOrderingComposer get mediaId {
+    final $$MediaTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.mediaId,
+      referencedTable: $db.media,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaTableOrderingComposer(
+            $db: $db,
+            $table: $db.media,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ExternalBackupItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ExternalBackupItemsTable> {
+  $$ExternalBackupItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get assetId =>
+      $composableBuilder(column: $table.assetId, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get bucket =>
+      $composableBuilder(column: $table.bucket, builder: (column) => column);
+
+  GeneratedColumn<String> get targetRelPath => $composableBuilder(
+    column: $table.targetRelPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get originalRelPath => $composableBuilder(
+    column: $table.originalRelPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get modifiedAt => $composableBuilder(
+    column: $table.modifiedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get scanStatus => $composableBuilder(
+    column: $table.scanStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get scanError =>
+      $composableBuilder(column: $table.scanError, builder: (column) => column);
+
+  GeneratedColumn<String> get sha256 =>
+      $composableBuilder(column: $table.sha256, builder: (column) => column);
+
+  GeneratedColumn<int> get bytesUploaded => $composableBuilder(
+    column: $table.bytesUploaded,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get attempts =>
+      $composableBuilder(column: $table.attempts, builder: (column) => column);
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  $$ExternalBackupRunsTableAnnotationComposer get runId {
+    final $$ExternalBackupRunsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.runId,
+          referencedTable: $db.externalBackupRuns,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ExternalBackupRunsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.externalBackupRuns,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
+  $$MediaTableAnnotationComposer get mediaId {
+    final $$MediaTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.mediaId,
+      referencedTable: $db.media,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaTableAnnotationComposer(
+            $db: $db,
+            $table: $db.media,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ExternalBackupItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ExternalBackupItemsTable,
+          ExternalBackupItemRow,
+          $$ExternalBackupItemsTableFilterComposer,
+          $$ExternalBackupItemsTableOrderingComposer,
+          $$ExternalBackupItemsTableAnnotationComposer,
+          $$ExternalBackupItemsTableCreateCompanionBuilder,
+          $$ExternalBackupItemsTableUpdateCompanionBuilder,
+          (ExternalBackupItemRow, $$ExternalBackupItemsTableReferences),
+          ExternalBackupItemRow,
+          PrefetchHooks Function({bool runId, bool mediaId})
+        > {
+  $$ExternalBackupItemsTableTableManager(
+    _$AppDatabase db,
+    $ExternalBackupItemsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ExternalBackupItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ExternalBackupItemsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ExternalBackupItemsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> runId = const Value.absent(),
+                Value<String> assetId = const Value.absent(),
+                Value<int?> mediaId = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> bucket = const Value.absent(),
+                Value<String> targetRelPath = const Value.absent(),
+                Value<String?> originalRelPath = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<int> modifiedAt = const Value.absent(),
+                Value<String?> scanStatus = const Value.absent(),
+                Value<String?> scanError = const Value.absent(),
+                Value<String?> sha256 = const Value.absent(),
+                Value<int> bytesUploaded = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> attempts = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+              }) => ExternalBackupItemsCompanion(
+                id: id,
+                runId: runId,
+                assetId: assetId,
+                mediaId: mediaId,
+                kind: kind,
+                bucket: bucket,
+                targetRelPath: targetRelPath,
+                originalRelPath: originalRelPath,
+                fileName: fileName,
+                sizeBytes: sizeBytes,
+                modifiedAt: modifiedAt,
+                scanStatus: scanStatus,
+                scanError: scanError,
+                sha256: sha256,
+                bytesUploaded: bytesUploaded,
+                status: status,
+                attempts: attempts,
+                lastError: lastError,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String runId,
+                required String assetId,
+                Value<int?> mediaId = const Value.absent(),
+                required String kind,
+                required String bucket,
+                required String targetRelPath,
+                Value<String?> originalRelPath = const Value.absent(),
+                required String fileName,
+                Value<int> sizeBytes = const Value.absent(),
+                required int modifiedAt,
+                Value<String?> scanStatus = const Value.absent(),
+                Value<String?> scanError = const Value.absent(),
+                Value<String?> sha256 = const Value.absent(),
+                Value<int> bytesUploaded = const Value.absent(),
+                required String status,
+                Value<int> attempts = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                required int updatedAt,
+              }) => ExternalBackupItemsCompanion.insert(
+                id: id,
+                runId: runId,
+                assetId: assetId,
+                mediaId: mediaId,
+                kind: kind,
+                bucket: bucket,
+                targetRelPath: targetRelPath,
+                originalRelPath: originalRelPath,
+                fileName: fileName,
+                sizeBytes: sizeBytes,
+                modifiedAt: modifiedAt,
+                scanStatus: scanStatus,
+                scanError: scanError,
+                sha256: sha256,
+                bytesUploaded: bytesUploaded,
+                status: status,
+                attempts: attempts,
+                lastError: lastError,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ExternalBackupItemsTable, ExternalBackupItemRow>(
+                    table,
+                  ),
+                  $$ExternalBackupItemsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({runId = false, mediaId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (runId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.runId,
+                                referencedTable:
+                                    $$ExternalBackupItemsTableReferences
+                                        ._runIdTable(db),
+                                referencedColumn:
+                                    $$ExternalBackupItemsTableReferences
+                                        ._runIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+                    if (mediaId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.mediaId,
+                                referencedTable:
+                                    $$ExternalBackupItemsTableReferences
+                                        ._mediaIdTable(db),
+                                referencedColumn:
+                                    $$ExternalBackupItemsTableReferences
+                                        ._mediaIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ExternalBackupItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ExternalBackupItemsTable,
+      ExternalBackupItemRow,
+      $$ExternalBackupItemsTableFilterComposer,
+      $$ExternalBackupItemsTableOrderingComposer,
+      $$ExternalBackupItemsTableAnnotationComposer,
+      $$ExternalBackupItemsTableCreateCompanionBuilder,
+      $$ExternalBackupItemsTableUpdateCompanionBuilder,
+      (ExternalBackupItemRow, $$ExternalBackupItemsTableReferences),
+      ExternalBackupItemRow,
+      PrefetchHooks Function({bool runId, bool mediaId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -49178,4 +52529,8 @@ class $AppDatabaseManager {
       $$FaceConfirmationsTableTableManager(_db, _db.faceConfirmations);
   $$ReviewDoubtfulTableTableManager get reviewDoubtful =>
       $$ReviewDoubtfulTableTableManager(_db, _db.reviewDoubtful);
+  $$ExternalBackupRunsTableTableManager get externalBackupRuns =>
+      $$ExternalBackupRunsTableTableManager(_db, _db.externalBackupRuns);
+  $$ExternalBackupItemsTableTableManager get externalBackupItems =>
+      $$ExternalBackupItemsTableTableManager(_db, _db.externalBackupItems);
 }

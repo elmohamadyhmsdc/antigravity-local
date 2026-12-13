@@ -1465,6 +1465,78 @@ def test_verified_person_skips_diversity_penalty_and_builds_richer_sub_protos():
     check(snap.models[7].verified is True, "verified flag must be parsed from JSON request")
 
 
+@test
+def test_graph_v2_assigns_all_mirror_and_collage_faces_while_separating_distinct_people():
+    rng = np.random.default_rng(123)
+    alice_v1, alice_v2 = _unit(rng), _unit(rng)
+    bob_v1, bob_v2 = _unit(rng), _unit(rng)
+    # Look-alike brother in same photo (~0.45 similarity to Alice, NOT same person)
+    sib_v1 = _with_cosine(alice_v1, rng, 0.45)
+    sib_v2 = _with_cosine(alice_v2, rng, 0.42)
+
+    alice_model = pl.PersonModel(
+        1, alice_v1, np.repeat(alice_v1[None, :], 6, axis=0), 6,
+        proto_v2=alice_v2, members_v2=np.repeat(alice_v2[None, :], 6, axis=0), verified=True,
+    )
+    bob_model = pl.PersonModel(
+        2, bob_v1, np.repeat(bob_v1[None, :], 6, axis=0), 6,
+        proto_v2=bob_v2, members_v2=np.repeat(bob_v2[None, :], 6, axis=0), verified=True,
+    )
+
+    # 1. Known person in a 4-panel collage + a mirror selfie with a sibling in another photo
+    pending = [
+        # 4-panel collage of Alice (all 4 share frame "collage:")
+        gc.PendingFace(10 + k, _with_cosine(alice_v1, rng, 0.88), 0.9, "collage:",
+                       embedding_v2=_with_cosine(alice_v2, rng, 0.90))
+        for k in range(4)
+    ] + [
+        # Mirror selfie of Alice (2 faces in "mirror:")
+        gc.PendingFace(20, _with_cosine(alice_v1, rng, 0.86), 0.9, "mirror:",
+                       embedding_v2=_with_cosine(alice_v2, rng, 0.88)),
+        gc.PendingFace(21, _with_cosine(alice_v1, rng, 0.85), 0.9, "mirror:",
+                       embedding_v2=_with_cosine(alice_v2, rng, 0.87)),
+        # Group photo: Alice + look-alike sibling (must NOT both assign to Alice!)
+        gc.PendingFace(30, _with_cosine(alice_v1, rng, 0.90), 0.9, "group:",
+                       embedding_v2=_with_cosine(alice_v2, rng, 0.92)),
+        gc.PendingFace(31, sib_v1, 0.9, "group:", embedding_v2=sib_v2),
+    ]
+    out = gc.plan(
+        gc.Snapshot(models={1: alice_model, 2: bob_model}, pending=pending, algorithm="graph_v2"),
+        "apply", ["match"], "auto",
+    )
+    assigned_alice = sorted(a.face_id for a in out.assignments if a.person_id == 1 and a.decision == "auto")
+    check(assigned_alice == [10, 11, 12, 13, 20, 21, 30],
+          f"all 4 collage panels + both mirror faces + group Alice must assign, sibling 31 must not: {out.assignments}")
+
+    # 2. Brand-new person seen in a 4-panel collage + 2 regular photos -> ONE cluster containing all 6 faces
+    carol_v1, carol_v2 = _unit(rng), _unit(rng)
+    new_pending = [
+        gc.PendingFace(100 + k, _with_cosine(carol_v1, rng, 0.88), 0.9, "c_collage:",
+                       embedding_v2=_with_cosine(carol_v2, rng, 0.90))
+        for k in range(4)
+    ] + [
+        gc.PendingFace(110, _with_cosine(carol_v1, rng, 0.87), 0.9, "c_solo1:",
+                       embedding_v2=_with_cosine(carol_v2, rng, 0.89)),
+        gc.PendingFace(111, _with_cosine(carol_v1, rng, 0.86), 0.9, "c_solo2:",
+                       embedding_v2=_with_cosine(carol_v2, rng, 0.88)),
+    ]
+    out_cluster = gc.plan(
+        gc.Snapshot(pending=new_pending, algorithm="graph_v2"),
+        "apply", ["cluster"], "auto",
+    )
+    check(len(out_cluster.groups) == 1 and sorted(out_cluster.groups[0].face_ids) == [100, 101, 102, 103, 110, 111],
+          f"all 4 collage panels + solo faces should form 1 cluster: {out_cluster.groups}")
+
+    # 3. Mirror/collage pairs must NOT poison negative_similarities in graph_v2 mode
+    e_new = pl.normalize_rows(np.stack([p.embedding for p in new_pending]))
+    e2_new = pl.normalize_rows(np.stack([p.embedding_v2 for p in new_pending]))
+    negs = gc.negative_similarities(
+        gc.Snapshot(pending=new_pending), e_new, [p.frame_key for p in new_pending],
+        e_v2=e2_new, allow_same_frame_repeats=True,
+    )
+    check(negs == [], f"same-person collage pairs must not be treated as negatives: {negs}")
+
+
 def main(argv):
     pattern = argv[0] if argv else ""
     selected = [t for t in _TESTS if pattern in t.__name__]

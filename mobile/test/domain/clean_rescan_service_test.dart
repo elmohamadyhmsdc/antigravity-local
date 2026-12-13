@@ -352,4 +352,55 @@ void main() {
       expect(files.resolve('avatar_seed/$aliceId.jpg').existsSync(), isFalse);
     },
   );
+
+  test(
+    'applyAnchorsForMedia never overwrites a face-linked body with a conflicting person anchor',
+    () async {
+      final alice = await seedPerson(db, name: 'Alice');
+      final bob = await seedPerson(db, name: 'Bob');
+      final photoId = await seedMedia(db, asset: 'conflict-asset');
+      final photoRow = await (db.select(
+        db.media,
+      )..where((m) => m.id.equals(photoId))).getSingle();
+
+      // Saved stale manual body anchor pointing to Bob at the body's location.
+      await db.putSetting(
+        CleanRescanService.anchorsKey,
+        '{"conflict-asset":[{"personId":$bob,"kind":"person","part":"body","x":0.1,"y":0.1,"w":0.8,"h":0.8}]}',
+      );
+
+      // Fresh rescan paired the body to Alice's face.
+      final aliceFace = await seedFace(
+        db,
+        mediaId: photoId,
+        personId: alice,
+        x: 0.35,
+        y: 0.12,
+        w: 0.2,
+        h: 0.2,
+      );
+      final bodyId = await seedBody(
+        db,
+        mediaId: photoId,
+        faceId: aliceFace,
+        x: 0.1,
+        y: 0.1,
+        w: 0.8,
+        h: 0.8,
+      );
+
+      final applied = await CleanRescanService.applyAnchorsForMedia(
+        db,
+        photoRow,
+        now: 3000,
+      );
+      expect(applied, 0);
+      final bodyRow = await (db.select(
+        db.bodies,
+      )..where((b) => b.id.equals(bodyId))).getSingle();
+      expect(bodyRow.faceId, aliceFace);
+      expect(bodyRow.personId, isNull);
+      expect(bodyRow.linkMethod, isNull);
+    },
+  );
 }

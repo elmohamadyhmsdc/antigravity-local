@@ -80,6 +80,8 @@ class BodyFaceLinks {
         )
       ), isolated AS (
         SELECT o.media_id, o.frame_number,
+          MAX(COALESCE(NULLIF(m.width, 0), 1)) AS mw,
+          MAX(COALESCE(NULLIF(m.height, 0), 1)) AS mh,
           MAX(CASE WHEN o.part = 'f' THEN o.ref_id END) AS face_id,
           MAX(CASE WHEN o.part = 'f' THEN o.x END) AS fx,
           MAX(CASE WHEN o.part = 'f' THEN o.y END) AS fy,
@@ -106,13 +108,24 @@ class BodyFaceLinks {
           AND b.hidden = 0 AND b.ownership IS NULL AND b.link_method IS NOT 'manual'
           AND f.hidden = 0 AND f.ownership IS NULL
           AND i.bw > 0 AND i.bh > 0 AND i.fw > 0 AND i.fh > 0
-          AND i.fw BETWEEN .10 * i.bw AND .85 * i.bw
-          AND i.fh <= .55 * i.bh
-          AND i.fx + i.fw / 2 BETWEEN i.bx + .12 * i.bw AND i.bx + .88 * i.bw
-          AND i.fy + i.fh / 2 BETWEEN i.by AND i.by + .36 * i.bh
+          AND i.fw BETWEEN .08 * i.bw AND .95 * i.bw
+          AND i.fh <= .75 * i.bh
+          AND i.fx + i.fw / 2 BETWEEN i.bx AND i.bx + i.bw
+          AND i.fy + i.fh / 2 BETWEEN i.by AND i.by + i.bh
+          AND (
+            i.fy + i.fh / 2 <= i.by + .50 * i.bh
+            OR i.bw * i.mw >= .80 * i.bh * i.mh
+            OR (i.media_id IS b.media_id AND i.frame_number IS b.frame_number AND EXISTS (
+              SELECT 1 FROM json_each(CASE WHEN json_valid(b.kpts) THEN b.kpts ELSE '[]' END) k
+              WHERE k.type = 'array' AND CAST(k.key AS INTEGER) BETWEEN 0 AND 4
+                AND json_extract(k.value, '$[2]') >= .35
+                AND json_extract(k.value, '$[0]') BETWEEN i.fx - .25 * i.fw AND i.fx + 1.25 * i.fw
+                AND json_extract(k.value, '$[1]') BETWEEN i.fy - .25 * i.fh AND i.fy + 1.25 * i.fh
+            ))
+          )
           AND MAX(0, MIN(i.fx + i.fw, i.bx + i.bw) - MAX(i.fx, i.bx))
             * MAX(0, MIN(i.fy + i.fh, i.by + i.bh) - MAX(i.fy, i.by))
-            >= .75 * i.fw * i.fh
+            >= .60 * i.fw * i.fh
           AND (i.media_id IS NOT b.media_id OR i.frame_number IS NOT b.frame_number
             OR NOT EXISTS (
               SELECT COUNT(*) FROM json_each(CASE WHEN json_valid(b.kpts) THEN b.kpts ELSE '[]' END) k

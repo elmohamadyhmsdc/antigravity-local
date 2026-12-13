@@ -406,7 +406,7 @@ void main() {
         (info.people, info.faces, info.photos, info.cropCount),
         (3, 4, 3, 4),
       );
-      expect(info.schemaVersion, AppDatabase.currentSchemaVersion);
+      expect(info.schemaVersion, backupSchemaVersion);
       expect(info.createdAt, isNotNull);
 
       final restored = await b.backup.restore(file);

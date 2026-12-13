@@ -10927,6 +10927,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Magic Organize'**
   String get queueTaskMagicOrganize;
+
+  /// No description provided for @externalBackupEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up all media to PC or external drive'**
+  String get externalBackupEntry;
+
+  /// No description provided for @externalBackupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'External drive backup'**
+  String get externalBackupTitle;
+
+  /// No description provided for @externalBackupPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing media'**
+  String get externalBackupPreparing;
+
+  /// No description provided for @externalBackupOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your paired PC to start or resume a backup.'**
+  String get externalBackupOffline;
+
+  /// No description provided for @externalBackupWrongPc.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to the PC used for this backup to resume it.'**
+  String get externalBackupWrongPc;
+
+  /// No description provided for @externalBackupDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'PC destination'**
+  String get externalBackupDestination;
+
+  /// No description provided for @externalBackupRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh drives'**
+  String get externalBackupRefresh;
+
+  /// No description provided for @externalBackupNoDrives.
+  ///
+  /// In en, this message translates to:
+  /// **'No available drives on the PC.'**
+  String get externalBackupNoDrives;
+
+  /// No description provided for @externalBackupRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup folder name'**
+  String get externalBackupRoot;
+
+  /// No description provided for @externalBackupInvalidRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid Windows folder name.'**
+  String get externalBackupInvalidRoot;
+
+  /// No description provided for @externalBackupDatabase.
+  ///
+  /// In en, this message translates to:
+  /// **'Also save library database (.agbackup)'**
+  String get externalBackupDatabase;
+
+  /// No description provided for @externalBackupDatabaseDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Saves an unencrypted archive of the library database and crops.'**
+  String get externalBackupDatabaseDetail;
+
+  /// No description provided for @externalBackupSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'System drive'**
+  String get externalBackupSystem;
+
+  /// No description provided for @externalBackupExisting.
+  ///
+  /// In en, this message translates to:
+  /// **'Existing backup'**
+  String get externalBackupExisting;
+
+  /// No description provided for @externalBackupFat32.
+  ///
+  /// In en, this message translates to:
+  /// **'FAT32 files must be smaller than 4 GiB.'**
+  String get externalBackupFat32;
+
+  /// No description provided for @externalBackupStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start backup'**
+  String get externalBackupStart;
+
+  /// No description provided for @externalBackupPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause backup'**
+  String get externalBackupPause;
+
+  /// No description provided for @externalBackupResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume backup'**
+  String get externalBackupResume;
+
+  /// No description provided for @externalBackupRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup in progress'**
+  String get externalBackupRunning;
+
+  /// No description provided for @externalBackupPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup paused'**
+  String get externalBackupPaused;
+
+  /// No description provided for @externalBackupFinished.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup finished'**
+  String get externalBackupFinished;
+
+  /// No description provided for @externalBackupFinishedErrors.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup finished with issues'**
+  String get externalBackupFinishedErrors;
+
+  /// No description provided for @externalBackupProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{processed} of {total} files processed'**
+  String externalBackupProgress(int processed, int total);
+
+  /// No description provided for @externalBackupSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'{free} free of {total}'**
+  String externalBackupSpace(String free, String total);
+
+  /// No description provided for @externalBackupBytes.
+  ///
+  /// In en, this message translates to:
+  /// **'{bytes} transferred'**
+  String externalBackupBytes(String bytes);
+
+  /// No description provided for @externalBackupSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'{speed}/s'**
+  String externalBackupSpeed(String speed);
+
+  /// No description provided for @externalBackupVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Backed up'**
+  String get externalBackupVerified;
+
+  /// No description provided for @externalBackupSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Already on drive'**
+  String get externalBackupSkipped;
+
+  /// No description provided for @externalBackupRelocated.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved on drive'**
+  String get externalBackupRelocated;
+
+  /// No description provided for @externalBackupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get externalBackupFailed;
+
+  /// No description provided for @externalBackupUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unreadable'**
+  String get externalBackupUnreadable;
+
+  /// No description provided for @externalBackupRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry failed ({count})'**
+  String externalBackupRetry(int count);
+
+  /// No description provided for @externalBackupNoDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'No items in this category.'**
+  String get externalBackupNoDetails;
 }
 
 class _AppLocalizationsDelegate

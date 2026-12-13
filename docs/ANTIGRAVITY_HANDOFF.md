@@ -1,5 +1,125 @@
 # Antigravity handoff — 2026-10-19
 
+## Body Accuracy, Single-Person Cross-Attribution & Mirror/Collage Face Fixes — 2026-12-13
+
+- **User report:** After the 2026-12-12 upgrades and a Clean Rescan From Scratch, face accuracy was good, but body accuracy remained poor: overlapping bodies still merged/mixed into each other, single-person photos frequently got Face = Person A while Body = Person B, and photos with multiple faces of the same person (mirror reflections or 4-panel collages) only grouped one face per photo.
+- **Root causes fixed (uncommitted on `main`; Drift schema stays v25; OpenAPI 100% backward-compatible; golden fixtures preserved; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, live server, and phone/APK untouched):**
+  1. **`YOLO11l-seg` was completely disabled on all real photos:** `ScanEngine` sends `detect_characters=true, faceless_characters=false` on every photo whenever HumanArt is installed, and `analysis.py` checked `if want_characters: prefer_seg=False` — forcing `yolox_m_humanart.onnx` (`Body.mask = None`) on every real photo so RMBG outlines bled across overlapping people and DINOv2 patches included neighbors/background.
+     - `the app/analysis.py`: only sets `prefer_seg=False` when `use_humanart = want_characters and (illustrated_source or bool(anime_faces) or any(k == "character" for k, _, _ in overrides))`; passes `prefer_seg=not use_humanart` to both `body.analyze(...)` and `body.recover_for_faces(...)`.
+     - `the app/body_detector.py`: added `prefer_seg: bool = True` to `BodyAnalyzer.recover_for_faces(...)`; made `_merge_person_indices(..., masks=...)` mask-aware (`_mask_containment`) so a distinct foreground person inside a wider background bbox is not collapsed when instance masks disagree (`< 0.50` foreground overlap).
+     - `the app/sensitive_detection.py`: upgraded `assign_regions_to_bodies(...)` to use `Body.mask` / `mask_origin` pixel coverage (`_mask_coverage`) when disambiguating overlapping/hugging bodies, plus a single-body bent/lying torso fallback (`_plausible_on_single_body_fallback`) so lone bent/lying bodies keep their exposed regions instead of dropping them.
+  2. **Single-person photo getting Face = Person A and Body = Person B:**
+     - `the app/person_linking.py` (`face_body_score`): added lying/horizontal/square box support (`bw >= 0.85 * bh` edge-proximity vertical score) and pose-confirmed head override (`kp >= 0.60` floors geometric vertical score to `0.75`) while keeping the confident-neighbour-head contradiction veto (`0.0`) intact.
+     - `the app/mobile_api/engines.py` (`_sensitive_for`): skips synthesizing a duplicate `partial` body for unassigned regions whose centre already lies inside an existing body bbox; when a lone synthetic `partial` body is created on a 0-YOLO-body single-face close-up photo, pairs it with that lone passing face in `res.pairs` when adjacent/overlapping.
+     - `mobile/lib/domain/scan/body_face_links.dart` (`repairIsolated`): expanded single-face + single-body repair geometry to handle lying/horizontal (`bw * mw >= 0.80 * bh * mh`), close-up, and pose-confirmed heads (still respecting keypoint contradiction guards and frame-matched `b.kpts`).
+     - `mobile/lib/domain/grouping/grouping_runner.dart`: runs `BodyFaceLinks.repairIsolated` on regular `full` passes (not only `repair`/`rebuild`), and re-runs `relinkBodies()` + `VerifiedBodyMatcher.applyAutoLinks()` after round-3 review auto-assignments on `full` passes too.
+     - `mobile/lib/domain/grouping/plan_applier.dart` (`applyBodyPlan`): enforces `NOT bodySharesFrameWithPerson('?4', '?1')` for ALL auto-linked body methods (including `weak_face`), and blocks auto-linking a faceless body when an unpaired visible face overlaps it or it is the sole visible body in a frame with an unpaired visible face.
+     - `mobile/lib/domain/scan/clean_rescan_service.dart` (`applyAnchorsForMedia`): refuses to overwrite a body whose `face_id` already belongs to a different person with a stale `manual` body anchor.
+  3. **Body matcher precision & frame-subject safety (`mobile/lib/domain/grouping/verified_body_matcher.dart`):**
+     - Added per-candidate SQL guards `has_unpaired_face`, `has_overlapping_unpaired_face`, and `is_sole_body_with_face`: skips candidates completely when sole body in a face-bearing frame or overlapped by an unpaired face, and blocks auto-linking & strong suggestions whenever any unpaired visible face exists in the frame.
+     - Removed free vacuous margin when `hasRivalVisual == false` / `hasRivalOsnet == false` (demands higher absolute floors `0.88` vs `0.84` / `0.85` with rival), tightened DINOv2 `_scorePatch` weighting (`0.35/0.40/0.25` and `0.50/0.50`), tightened skin-tone veto (`15.0`, and `<= 11.0` for timestamp-only sessions), tightened `sameSession` / `possible` / `isStrongSuggestion` thresholds, and added `AND NOT bodySharesFrameWithPerson(...)` to both `applyAutoLinks()` and `publishSuggestions()` SQL.
+  4. **Mirror reflections & 4-panel collages (same person appearing multiple times in one photo):**
+     - `the app/person_linking.py`: added high-confidence repeat-identity check (`_same_frame_identity_match`, cosine `>= 0.58` for faces with dual-GlintR100 agreement when present, `0.86` for characters) scoped to `allow_same_frame_repeats=True` (`graph_v2` mode, leaving `legacy` and golden fixtures byte-identical): allows multiple matching faces of the same person in `match_faces`, skips false look-alike penalties in `_observation_penalties`, and preserves/re-attaches/merges same-person repeat faces in `_finalize_clusters` / `graph_cluster_faces` / `_merge_alike_groups` while still strictly separating distinct people and look-alikes.
+     - `the app/grouping_core.py`: `negative_similarities(..., allow_same_frame_repeats=use_graph_v2)` no longer treats unmistakable mirror/collage same-person pairs as known-different negatives that poison `auto_params` to maximum strictness; `plan()` enables `allow_same_frame_repeats=use_graph_v2` in `match_faces`.
+     - `mobile/lib/domain/grouping/plan_applier.dart`: `applyFacePlan` and `_groupHasConflict` allow same-frame repeated faces of the same person when direct embedding similarity passes `_sameFrameRepeatMatch` (`>= 0.58` in `embedding` and `glint_embedding` when both present; `>= 0.86` for characters), while keeping distinct same-frame faces strictly blocked.
+  5. **Smart Body Refresh (Photos only) shortcut (no schema bump, stays v25):**
+     - `mobile/lib/data/repositories/identity_rescan.dart`: added `_smartBodyRefreshSql`, `countSmartBodyRefreshPhotos()`, `queueSmartBodyRefresh()` (`_libraryKey = 'queued_bodies'`), and `activateNext()` handling to rescan ONLY real non-illustrated, non-AI `done` photos that have `>= 2` visible person bodies, an exposed person body (`chest_embedding`/`buttocks_embedding`), a `partial` body, or an unpaired body (`face_id IS NULL`) in a photo with a visible face — skipping all videos, anime/illustrated images, and clean single-body clothed photos.
+     - `mobile/lib/domain/scan/scan_engine.dart` (`queueSmartBodyRefresh`) & `mobile/lib/features/scan/scan_progress_card.dart` (`startScan(..., smartBodyRefresh: true)`): wires the targeted queue into the existing crash-safe resumable `IdentityRescan` loop + automatic post-scan `GroupingRunner.repairLibrary()`.
+     - `mobile/lib/features/settings/sections/maintenance_section.dart`: added **Smart body refresh (photos only)** (`Key('settings-smart-body-refresh')`) in the **Fix grouping** sheet with a pre-run confirmation dialog showing the exact targeted photo count.
+     - `mobile/test/data/smart_body_refresh_test.dart` (new): verifies all 4 targeted photo cases are queued/reset to `pending` while clean single-body photos, videos, and anime/illustrated photos stay untouched (`done`).
+- **Regression tests added:**
+  - `the app/test_body_accuracy_upgrades.py` (+5 tests: `YOLO11l-seg` selection on real vs illustrated photos, mask-aware `_merge_person_indices`, mask-guided `assign_regions_to_bodies`, lying/bent `face_body_score`, `_sensitive_for` duplicate suppression & lone close-up pairing).
+  - `the app/test_grouping_core.py` (+1 test: `graph_v2` 4-panel collage + mirror selfie matching/clustering + distinct sibling separation + `negative_similarities` protection).
+  - `mobile/test/domain/verified_body_matcher_test.dart` (+2 tests: single-person Face=A / Body never steals to Person B; no-rival borderline similarity blocked).
+  - `mobile/test/data/grouping_guards_test.dart` (+3 tests: mirror/4-panel collage face apply + group auto-create; `applyBodyPlan` sole-body protection; `BodyFaceLinks.repairIsolated` lying horizontal repair) + optional `x/y/w/h` params on `seedBody` in `mobile/test/support/seed.dart`.
+  - `mobile/test/domain/clean_rescan_service_test.dart` (+1 test: stale manual body anchor never overwrites a face-linked body of another person).
+- **Verification actually run (2026-12-13, authorized in active session):**
+  - **Models verified on disk (`download_accuracy_models.py --status`):** all 4 upgraded ONNX models (`yolo11l-seg.onnx` 110.9 MB, `rtmpose_l_body7.onnx` 111.1 MB, `dinov2_vits14_reg4.onnx` 86.7 MB, `anime_head_detect.onnx` 44.6 MB) plus all 4 baselines (`yolox_m_humanart.onnx`, `rtmpose_m_body7.onnx`, `dinov2_vits14.onnx`, `anime_face_detect.onnx`) confirmed `[INSTALLED]`.
+  - **PC Python (`the app\venv\Scripts\python.exe`):**
+    - `py_compile` across `analysis.py`, `body_detector.py`, `sensitive_detection.py`, `person_linking.py`, `grouping_core.py`, `mobile_api/engines.py`, `test_body_accuracy_upgrades.py`, `test_grouping_core.py`: **passed** (exit 0).
+    - `unittest -v test_body_accuracy_upgrades test_body_association test_face_accuracy_upgrades test_anime_accuracy_upgrades`: **30/30 passed** (`OK`, 11.18s).
+    - `test_analysis.py`: **11/11 passed**.
+    - `test_grouping_core.py`: **all passed** (exit 0, including `test_graph_v2_assigns_all_mirror_and_collage_faces_while_separating_distinct_people` and byte-identical golden fixture regeneration).
+    - `mobile_api/contract/validate_contract.py`: **`all contract checks passed`** (exit 0).
+    - `test_mobile_api_contract.py`: **37/37 passed** (exit 0).
+    - `test_character_detection.py`: **45/45 passed** (`OK`, 8.10s).
+  - **Mobile Flutter (`D:\AndroidScan\gallary\mobile`):**
+    - `flutter analyze --no-pub`: **`No issues found! (ran in 5.2s)`** (fixed one test-only DTO name `BodyLink` -> `BodyLinkPlan` in `grouping_guards_test.dart`).
+    - `flutter test --no-pub -j 2 test/domain/verified_body_matcher_test.dart test/data/grouping_guards_test.dart test/domain/clean_rescan_service_test.dart`: **42/42 passed** (`+42: All tests passed!`).
+    - `flutter test --no-pub -j 2 test/data/grouping_test.dart test/data/grouping_binary_f16_test.dart test/domain/grouping_runner_test.dart test/domain/character_detection_test.dart test/domain/character_parity_test.dart test/domain/corrections/body_link_guard_test.dart test/domain/face_corrections_test.dart test/domain/drawn_face_sweep_test.dart`: **82/82 passed** (`+82: All tests passed!`).
+    - `flutter analyze --no-pub` (post Smart Body Refresh): **`No issues found! (ran in 11.3s)`**.
+    - `flutter test --no-pub -j 2 test/data/smart_body_refresh_test.dart test/domain/grouping_runner_test.dart`: **27/27 passed** (`+27: All tests passed!`).
+  - **Untested / remaining:** Live PC server restart, Android APK rebuild/install, and real-library end-to-end scan/grouping accuracy on the phone have not been run yet. All previously recorded baseline states (including the 7 existing Restyle CPU test failures in `test_undress.py` and SDXL FP16 offline loading only) remain unchanged.
+  - **Deployment note:** Restart the PC Mobile API server and rebuild/install the Android APK. Then open **Settings → Fix grouping → Smart body refresh (photos only)** to rescan only multi-body, exposed, partial, and unpaired-body real photos with `YOLO11l-seg` masks (skipping all videos & anime) and automatically run a full regroup (fixing mirror/collage faces and body links library-wide without a 14–20h full Clean Rescan).
+
+## External Drive Media Backup review fixes — 2026-12-13
+
+- Windows drive discovery and destination resolution accept existing paths with different casing. The path guard still checks containment and rejects traversal, symbolic links and junctions. A temporary Windows junction exercised the guard directly.
+- The backup ledger waits up to 60 seconds on SQLite locks and returns retryable `503 backup_busy` on contention. Relocation and deduplication hash and copy files outside SQLite write transactions. A per-root lock in the PC process coordinates those media operations with upload commits. The OpenAPI descriptions now include `backup_busy`.
+- Media with a successful scan and missing dimensions follows its usual People, Characters or Unassigned routing. Unscanned media with missing dimensions still goes to Unreadable Media.
+- Chunk uploads retry transient connection errors and `backup_busy` up to three times per chunk, with delays of 2, 5 and 10 seconds. The uploader honors Pause during the delay and resumes from the PC's reported offset. Known-size files are planned in batches of up to 32. Reused and relocated files skip device opens, and pending files are replanned if their actual size differs.
+- Finalization writes compact `manifest.json` and keeps `unreadable_report.json` indented.
+
+The regressions reproduced the path-comparison failure, SQLite contention and lock scope, indented manifest, zero-dimension routing, dropped chunk, and single-item planning before the fixes. The Windows casing test used a case-sensitive comparison of the requested and canonical spellings to reproduce the failure on this Python version.
+
+| Command | Result |
+| --- | --- |
+| `python -m py_compile "the app/mobile_api/backup_drives.py" "the app/mobile_api/backup_store.py" "the app/mobile_api/routes_backup.py" "the app/test_external_backup.py"` | Exit 0, no output. |
+| `python -m unittest -v test_external_backup` | `Ran 13 tests in 2.632s`, `OK`. Starlette emitted its TestClient `httpx` deprecation warning. |
+| `python "D:\AndroidScan\gallary\the app\mobile_api\contract\validate_contract.py"` | `all contract checks passed` (142 PASS lines). |
+| `python "D:\AndroidScan\gallary\the app\test_mobile_api_contract.py"` | `37/37 passed`. |
+| `flutter analyze --no-pub` | `No issues found! (ran in 6.0s)`. |
+| `flutter test --no-pub -j 2 test/data/app_database_test.dart test/domain/backup_folder_router_test.dart test/data/external_backup_api_test.dart test/domain/external_backup_engine_test.dart test/features/external_backup_screen_test.dart` | `00:07 +51: All tests passed!`. |
+
+The checks used local fixtures and temporary directories. Physical drive behavior, the running PC server and phone/APK were outside verification.
+
+## External Drive Media Backup implementation (Option 2) - 2026-12-12
+
+- The authenticated PC API discovers Windows destinations and writes originals directly to the selected drive. The per-drive SQLite WAL ledger records plans, verified media, unreadable items, and resumable staging offsets. Verified media can relocate on the drive when its folder changes. Finalization writes the manifest and unreadable report.
+- The mobile client adds the non-destructive v24 to v25 migration, full MediaStore photo and video enumeration, Option 2 folder routing, 4 MiB resumable transfers, pause and retry, and the External drive backup screen. Foreground work uses at most two small transfers or a single transfer above 50 MiB.
+- The portable archive stays at schema v24. External backup tracking stays outside the archive. The optional companion .agbackup uses the existing portable exporter and is unencrypted at the destination.
+
+### Isolated verification
+
+Python used `D:\AndroidScan\gallary\the app\venv\Scripts\python.exe` with `PYTHONPATH=D:\AndroidScan\gallary\the app`.
+
+| Command | Result |
+| --- | --- |
+| `python -m py_compile "the app/mobile_api/backup_drives.py" "the app/mobile_api/backup_store.py" "the app/mobile_api/routes_backup.py" "the app/mobile_api/app.py" "the app/test_external_backup.py"` | Exit 0, all five files compiled. |
+| `python -m unittest -v test_external_backup` | `Ran 8 tests in 3.741s`, `OK`. |
+| `python "D:\AndroidScan\gallary\the app\mobile_api\contract\validate_contract.py"` | `all contract checks passed`, 142 PASS lines, 98 distinct references, 96 schemas, 74 fixtures. |
+| `python "D:\AndroidScan\gallary\the app\test_mobile_api_contract.py"` | `37/37 passed`. |
+
+Flutter commands ran in `D:\AndroidScan\gallary\mobile`.
+
+| Command | Result |
+| --- | --- |
+| `dart run build_runner build --delete-conflicting-outputs` | Exit 0, `Built with build_runner/aot in 16s; wrote 683 outputs.` The installed runner ignored the removed flag and reported an analyzer language-version warning. |
+| `flutter gen-l10n` | Exit 0, used the existing `l10n.yaml` options. |
+| `flutter analyze --no-pub` | `No issues found! (ran in 7.3s)`. |
+| `flutter test --no-pub -j 2 test/data/app_database_test.dart test/domain/backup_folder_router_test.dart test/data/external_backup_api_test.dart test/domain/external_backup_engine_test.dart test/features/external_backup_screen_test.dart` | `00:08 +44: All tests passed!` |
+| `flutter test --no-pub -j 2 test/domain/backup_service_test.dart test/domain/backup_v16_test.dart test/domain/backup_v19_test.dart test/domain/identity_groups_backup_test.dart` | `00:02 +25: All tests passed!` Drift reported its multiple-instance warning for the isolated archive fixtures. |
+
+### Review notes
+
+- Tests used temporary drive overrides, in-memory databases, and fake media. Physical device, FAT32, and USB disconnect behavior still need a hardware smoke test.
+- Resume uses the same paired PC, drive letter, and backup root. Images with both named people and named characters use People. Android byte-only fallback requires a known size up to 8 MiB, with inaccessible originals recorded in the report.
+- The PC re-reads staging for the final SHA-256 check. This gives a digest of the bytes stored on the drive, with an extra sequential read at the end of an upload.
+- The bare Flutter launcher could not access the SDK cache inside the sandbox during early test runs. The final generation, analysis, and tests ran with SDK cache access. Existing baseline records follow.
+
+## External Drive Media Backup Plan (Option 2: People/Characters + Unassigned + Unreadable) — 2026-12-12
+
+- **User request:** Design and review a detailed implementation plan for backing up all phone media (including unscanned and unreadable/scan-failed files) from the Flutter app to a user-selected PC partition/external hard drive via the paired PC Mobile API, with Option 2 folder structure (`People/`, `Characters/`, `Unassigned/YYYY/YYYY-MM/`, `Unreadable_Media/`) and full per-file tracking/resume.
+- **Changes made (docs-only planning; zero source code, schema, backend, test, APK, live server, or real library/workspace files touched):**
+  - Created [docs/plans/2026-12-12-external-drive-media-backup-plan.md](plans/2026-12-12-external-drive-media-backup-plan.md): 5-phase TDD implementation plan covering:
+    - **Phase 1 (PC `the app/mobile_api/`):** `backup_drives.py` (Windows drive/partition enumeration, FAT32 detection, strict path sandboxing), `backup_store.py` (per-drive SQLite WAL `ledger.sqlite` + `_staging/` atomic commit + local relocation on person rename/merge + `manifest.json` / `unreadable_report.json`), and `routes_backup.py` (`/v1/backup/*` resumable chunked streaming directly to target drive, `408`/`409`/`422`/`503`/`507` fault handling) + `openapi.yaml` contract updates.
+    - **Phase 2 (Mobile DB & Router):** Drift schema v25 (`ExternalBackupRuns` & `ExternalBackupItems`, excluded from `.agbackup`) and `BackupFolderRouter` reusing `FolderLayout` / `organizationSegment`.
+    - **Phase 3 (Mobile API & Engine):** `BackupMediaSource` (`isAll` full MediaStore enumeration + `originFile -> file -> originBytes -> unreadable_device` fallback chain), `ExternalBackupApi` (4 MiB chunked streaming via `binaryUploadBody`), and `ExternalBackupEngine` (durable resume, pause, retry-failed, bounded concurrency, `ForegroundServiceKeepAlive`, optional `.agbackup` upload).
+    - **Phase 4 (Mobile UI):** `ExternalBackupScreen` (drive picker with free space & FAT32 warnings, live progress/resume/retry, failed & unreadable inspector) wired from `BackupScreen`, plus l10n & widget tests.
+    - **Phase 5:** End-to-end verification checklist (Python `unittest` + `validate_contract.py`, Flutter `analyze` + tests, and real hardware smoke test).
+- **Verification / State:** Docs-only planning session; no code or tests executed. All existing uncommitted work, live server/phone state, and previously recorded baseline failures (`the app/test_undress.py` 7 CPU failures, `mobile/test/domain/scan_engine_test.dart` 2 timing failures, 11 pre-existing unrelated Flutter UI widget-test failures) remain untouched.
+- **Remaining work:** Await user approval of the plan, then implement Phases 1–4 task-by-task with TDD verification.
+
 ## Radical Anime & Cartoon Accuracy Upgrade (RTX 4050 6 GB VRAM-Safe) — 2026-12-12
 
 - **User request:** Radically upgrade anime & cartoon detection and character recognition accuracy while strictly staying within the RTX 4050 6 GB VRAM budget.
@@ -117,7 +237,12 @@
   - `mobile/lib/data/repositories/people_repository.dart`: updated `_assign(...)` to clear stale `persons.avatar_face_id` on source people when their avatar face is moved to another person.
   - `mobile/lib/features/people/smart_collect_screen.dart`: added a **Pick photos** (`radar-pick-<id>`) action to `_MergeRadarTile` (preserving 1-tap whole-cluster checkbox merge and 320dp @ 1.8x text-scale layout) and a draggable `_RadarPickFacesSheet` 3-column face grid with **Select matching (N)**, **Select all**, **Clear**, full-photo inspection (tap expand icon or long-press), and instant non-blocking move via `commitDecisions(...)` + silent Active Learning refresh.
   - `mobile/lib/l10n/app_en.arb` + regenerated `app_localizations*.dart` (`flutter gen-l10n`): added `mergeRadarPickPhotos`, `mergeRadarPickTitle`, `mergeRadarPickSubtitle`, `mergeRadarSelectMatching`, `mergeRadarMoveSelected`, `mergeRadarMoved`, `mergeRadarNoFaces`.
-  - **Regression tests added:**
+    5. **Smart Body Refresh (Photos only) shortcut (no schema bump, stays v25):**
+     - `mobile/lib/data/repositories/identity_rescan.dart`: added `_smartBodyRefreshSql`, `countSmartBodyRefreshPhotos()`, `queueSmartBodyRefresh()` (`_libraryKey = 'queued_bodies'`), and `activateNext()` handling to rescan ONLY real non-illustrated, non-AI `done` photos that have `>= 2` visible person bodies, an exposed person body (`chest_embedding`/`buttocks_embedding`), a `partial` body, or an unpaired body (`face_id IS NULL`) in a photo with a visible face — skipping all videos, anime/illustrated images, and clean single-body clothed photos.
+     - `mobile/lib/domain/scan/scan_engine.dart` (`queueSmartBodyRefresh`) & `mobile/lib/features/scan/scan_progress_card.dart` (`startScan(..., smartBodyRefresh: true)`): wires the targeted queue into the existing crash-safe resumable `IdentityRescan` loop + automatic post-scan `GroupingRunner.repairLibrary()`.
+     - `mobile/lib/features/settings/sections/maintenance_section.dart`: added **Smart body refresh (photos only)** (`Key('settings-smart-body-refresh')`) in the **Fix grouping** sheet with a pre-run confirmation dialog showing the exact targeted photo count.
+     - `mobile/test/data/smart_body_refresh_test.dart` (new): verifies all 4 targeted photo cases are queued/reset to `pending` while clean single-body photos, videos, and anime/illustrated photos stay untouched (`done`).
+- **Regression tests added:**
     - `mobile/test/domain/person_collector_service_test.dart`: `loadRadarPersonFaces ranks mixed cluster faces by similarity and moving a subset clears stale avatar without merging the rest`.
     - `mobile/test/features/smart_collect_screen_test.dart`: `Merge Radar Pick photos moves only selected faces from a mixed cluster`.
 - **Verification actually run (2026-12-12):**
@@ -137,7 +262,12 @@
   - `mobile/lib/app.dart`: added exponential backoff (`2m -> 5m -> 15m`) and a 3-attempt cap per `feedbackRevisionKey` in `_sortFeedback()` (immediately capping non-retryable `ApiException`s, resetting on a new confirmation revision or server reconnect to `ServerReady`), plus detailed non-PII `ApiException` logging (`statusCode`, `code`, `retryable`, elapsed seconds, `message`).
   - `mobile/lib/data/platform/foreground_keep_alive.dart`: updated `ForegroundServiceCoordinator` (`_enqueue`, `acquire`, `update`, `release`) to skip redundant `backend.update(...)` / `backend.stop()` calls when `_leases` did not change (preserving error-retry on `acquire`/`update` when `error.value != null`).
   - `mobile/lib/domain/jobs/job_tracker.dart`: tracked `_keepAliveActive` and `_keepAliveCount` so idle 3-second ticks do not call `keepAlive.stop()` or repeat unchanged `keepAlive.start()` calls.
-  - **Regression tests added:**
+    5. **Smart Body Refresh (Photos only) shortcut (no schema bump, stays v25):**
+     - `mobile/lib/data/repositories/identity_rescan.dart`: added `_smartBodyRefreshSql`, `countSmartBodyRefreshPhotos()`, `queueSmartBodyRefresh()` (`_libraryKey = 'queued_bodies'`), and `activateNext()` handling to rescan ONLY real non-illustrated, non-AI `done` photos that have `>= 2` visible person bodies, an exposed person body (`chest_embedding`/`buttocks_embedding`), a `partial` body, or an unpaired body (`face_id IS NULL`) in a photo with a visible face — skipping all videos, anime/illustrated images, and clean single-body clothed photos.
+     - `mobile/lib/domain/scan/scan_engine.dart` (`queueSmartBodyRefresh`) & `mobile/lib/features/scan/scan_progress_card.dart` (`startScan(..., smartBodyRefresh: true)`): wires the targeted queue into the existing crash-safe resumable `IdentityRescan` loop + automatic post-scan `GroupingRunner.repairLibrary()`.
+     - `mobile/lib/features/settings/sections/maintenance_section.dart`: added **Smart body refresh (photos only)** (`Key('settings-smart-body-refresh')`) in the **Fix grouping** sheet with a pre-run confirmation dialog showing the exact targeted photo count.
+     - `mobile/test/data/smart_body_refresh_test.dart` (new): verifies all 4 targeted photo cases are queued/reset to `pending` while clean single-body photos, videos, and anime/illustrated photos stay untouched (`done`).
+- **Regression tests added:**
     - `the app/test_mobile_api_contract.py`: `test_grouping_plan_rejects_overlapping_request_with_503_grouping_busy`.
     - `mobile/test/features/background_test.dart`: `releasing an unheld lease or repeating identical text does not spam updates`.
     - `mobile/test/domain/job_tracker_test.dart`: `idle synchronizeOnce does not repeatedly call keepAlive.stop`.

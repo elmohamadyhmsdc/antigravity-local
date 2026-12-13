@@ -17,6 +17,7 @@ import 'package:antigravity_mobile/domain/grouping/grouping_config.dart';
 import 'package:antigravity_mobile/domain/grouping/body_search.dart';
 import 'package:antigravity_mobile/domain/grouping/grouping_inputs.dart';
 import 'package:antigravity_mobile/domain/grouping/plan_applier.dart';
+import 'package:antigravity_mobile/domain/scan/body_face_links.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,6 +148,169 @@ void main() {
       expect(await personOf(sameFrame), isNull);
       expect(await personOf(elsewhere), sara);
     });
+
+    test(
+      'the applier assigns mirror and four-panel collage faces of the same person',
+      () async {
+        final sara = await seedPerson(db);
+        final collage = await seedMedia(db, asset: 'collage-1');
+        final base = unitVec(77);
+        await seedFace(
+          db,
+          mediaId: collage,
+          personId: sara,
+          embedding: base,
+          x: 0.05,
+          y: 0.05,
+        );
+        final panel2 = await seedFace(
+          db,
+          mediaId: collage,
+          embedding: near(base, 11, 0.25),
+          x: 0.55,
+          y: 0.05,
+        );
+        final panel3 = await seedFace(
+          db,
+          mediaId: collage,
+          embedding: near(base, 12, 0.25),
+          x: 0.05,
+          y: 0.55,
+        );
+        final panel4 = await seedFace(
+          db,
+          mediaId: collage,
+          embedding: near(base, 13, 0.25),
+          x: 0.55,
+          y: 0.55,
+        );
+
+        await applier.applyFacePlan(
+          GroupingPlanResponse(
+            mode: 'apply',
+            assignments: [
+              for (final fid in [panel2, panel3, panel4])
+                FaceAssignment(
+                  faceId: fid,
+                  personId: sara,
+                  score: 0.88,
+                  margin: 0.45,
+                  decision: 'auto',
+                ),
+            ],
+          ),
+        );
+
+        expect(await personOf(panel2), sara);
+        expect(await personOf(panel3), sara);
+        expect(await personOf(panel4), sara);
+
+        // New person group from a 4-panel collage + 1 other photo auto-creates cleanly
+        final newCollage = await seedMedia(db, asset: 'collage-2');
+        final solo = await seedMedia(db, asset: 'solo-2');
+        final carolBase = unitVec(88);
+        final groupIds = [
+          await seedFace(db, mediaId: newCollage, embedding: carolBase),
+          await seedFace(
+            db,
+            mediaId: newCollage,
+            embedding: near(carolBase, 21, 0.2),
+          ),
+          await seedFace(
+            db,
+            mediaId: solo,
+            embedding: near(carolBase, 22, 0.2),
+          ),
+        ];
+        final created = await applier.applyFacePlan(
+          GroupingPlanResponse(
+            mode: 'apply',
+            groups: [
+              FaceGroup(
+                faceIds: groupIds,
+                cohesion: 0.9,
+                quality: 0.85,
+                autoCreate: true,
+              ),
+            ],
+          ),
+        );
+        expect(created.newPeople, 1);
+        final assignedPid = await personOf(groupIds.first);
+        expect(assignedPid, isNotNull);
+        for (final fid in groupIds) {
+          expect(await personOf(fid), assignedPid);
+        }
+      },
+    );
+
+    test(
+      'applyBodyPlan refuses to link a sole body to Person B when Person A face is in the photo',
+      () async {
+        final alice = await seedPerson(db, name: 'Alice');
+        final bob = await seedPerson(db, name: 'Bob');
+        final photo = await seedMedia(db, asset: 'single-person');
+        await seedFace(db, mediaId: photo, personId: alice, seed: 1);
+        final body = await seedBody(db, mediaId: photo);
+
+        final linked = await applier.applyBodyPlan(
+          GroupingPlanResponse(
+            mode: 'apply',
+            bodyLinks: [
+              BodyLinkPlan(
+                bodyId: body,
+                personId: bob,
+                method: 'weak_face',
+                confidence: 0.9,
+                decision: 'auto',
+              ),
+            ],
+          ),
+        );
+        expect(linked, 0);
+        final row = await (db.select(
+          db.bodies,
+        )..where((b) => b.id.equals(body))).getSingle();
+        expect(row.personId, isNull);
+      },
+    );
+
+    test(
+      'BodyFaceLinks.repairIsolated pairs a lying horizontal single-person photo',
+      () async {
+        final alice = await seedPerson(db, name: 'Alice');
+        final photo = await seedMedia(
+          db,
+          asset: 'lying-photo',
+          width: 1200,
+          height: 800,
+        );
+        final face = await seedFace(
+          db,
+          mediaId: photo,
+          personId: alice,
+          x: 0.65,
+          y: 0.48,
+          w: 0.14,
+          h: 0.18,
+        );
+        final body = await seedBody(
+          db,
+          mediaId: photo,
+          x: 0.10,
+          y: 0.35,
+          w: 0.75,
+          h: 0.35,
+        );
+
+        final repaired = await BodyFaceLinks(db).repairIsolated('person');
+        expect(repaired, 1);
+        final row = await (db.select(
+          db.bodies,
+        )..where((b) => b.id.equals(body))).getSingle();
+        expect(row.faceId, face);
+      },
+    );
 
     test('different frames of one video are fine', () async {
       final sara = await seedPerson(db);

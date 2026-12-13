@@ -3638,5 +3638,79 @@
   "queueTaskFaceUpgrade": "Upgrade face accuracy",
   "queueTaskBodyUpgrade": "Upgrade body fingerprints",
   "queueTaskPoseSemantics": "Analyze body positions",
-  "queueTaskMagicOrganize": "Magic Organize"
+  "queueTaskMagicOrganize": "Magic Organize",
+  "externalBackupEntry": "Back up all media to PC or external drive",
+  "externalBackupTitle": "External drive backup",
+  "externalBackupPreparing": "Preparing media",
+  "externalBackupOffline": "Connect to your paired PC to start or resume a backup.",
+  "externalBackupWrongPc": "Connect to the PC used for this backup to resume it.",
+  "externalBackupDestination": "PC destination",
+  "externalBackupRefresh": "Refresh drives",
+  "externalBackupNoDrives": "No available drives on the PC.",
+  "externalBackupRoot": "Backup folder name",
+  "externalBackupInvalidRoot": "Enter a valid Windows folder name.",
+  "externalBackupDatabase": "Also save library database (.agbackup)",
+  "externalBackupDatabaseDetail": "Saves an unencrypted archive of the library database and crops.",
+  "externalBackupSystem": "System drive",
+  "externalBackupExisting": "Existing backup",
+  "externalBackupFat32": "FAT32 files must be smaller than 4 GiB.",
+  "externalBackupStart": "Start backup",
+  "externalBackupPause": "Pause backup",
+  "externalBackupResume": "Resume backup",
+  "externalBackupRunning": "Backup in progress",
+  "externalBackupPaused": "Backup paused",
+  "externalBackupFinished": "Backup finished",
+  "externalBackupFinishedErrors": "Backup finished with issues",
+  "externalBackupProgress": "{processed} of {total} files processed",
+  "@externalBackupProgress": {
+    "placeholders": {
+      "processed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "externalBackupSpace": "{free} free of {total}",
+  "@externalBackupSpace": {
+    "placeholders": {
+      "free": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "externalBackupBytes": "{bytes} transferred",
+  "@externalBackupBytes": {
+    "placeholders": {
+      "bytes": {
+        "type": "String"
+      }
+    }
+  },
+  "externalBackupSpeed": "{speed}/s",
+  "@externalBackupSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "externalBackupVerified": "Backed up",
+  "externalBackupSkipped": "Already on drive",
+  "externalBackupRelocated": "Moved on drive",
+  "externalBackupFailed": "Failed",
+  "externalBackupUnreadable": "Unreadable",
+  "externalBackupRetry": "Retry failed ({count})",
+  "@externalBackupRetry": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "externalBackupNoDetails": "No items in this category."
 }

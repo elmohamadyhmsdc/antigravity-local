@@ -229,6 +229,8 @@ void main() {
             'review_groups',
             'review_duplicates',
             'review_body_links',
+            'external_backup_runs',
+            'external_backup_items',
           ]),
         );
         final indexes =
@@ -240,6 +242,7 @@ void main() {
                 .map((r) => r.read<String>('name'))
                 .toSet();
         expect(indexes, containsAll(_v3Indexes));
+        expect(indexes, contains('external_backup_items_run_status'));
         final version =
             (await db.customSelect('PRAGMA user_version').getSingle())
                 .read<int>('user_version');
@@ -388,6 +391,44 @@ void main() {
   });
 
   group('migrations', () {
+    test('v24 to v25 keeps library rows and creates backup tracking', () async {
+      final file = File(p.join(dir.path, 'backup_v24.db'));
+      final fresh = AppDatabase(NativeDatabase(file));
+      await fresh.customStatement(
+        "INSERT INTO persons (name, created_at) VALUES ('Lin', 1)",
+      );
+      await fresh.customStatement(
+        "INSERT INTO media (asset_id, kind) VALUES ('asset', 'photo')",
+      );
+      await fresh.close();
+      final legacy = raw.sqlite3.open(file.path);
+      legacy.execute('DROP TABLE external_backup_items');
+      legacy.execute('DROP TABLE external_backup_runs');
+      legacy.execute('PRAGMA user_version = 24');
+      legacy.close();
+
+      final upgraded = AppDatabase(NativeDatabase(file));
+      addTearDown(upgraded.close);
+      expect((await upgraded.select(upgraded.persons).getSingle()).name, 'Lin');
+      expect((await upgraded.select(upgraded.media).getSingle()).assetId, 'asset');
+      expect(
+        await upgraded.customSelect('SELECT * FROM external_backup_runs').get(),
+        isEmpty,
+      );
+      expect(
+        await upgraded.customSelect('SELECT * FROM external_backup_items').get(),
+        isEmpty,
+      );
+      final indexes = await upgraded.customSelect(
+        "PRAGMA index_list('external_backup_items')",
+      ).get();
+      expect(
+        indexes.map((row) => row.read<String>('name')),
+        contains('external_backup_items_run_status'),
+      );
+      expect(indexes.any((row) => row.read<int>('unique') == 1), isTrue);
+    });
+
     test(
       'v12 -> v13 upgrade adds outline column and preserves existing media detections',
       () async {

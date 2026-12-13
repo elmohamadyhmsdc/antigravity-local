@@ -386,4 +386,105 @@ void main() {
       expect(third.totalCandidates, 0);
     },
   );
+
+  test(
+    'never auto-links or suggests a sole body to Person B when Person A face is in the same photo',
+    () async {
+      final alice = await seedPerson(db, name: 'Alice');
+      final bob = await seedPerson(db, name: 'Bob');
+      final t0 = 1700000000000;
+      final mBob1 = await seedMedia(db, asset: 'bob1', takenAt: t0);
+      final mBob2 = await seedMedia(db, asset: 'bob2', takenAt: t0 + 60 * 1000);
+      final mSingleAlice = await seedMedia(
+        db,
+        asset: 'single_alice',
+        takenAt: t0 + 3 * 60 * 1000,
+      );
+
+      // Bob has two confirmed anchor bodies in the session.
+      await _seedExposedBody(
+        db,
+        mediaId: mBob1,
+        personId: bob,
+        linkMethod: 'manual',
+        chest: _patchUnit(60),
+        morphology: {
+          'skin_tone_lab': [68.0, 14.0, 18.0],
+        },
+      );
+      await _seedExposedBody(
+        db,
+        mediaId: mBob2,
+        personId: bob,
+        linkMethod: 'manual',
+        chest: _patchUnit(60, 61, 0.05),
+        morphology: {
+          'skin_tone_lab': [68.5, 14.2, 18.0],
+        },
+      );
+
+      // Single-person photo of Alice: Face = Alice, unpaired body happens to score high on Bob!
+      await seedFace(
+        db,
+        mediaId: mSingleAlice,
+        personId: alice,
+        x: 0.35,
+        y: 0.15,
+        w: 0.2,
+        h: 0.2,
+      );
+      final aliceUnpairedBody = await _seedExposedBody(
+        db,
+        mediaId: mSingleAlice,
+        chest: _patchUnit(60),
+        morphology: {
+          'skin_tone_lab': [68.0, 14.0, 18.0],
+        },
+      );
+
+      expect(await matcher.applyAutoLinks(), 0);
+      expect(await matcher.publishSuggestions(), 0);
+      final bobSnap = await matcher.scanForPerson(bob);
+      expect(bobSnap.totalCandidates, 0);
+
+      final row = await (db.select(
+        db.bodies,
+      )..where((b) => b.id.equals(aliceUnpairedBody))).getSingle();
+      expect(row.personId, isNull);
+    },
+  );
+
+  test(
+    'does not treat missing rival visual profile as free margin on borderline similarity',
+    () async {
+      final alice = await seedPerson(db, name: 'Alice');
+      final t0 = 1700000000000;
+      final m1 = await seedMedia(db, asset: 'nr1', takenAt: t0);
+      final m2 = await seedMedia(db, asset: 'nr2', takenAt: t0 + 60 * 1000);
+      final m3 = await seedMedia(db, asset: 'nr3', takenAt: t0 + 3 * 60 * 1000);
+
+      await _seedExposedBody(
+        db,
+        mediaId: m1,
+        personId: alice,
+        linkMethod: 'manual',
+        chest: _patchUnit(70),
+      );
+      await _seedExposedBody(
+        db,
+        mediaId: m2,
+        personId: alice,
+        linkMethod: 'manual',
+        chest: _patchUnit(70),
+      );
+      // Cosine = 1 / sqrt(1 + 0.72^2) ~= 0.811: below no-rival auto floor (0.88)
+      await _seedExposedBody(
+        db,
+        mediaId: m3,
+        chest: _patchUnit(70, 71, 0.72),
+      );
+
+      expect(await matcher.applyAutoLinks(), 0);
+    },
+  );
 }

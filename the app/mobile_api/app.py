@@ -11,6 +11,7 @@ import traceback
 import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import List, Optional
 
 from fastapi import Depends, FastAPI, Header, Request
@@ -26,6 +27,7 @@ from .pairing import PairingManager
 from .routes_analyze import build_analyze_router
 from .routes_actions import build_actions_router
 from .routes_blobs import build_blob_router
+from .routes_backup import build_backup_router
 from .routes_grouping import build_grouping_router
 from .routes_system import build_system_router
 from .routes_jobs import build_jobs_router
@@ -68,6 +70,7 @@ class ServerContext:
     lan_discovery_ready: bool = False
     resources: object = None
     gpu_coordinator: object = None
+    backup_drive_overrides: Optional[dict[str, Path]] = None
 
 
 def create_app(ctx: ServerContext) -> FastAPI:
@@ -120,6 +123,7 @@ def create_app(ctx: ServerContext) -> FastAPI:
 
     app.include_router(build_system_router(ctx, require_device))
     app.include_router(build_blob_router(ctx, require_device))
+    app.include_router(build_backup_router(ctx, require_device))
     app.include_router(build_analyze_router(ctx, require_device))
     app.include_router(build_grouping_router(ctx, require_device))
     app.include_router(build_actions_router(ctx, require_device))

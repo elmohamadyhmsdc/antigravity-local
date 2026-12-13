@@ -144,12 +144,46 @@ abstract interface class MediaLocationLibrary {
   Future<MediaLocation?> location(String assetId);
 }
 
+class BackupAssetDescriptor {
+  const BackupAssetDescriptor({
+    required this.asset,
+    this.fileName,
+    this.relativePath,
+    this.mimeType,
+  });
+
+  final AssetInfo asset;
+  final String? fileName, relativePath, mimeType;
+}
+
+class BackupReadableFile {
+  const BackupReadableFile(this.file, {this.size = 0, this.reason, this.temporary});
+  final File? file;
+  final int size;
+  final String? reason;
+  final Directory? temporary;
+
+  Future<void> dispose() async {
+    final directory = temporary;
+    if (directory != null && await directory.exists()) {
+      await directory.delete(recursive: true);
+    }
+  }
+}
+
+abstract interface class BackupMediaSource {
+  Future<bool> requestBackupAccess();
+  Stream<List<BackupAssetDescriptor>> allDeviceMedia({int pageSize = 400});
+  Future<BackupReadableFile> openRawForBackup(String assetId);
+}
+
 class PhotoManagerLibrary
     implements
         MediaLibrary,
         VideoMediaLibrary,
         OriginalMediaLibrary,
-        MediaLocationLibrary {
+        MediaLocationLibrary,
+        BackupMediaSource {
   @override
   Future<bool> requestAccess() async {
     final state = await PhotoManager.requestPermissionExtend();
@@ -220,6 +254,101 @@ class PhotoManagerLibrary
         if (assets.length < pageSize) break;
       }
     }
+  }
+
+  @override
+  Future<bool> requestBackupAccess() async =>
+      (await PhotoManager.requestPermissionExtend()).isAuth;
+
+  @override
+  Stream<List<BackupAssetDescriptor>> allDeviceMedia({int pageSize = 400}) async* {
+    final albums = await PhotoManager.getAssetPathList(
+      onlyAll: true,
+      type: RequestType.common,
+      filterOption: _newestFirst,
+    );
+    if (albums.isEmpty) return;
+    final all = albums.first;
+    for (var page = 0; ; page++) {
+      final assets = await all.getAssetListPaged(page: page, size: pageSize);
+      yield [
+        for (final a in assets)
+          BackupAssetDescriptor(
+            asset: AssetInfo(
+              id: a.id,
+              width: a.width,
+              height: a.height,
+              modifiedAt: (a.modifiedDateSecond ?? 0) * 1000,
+              takenAt: (a.createDateSecond ?? 0) * 1000,
+              kind: a.type == AssetType.video ? 'video' : 'photo',
+              durationMs: a.type == AssetType.video ? a.duration * 1000 : null,
+            ),
+            fileName: a.title,
+            relativePath: a.relativePath,
+            mimeType: a.mimeType,
+          ),
+      ];
+      if (assets.length < pageSize) break;
+    }
+  }
+
+  @override
+  Future<BackupReadableFile> openRawForBackup(String assetId) async {
+    final errors = <String>[];
+    final AssetEntity? entity;
+    try {
+      entity = await AssetEntity.fromId(assetId);
+    } catch (error) {
+      return BackupReadableFile(null, reason: 'MediaStore lookup failed: $error');
+    }
+    if (entity == null) {
+      return const BackupReadableFile(null, reason: 'MediaStore entry is missing or inaccessible.');
+    }
+
+    final readableEntity = entity;
+    for (final (label, open) in [
+      ('Original file', () => readableEntity.originFile),
+      ('Device file', () => readableEntity.file),
+    ]) {
+      try {
+        final file = await open();
+        if (file != null) {
+          final handle = await file.open();
+          try {
+            return BackupReadableFile(file, size: await handle.length());
+          } finally {
+            await handle.close();
+          }
+        }
+        errors.add('$label unavailable');
+      } catch (error) {
+        errors.add('$label: $error');
+      }
+    }
+
+    Directory? temporary;
+    try {
+      // The plugin returns all original bytes in one allocation. The platform
+      // size query bounds that fallback before it goes through the channel.
+      const maximum = 8 * 1024 * 1024;
+      final size = await entity.fileSize;
+      if (size <= 0 || size > maximum) {
+        errors.add('Original bytes size is unknown or exceeds the 8 MiB fallback limit');
+      } else {
+        final bytes = await entity.originBytes;
+        if (bytes != null && bytes.length <= maximum) {
+          temporary = await Directory.systemTemp.createTemp('external-backup-media-');
+          final file = File('${temporary.path}/original');
+          await file.writeAsBytes(bytes, flush: true);
+          return BackupReadableFile(file, size: bytes.length, temporary: temporary);
+        }
+        errors.add('Original bytes unavailable');
+      }
+    } catch (error) {
+      if (temporary != null) await temporary.delete(recursive: true);
+      errors.add('Original bytes: $error');
+    }
+    return BackupReadableFile(null, reason: errors.join('. '));
   }
 
   @override
