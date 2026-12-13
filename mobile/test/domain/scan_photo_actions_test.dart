@@ -286,4 +286,43 @@ void main() {
       await engine.dispose();
     },
   );
+
+  test(
+    'start invokes onBeforeStart preemption and emits waiting state while an active library action finishes',
+    () async {
+      var preempted = false;
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final engine = rig.engine(
+        onBeforeStart: () {
+          preempted = true;
+          if (!release.isCompleted) release.complete();
+        },
+      );
+      rig.api.analyzeHandler = (_, _) async => analysis(faces: []);
+      final action = engine.runLibraryAction(
+        () async {
+          entered.complete();
+          await release.future;
+        },
+        waitingMessage: 'Updating library…',
+      );
+      await entered.future;
+      final phases = <ScanProgress>[];
+      final sub = engine.stream.listen(phases.add);
+      await engine.start();
+      await action;
+      await sub.cancel();
+      expect(preempted, isTrue);
+      expect(
+        phases.any(
+          (p) =>
+              p.phase == ScanPhase.waiting && p.message == 'Updating library…',
+        ),
+        isTrue,
+      );
+      expect(engine.progress.phase, ScanPhase.completed);
+      await engine.dispose();
+    },
+  );
 }

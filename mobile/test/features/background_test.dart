@@ -133,6 +133,39 @@ void main() {
     },
   );
 
+  test(
+    'fallbackOnly lease keeps service alive without appending raw queue text to primary notification',
+    () async {
+      final backend = FakeForeground();
+      final service = ForegroundServiceCoordinator(backend);
+      await service.acquire(
+        'feedback',
+        'Updating library',
+        'People · Matching faces · Step 3/10 · 0:12',
+      );
+      await service.acquire(
+        'queue',
+        'PC Task Queue',
+        'Library scan',
+        fallbackOnly: true,
+      );
+      await service.update('queue', 'Library scan (+1 queued)');
+      // Primary notification must not be polluted with " • Library scan".
+      expect(backend.calls, [
+        'start:People · Matching faces · Step 3/10 · 0:12',
+      ]);
+
+      // Once primary releases, the fallbackOnly lease keeps the service alive.
+      await service.release('feedback');
+      expect(backend.active, isTrue);
+      expect(backend.calls.last, 'update:Library scan (+1 queued)');
+
+      await service.release('queue');
+      expect(backend.active, isFalse);
+      expect(backend.calls.last, 'stop');
+    },
+  );
+
   appTest(
     'background setup requests permissions and refreshes on return',
     (tester, env) async {

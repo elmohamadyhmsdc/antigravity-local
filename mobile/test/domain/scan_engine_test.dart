@@ -77,6 +77,7 @@ class Rig {
   ScanEngine engine({
     ScanPolicy policy = const ScanPolicy(),
     Future<void> Function()? afterRun,
+    void Function()? onBeforeStart,
     ScanKeepAlive? service,
   }) => ScanEngine(
     library: repo,
@@ -87,6 +88,7 @@ class Rig {
     grouping: grouping,
     keepAlive: service ?? keepAlive,
     afterRun: afterRun,
+    onBeforeStart: onBeforeStart,
     policy: policy,
     delay: (d) async {
       delays.add(d);

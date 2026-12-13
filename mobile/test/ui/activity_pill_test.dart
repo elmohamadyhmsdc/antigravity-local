@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:antigravity_mobile/domain/grouping/grouping_runner.dart';
+import 'package:antigravity_mobile/domain/grouping/library_update_state.dart';
 import 'package:antigravity_mobile/ui/activity/activity_pill.dart';
 import 'package:antigravity_mobile/ui/activity/activity_state_provider.dart';
 
@@ -112,6 +114,35 @@ void main() {
       await tester.pump();
 
       expect(tapped, isFalse);
+    });
+
+    testWidgets('renders library update state with stage label and progress bar', (
+      tester,
+    ) async {
+      final startedAt = DateTime(2026, 12, 13, 12, 0, 0);
+      final update = LibraryUpdateState(
+        progress: GroupingProgress(
+          collection: 'person',
+          stage: GroupingStage.faces,
+          step: 3,
+          totalSteps: 10,
+          passIndex: 1,
+          maxPasses: 4,
+          startedAt: startedAt,
+        ),
+        startedAt: startedAt,
+        updatedAt: startedAt.add(const Duration(seconds: 25)),
+      );
+      await tester.pumpWidget(
+        _buildPillWithState(ActivityLibraryUpdate(update)),
+      );
+
+      expect(find.byKey(const Key('activity-pill')), findsOneWidget);
+      expect(
+        find.text('Updating library · People · Matching faces (pass 1/4) (3/10)'),
+        findsOneWidget,
+      );
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
     });
   });
 }

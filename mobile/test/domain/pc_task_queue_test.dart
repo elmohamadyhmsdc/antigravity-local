@@ -8,6 +8,7 @@ class _FakeKeepAlive implements ScanKeepAlive {
   int startCount = 0;
   int stopCount = 0;
   bool active = false;
+  final updates = <String>[];
 
   @override
   Future<void> start({String title = '', String text = ''}) async {
@@ -16,7 +17,9 @@ class _FakeKeepAlive implements ScanKeepAlive {
   }
 
   @override
-  Future<void> update(String text, {String? title}) async {}
+  Future<void> update(String text, {String? title}) async {
+    updates.add(text);
+  }
 
   @override
   Future<void> stop() async {
@@ -480,6 +483,30 @@ void main() {
       expect(q.state.pausedByUser, isFalse);
       expect(executed, [PcTaskKind.faceUpgrade, PcTaskKind.faceUpgrade]);
       expect(q.state.queued, isEmpty);
+      q.dispose();
+    });
+
+    test('15. uses human-readable keepAlive labels and calls onBeforeRunTask before execution', () async {
+      final order = <String>[];
+      final q = PcTaskQueue(
+        readSetting: () async => settings[PcTaskQueue.settingKey],
+        writeSetting: (v) async => settings[PcTaskQueue.settingKey] = v,
+        checkPcAvailability: () => PcAvailability.ready,
+        onBeforeRunTask: () => order.add('preempt'),
+        runTask: (task) async {
+          order.add('run:${task.kind.name}');
+          return const PcTaskExecutionResult.completed();
+        },
+        keepAlive: keepAlive,
+        delay: (_) async {},
+      );
+
+      await q.enqueue(PcTaskKind.scan);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(order, ['preempt', 'run:scan']);
+      expect(keepAlive.updates, contains('Library scan'));
+      expect(keepAlive.updates, isNot(contains('scan')));
       q.dispose();
     });
   });

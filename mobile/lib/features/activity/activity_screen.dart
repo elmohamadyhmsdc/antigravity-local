@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
 import '../../data/db/app_database.dart';
+import '../../domain/grouping/grouping_runner.dart';
+import '../../domain/grouping/library_update_state.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
@@ -132,8 +134,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
 
     final isScanActive =
         scan != null && (scan.isActive || scan.phase == ScanPhase.paused);
+    final libraryUpdate = ref.watch(libraryUpdateProvider);
 
-    if (!isScanActive && activeJobs.isEmpty) {
+    if (!isScanActive && libraryUpdate == null && activeJobs.isEmpty) {
       return const Center(
         child: EmptyState(
           icon: Icons.check_circle_outline,
@@ -155,6 +158,40 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       builder: (context, selection) => ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
+          if (libraryUpdate != null) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(
+                'Library Update',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ),
+            ProgressCard(
+              data: ProgressCardData(
+                type: ProgressCardType.job,
+                title: 'Updating library',
+                subtitle: libraryUpdate.cancelling
+                    ? 'Stopping…'
+                    : '${libraryUpdate.progress.collectionLabel} · ${libraryUpdate.progress.stageLabel}',
+                progress: libraryUpdate.progress.step > 0
+                    ? libraryUpdate.progress.fraction
+                    : null,
+                stepLabel: libraryUpdate.progress.step > 0
+                    ? 'Step ${libraryUpdate.progress.step} of ${libraryUpdate.progress.totalSteps}'
+                    : 'Starting…',
+                etaLabel:
+                    '${formatElapsedDuration(libraryUpdate.elapsed)} elapsed',
+                onCancel: libraryUpdate.cancelling
+                    ? null
+                    : () => ref
+                          .read(libraryUpdateProvider.notifier)
+                          .cancelByUser(),
+              ),
+            ),
+          ],
           // 1. Library scan progress card
           if (isScanActive) ...[
             Padding(
@@ -173,11 +210,13 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                 title: scan.grouping
                     ? l10n.scanSorting
                     : 'Library Face & Pose Analysis',
-                subtitle:
-                    '${scan.done + scan.failed} of ${scan.total} items scanned (${scan.facesFound} faces, ${scan.bodiesFound} bodies)',
+                subtitle: (scan.grouping || scan.phase == ScanPhase.waiting) &&
+                        scan.message != null
+                    ? scan.message
+                    : '${scan.done + scan.failed} of ${scan.total} items scanned (${scan.facesFound} faces, ${scan.bodiesFound} bodies)',
                 progress: scan.fraction,
                 isPaused: scan.phase == ScanPhase.paused,
-                onPause: scan.phase == ScanPhase.running ? engine.pause : null,
+                onPause: scan.isActive ? engine.pause : null,
                 onResume: scan.phase == ScanPhase.paused
                     ? () => engine.start(enumerate: false)
                     : null,

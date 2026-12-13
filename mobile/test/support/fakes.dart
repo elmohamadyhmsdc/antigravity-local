@@ -326,14 +326,23 @@ class FakeMobileApi implements MobileApi {
   Future<GroupingPlanResponse> groupingPlan(
     GroupingPlanRequest request, {
     bool useBinaryF16 = false,
+    CancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) throw ApiException.cancelled();
     groupingCalls.add(request);
     groupingBinaryFlags.add(useBinaryF16);
     if (groupingError != null) throw groupingError!;
     final handler = groupingHandler;
-    return handler != null
-        ? handler(request)
-        : GroupingPlanResponse(mode: request.mode);
+    if (handler == null) return GroupingPlanResponse(mode: request.mode);
+    final work = Future<GroupingPlanResponse>.sync(() => handler(request));
+    if (cancelToken == null) return work;
+    work.ignore();
+    return Future.any<GroupingPlanResponse>([
+      work,
+      cancelToken.whenCancel.then<GroupingPlanResponse>(
+        (_) => throw ApiException.cancelled(),
+      ),
+    ]);
   }
 }
 

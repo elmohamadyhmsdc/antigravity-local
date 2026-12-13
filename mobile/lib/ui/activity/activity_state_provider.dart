@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/grouping/library_update_state.dart';
 import '../../domain/grouping/magic_organize.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../library_providers.dart';
@@ -67,6 +68,15 @@ class ActivityOrganizing extends ActivityState {
   final MagicOrganizeProgress progress;
 }
 
+class ActivityLibraryUpdate extends ActivityState {
+  const ActivityLibraryUpdate(this.update);
+
+  final LibraryUpdateState update;
+
+  double? get progress =>
+      update.progress.step > 0 ? update.progress.fraction : null;
+}
+
 class ActivityMultiple extends ActivityState {
   const ActivityMultiple({
     this.primaryDescription,
@@ -110,11 +120,13 @@ final activeTasksProvider = Provider<List<ActivityState>>((ref) {
   final bodies = ref.watch(bodyBackfillProgressProvider).value;
   final positions = ref.watch(poseSemanticsProgressProvider).value;
   final organize = ref.watch(magicOrganizeProgressProvider);
+  final libraryUpdate = ref.watch(libraryUpdateProvider);
 
   return [
     if (scan != null && scan.isActive)
       ActivityScanning(done: scan.done, total: scan.total, phase: scan.phase),
     if (organize != null) ActivityOrganizing(organize),
+    if (libraryUpdate != null) ActivityLibraryUpdate(libraryUpdate),
     if (faces != null && faces.running)
       ActivityUpgrade(
         kind: ActivityUpgradeKind.faces,

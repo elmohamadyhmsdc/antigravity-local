@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:dio/dio.dart' show CancelToken;
+
+import '../../data/api/api_exception.dart';
 import '../../data/api/dtos/grouping.dart';
 import '../../data/api/dtos/system.dart';
 import '../../data/api/mobile_api.dart';
@@ -65,6 +68,108 @@ enum _GroupingPass { incremental, full, repair, libraryRepair, rebuild }
 
 enum GroupingRebuildStage { waiting, preparing, faces, bodies, review }
 
+enum GroupingStage { waiting, auditing, preparing, faces, bodies, review }
+
+/// Thrown when a grouping pass is cancelled (e.g. user tapped Stop or resumed a scan).
+class GroupingCancelledException implements Exception {
+  const GroupingCancelledException();
+
+  @override
+  String toString() => 'GroupingCancelledException';
+}
+
+/// Cooperative cancellation token for [GroupingRunner] passes, wired to Dio's [CancelToken]
+/// so an in-flight `/v1/grouping/plan` HTTP request aborts immediately instead of waiting
+/// up to its 10-minute receive timeout.
+class GroupingCancelToken {
+  GroupingCancelToken() : _dioToken = CancelToken();
+
+  final CancelToken _dioToken;
+  bool _cancelled = false;
+
+  bool get isCancelled => _cancelled || _dioToken.isCancelled;
+  CancelToken get dioToken => _dioToken;
+
+  void cancel([String reason = 'Grouping cancelled']) {
+    if (_cancelled) return;
+    _cancelled = true;
+    if (!_dioToken.isCancelled) {
+      _dioToken.cancel(reason);
+    }
+  }
+
+  void throwIfCancelled() {
+    if (isCancelled) throw const GroupingCancelledException();
+  }
+}
+
+/// Formats an elapsed duration compactly for notifications and Control Center cards.
+String formatElapsedDuration(Duration elapsed) {
+  final totalSeconds = elapsed.inSeconds < 0 ? 0 : elapsed.inSeconds;
+  final hours = totalSeconds ~/ 3600;
+  final minutes = (totalSeconds % 3600) ~/ 60;
+  final seconds = totalSeconds % 60;
+  if (hours > 0) return '${hours}h ${minutes}m';
+  if (minutes >= 10) return '${minutes}m';
+  return '$minutes:${seconds.toString().padLeft(2, '0')}';
+}
+
+/// Live progress snapshot emitted by [GroupingRunner] as each stage runs.
+class GroupingProgress {
+  const GroupingProgress({
+    required this.collection,
+    required this.stage,
+    required this.step,
+    required this.totalSteps,
+    required this.startedAt,
+    this.passIndex,
+    this.maxPasses,
+  });
+
+  /// `'person'` or `'character'`.
+  final String collection;
+  final GroupingStage stage;
+
+  /// 1-based step index across [totalSteps].
+  final int step;
+  final int totalSteps;
+  final DateTime startedAt;
+  final int? passIndex;
+  final int? maxPasses;
+
+  double get fraction =>
+      totalSteps <= 0 ? 0.0 : (step / totalSteps).clamp(0.0, 1.0);
+
+  String get collectionLabel =>
+      collection == 'character' ? 'Characters' : 'People';
+
+  String get stageLabel => switch (stage) {
+    GroupingStage.waiting => 'Waiting for active task…',
+    GroupingStage.auditing => 'Checking existing faces',
+    GroupingStage.preparing => 'Preparing face data',
+    GroupingStage.faces => passIndex != null && maxPasses != null && maxPasses! > 1
+        ? 'Matching faces (pass $passIndex/$maxPasses)'
+        : 'Matching & clustering faces',
+    GroupingStage.bodies => 'Linking bodies',
+    GroupingStage.review => 'Updating review & suggestions',
+  };
+
+  /// Compact label suitable for the Activity Pill.
+  String get shortLabel => stage == GroupingStage.waiting
+      ? stageLabel
+      : '$collectionLabel · $stageLabel ($step/$totalSteps)';
+
+  /// Detailed status line for the Android notification and Control Center card.
+  String describe({DateTime? now}) {
+    final elapsed = (now ?? DateTime.now()).difference(startedAt);
+    final time = formatElapsedDuration(elapsed);
+    if (stage == GroupingStage.waiting) {
+      return '$stageLabel · $time';
+    }
+    return '$collectionLabel · $stageLabel · Step $step/$totalSteps · $time';
+  }
+}
+
 /// "Sort my gallery", phone edition. The PC decides (POST /v1/grouping/plan, stateless), the phone
 /// applies, in three rounds so that ids stay real:
 ///   1. apply [match, cluster]  -> confident matches + new people, in one transaction
@@ -110,12 +215,15 @@ class GroupingRunner {
   Future<GroupingRun>? _running;
   _GroupingPass? _runningPass;
   int? _runningPersonId;
+  GroupingCancelToken? _runningCancel;
 
   /// Join a pass that already covers the work, or follow it with a broader one.
   Future<GroupingRun> run({
     bool incremental = false,
     bool repairExisting = false,
     int? repairPersonId,
+    void Function(GroupingProgress)? onProgress,
+    GroupingCancelToken? cancel,
   }) => _schedule(
     repairExisting
         ? _GroupingPass.repair
@@ -123,56 +231,97 @@ class GroupingRunner {
         ? _GroupingPass.incremental
         : _GroupingPass.full,
     repairPersonId: repairPersonId,
+    onProgress: onProgress,
+    cancel: cancel,
   );
 
   /// Rebuild the automatically created groups and audit saved identities.
   Future<GroupingRun> rebuild({
     void Function(GroupingRebuildStage)? onProgress,
-  }) => _schedule(_GroupingPass.rebuild, onRebuildProgress: onProgress);
+    void Function(GroupingProgress)? onDetailedProgress,
+    GroupingCancelToken? cancel,
+  }) => _schedule(
+    _GroupingPass.rebuild,
+    onRebuildProgress: onProgress,
+    onProgress: onDetailedProgress,
+    cancel: cancel,
+  );
 
   /// Reconcile all identities after their source media has been scanned again.
-  Future<GroupingRun> repairLibrary() => _schedule(_GroupingPass.libraryRepair);
+  Future<GroupingRun> repairLibrary({
+    void Function(GroupingProgress)? onProgress,
+    GroupingCancelToken? cancel,
+  }) => _schedule(
+    _GroupingPass.libraryRepair,
+    onProgress: onProgress,
+    cancel: cancel,
+  );
 
   Future<GroupingRun> _schedule(
     _GroupingPass pass, {
     int? repairPersonId,
     void Function(GroupingRebuildStage)? onRebuildProgress,
+    void Function(GroupingProgress)? onProgress,
+    GroupingCancelToken? cancel,
   }) {
+    cancel?.throwIfCancelled();
     final running = _running;
     if (running != null) {
-      if (pass.index <= _runningPass!.index &&
+      // Never coalesce a non-cancellable caller onto a cancellable background pass,
+      // otherwise cancelling the background pass would abort the foreground caller.
+      if (_runningCancel == null &&
+          pass.index <= _runningPass!.index &&
           (pass != _GroupingPass.libraryRepair || pass == _runningPass) &&
           (repairPersonId == null || repairPersonId == _runningPersonId)) {
         return running;
       }
-      Future<GroupingRun> follow() => _schedule(
-        pass,
-        repairPersonId: repairPersonId,
-        onRebuildProgress: onRebuildProgress,
-      );
+      Future<GroupingRun> follow() {
+        cancel?.throwIfCancelled();
+        return _schedule(
+          pass,
+          repairPersonId: repairPersonId,
+          onRebuildProgress: onRebuildProgress,
+          onProgress: onProgress,
+          cancel: cancel,
+        );
+      }
       return running.then((_) => follow(), onError: (_) => follow());
     }
     _runningPass = pass;
     _runningPersonId = repairPersonId;
+    _runningCancel = cancel;
     return _running =
         _runBoth(
           pass,
           repairPersonId: repairPersonId,
           onRebuildProgress: onRebuildProgress,
+          onProgress: onProgress,
+          cancel: cancel,
         ).whenComplete(() {
           _running = null;
           _runningPass = null;
           _runningPersonId = null;
+          _runningCancel = null;
         });
   }
 
   /// This kind, then the kind that follows it: the follower runs even if this one failed (the
-  /// first error is still reported).
+  /// first error is still reported), unless the run was cancelled.
   Future<GroupingRun> _runBoth(
     _GroupingPass pass, {
     int? repairPersonId,
     void Function(GroupingRebuildStage)? onRebuildProgress,
+    void Function(GroupingProgress)? onProgress,
+    GroupingCancelToken? cancel,
+    DateTime? startedAt,
+    int stepOffset = 0,
+    int? totalSteps,
   }) async {
+    final started = startedAt ?? DateTime.now();
+    final stepsPerCollection = pass == _GroupingPass.incremental ? 2 : 5;
+    final total = totalSteps ??
+        (_then != null ? stepsPerCollection * 2 : stepsPerCollection);
+    cancel?.throwIfCancelled();
     if (pass == _GroupingPass.rebuild) {
       final api = _api();
       if (api == null) return const GroupingRun(skipped: true);
@@ -184,11 +333,22 @@ class GroupingRunner {
               pass,
               rebuildApi: api,
               onRebuildProgress: onRebuildProgress,
+              onProgress: onProgress,
+              cancel: cancel,
+              startedAt: started,
+              stepOffset: stepOffset,
+              totalSteps: total,
             );
+            cancel?.throwIfCancelled();
             final characters = await _then?._run(
               pass,
               rebuildApi: api,
               onRebuildProgress: onRebuildProgress,
+              onProgress: onProgress,
+              cancel: cancel,
+              startedAt: started,
+              stepOffset: stepOffset + stepsPerCollection,
+              totalSteps: total,
             );
             return people._combinedWith(characters);
           })
@@ -201,17 +361,33 @@ class GroupingRunner {
     Object? error;
     StackTrace? trace;
     try {
-      result = await _run(pass, repairPersonId: repairPersonId);
+      result = await _run(
+        pass,
+        repairPersonId: repairPersonId,
+        onProgress: onProgress,
+        cancel: cancel,
+        startedAt: started,
+        stepOffset: stepOffset,
+        totalSteps: total,
+      );
     } catch (e, s) {
+      if (e is GroupingCancelledException) rethrow;
       error = e;
       trace = s;
     }
+    cancel?.throwIfCancelled();
     try {
-      followingResult = await _then?._schedule(
+      followingResult = await _then?._runBoth(
         pass,
         repairPersonId: repairPersonId,
+        onProgress: onProgress,
+        cancel: cancel,
+        startedAt: started,
+        stepOffset: stepOffset + stepsPerCollection,
+        totalSteps: total,
       );
     } catch (e, s) {
+      if (e is GroupingCancelledException) rethrow;
       if (error == null) {
         error = e;
         trace = s;
@@ -219,6 +395,29 @@ class GroupingRunner {
     }
     if (error != null) Error.throwWithStackTrace(error, trace!);
     return result!._combinedWith(followingResult);
+  }
+
+  Future<GroupingPlanResponse> _plan(
+    MobileApi api,
+    GroupingPlanRequest request, {
+    required bool useBinaryF16,
+    GroupingCancelToken? cancel,
+  }) async {
+    cancel?.throwIfCancelled();
+    try {
+      final response = await api.groupingPlan(
+        request,
+        useBinaryF16: useBinaryF16,
+        cancelToken: cancel?.dioToken,
+      );
+      cancel?.throwIfCancelled();
+      return response;
+    } on ApiException catch (e) {
+      if (e.isCancelled || cancel?.isCancelled == true) {
+        throw const GroupingCancelledException();
+      }
+      rethrow;
+    }
   }
 
   Future<int> _count(String sql) async =>
@@ -246,9 +445,30 @@ class GroupingRunner {
     int? repairPersonId,
     MobileApi? rebuildApi,
     void Function(GroupingRebuildStage)? onRebuildProgress,
+    void Function(GroupingProgress)? onProgress,
+    GroupingCancelToken? cancel,
+    DateTime? startedAt,
+    int stepOffset = 0,
+    int totalSteps = 5,
   }) async {
-    onRebuildProgress?.call(GroupingRebuildStage.preparing);
+    final started = startedAt ?? DateTime.now();
     final incremental = pass == _GroupingPass.incremental;
+    void report(GroupingStage stage, int localStep, {int? passIndex, int? maxPasses}) {
+      onProgress?.call(
+        GroupingProgress(
+          collection: kind,
+          stage: stage,
+          step: stepOffset + localStep,
+          totalSteps: totalSteps,
+          startedAt: started,
+          passIndex: passIndex,
+          maxPasses: maxPasses,
+        ),
+      );
+    }
+
+    cancel?.throwIfCancelled();
+    onRebuildProgress?.call(GroupingRebuildStage.preparing);
     final rebuilding = pass == _GroupingPass.rebuild;
     final libraryRepair = pass == _GroupingPass.libraryRepair;
     final mergePeople = !rebuilding && !libraryRepair && _people != null;
@@ -264,18 +484,23 @@ class GroupingRunner {
     // Repair evidence must exist before a contaminated identity is used as a
     // model. It also remains available when the PC's grouping request fails.
     if (!incremental) {
+      report(GroupingStage.auditing, 1);
       await _audit.run(
         anchorPersonId: repairPersonId,
         anchorAll: libraryRepair,
         rebuilding: rebuilding,
+        isCancelled: cancel == null ? null : () => cancel.isCancelled,
       );
+      cancel?.throwIfCancelled();
     }
+    report(GroupingStage.preparing, incremental ? 1 : 2);
     final api = rebuildApi ?? _api();
     if (api == null) {
       // the PC is the only thing missing: the audit of faces already on people is local
       return GroupingRun(skipped: true, review: await _review.counts());
     }
     final caps = await _negotiate(api);
+    cancel?.throwIfCancelled();
     final useBinaryF16 = caps.useBinaryF16;
     final algorithm = caps.algorithm;
     if (repairPersonId != null) {
@@ -291,8 +516,10 @@ class GroupingRunner {
             sourceId: repairPersonId,
             useBinaryF16: useBinaryF16,
             algorithm: algorithm,
+            cancel: cancel,
           )
         : 0;
+    cancel?.throwIfCancelled();
     if ((rebuilding || libraryRepair) && _people != null) {
       repaired += await _people.regroupDoubtfulFaces(
         null,
@@ -311,7 +538,8 @@ class GroupingRunner {
         if (includePeopleStage) 'people',
       ];
       if (stages.isEmpty) return;
-      final plan = await api.groupingPlan(
+      final plan = await _plan(
+        api,
         await _inputs.request(
           mode: 'apply',
           stages: stages,
@@ -321,6 +549,7 @@ class GroupingRunner {
           algorithm: algorithm,
         ),
         useBinaryF16: useBinaryF16,
+        cancel: cancel,
       );
       final applied = await _applier.applyFacePlan(plan);
       result = FacePlanResult(
@@ -342,6 +571,13 @@ class GroupingRunner {
       final maxPasses = incremental ? 1 : groupingMaxConvergencePasses;
       var runFacesStages = true;
       for (var passIdx = 0; passIdx < maxPasses; passIdx++) {
+        cancel?.throwIfCancelled();
+        report(
+          GroupingStage.faces,
+          incremental ? 2 : 3,
+          passIndex: passIdx + 1,
+          maxPasses: maxPasses,
+        );
         final beforeAssigned = result.assigned;
         final beforeNew = result.newPeople;
         final beforeMerged = merged;
@@ -382,6 +618,7 @@ class GroupingRunner {
     }
 
     Future<int> relinkBodies() async {
+      cancel?.throwIfCancelled();
       if (await _count(
             "SELECT COUNT(*) AS n FROM bodies WHERE kind = '$kind'",
           ) ==
@@ -397,7 +634,8 @@ class GroupingRunner {
             : 0;
       }
       return _applier.applyBodyPlan(
-        await api.groupingPlan(
+        await _plan(
+          api,
           await _inputs.request(
             mode: 'apply',
             stages: round2Stages,
@@ -408,20 +646,25 @@ class GroupingRunner {
             algorithm: algorithm,
           ),
           useBinaryF16: useBinaryF16,
+          cancel: cancel,
         ),
       );
     }
 
+    cancel?.throwIfCancelled();
     onRebuildProgress?.call(GroupingRebuildStage.bodies);
+    report(GroupingStage.bodies, 4);
     final repairedBodies = repairPersonId == null
         ? await BodyFaceLinks(_db).repairIsolated(kind)
         : 0;
     var bodiesLinked = await relinkBodies();
+    cancel?.throwIfCancelled();
     if (kind == 'person') {
       bodiesLinked += await VerifiedBodyMatcher(_db).applyAutoLinks();
     }
 
-    Future<GroupingPlanResponse> buildReview() async => api.groupingPlan(
+    Future<GroupingPlanResponse> buildReview() async => _plan(
+      api,
       await _inputs.request(
         mode: 'review',
         stages: round3Stages,
@@ -431,9 +674,12 @@ class GroupingRunner {
         algorithm: algorithm,
       ),
       useBinaryF16: useBinaryF16,
+      cancel: cancel,
     );
 
+    cancel?.throwIfCancelled();
     onRebuildProgress?.call(GroupingRebuildStage.review);
+    report(GroupingStage.review, 5);
     var review = await buildReview();
     // New or repaired identities can make a match automatic after round 1.
     // Use the same thresholds and apply-time guards before asking the user.
@@ -450,6 +696,7 @@ class GroupingRunner {
         );
         if (rebuilding || libraryRepair || pass == _GroupingPass.full) {
           bodiesLinked = await relinkBodies();
+          cancel?.throwIfCancelled();
           if (kind == 'person') {
             bodiesLinked += await VerifiedBodyMatcher(_db).applyAutoLinks();
           }
@@ -457,14 +704,22 @@ class GroupingRunner {
         review = await buildReview();
       }
     }
+    cancel?.throwIfCancelled();
     await _review.replaceAll(review);
     // Then everything already sorted, the faces the user named included: which of them do not look like
     // the rest of their person? They come back as "Are you sure these are X?" questions.
     if (result.changedAnything || merged > 0 || repaired > 0) {
-      await _audit.run(rebuilding: rebuilding, anchorAll: libraryRepair);
+      cancel?.throwIfCancelled();
+      await _audit.run(
+        rebuilding: rebuilding,
+        anchorAll: libraryRepair,
+        isCancelled: cancel == null ? null : () => cancel.isCancelled,
+      );
     }
+    cancel?.throwIfCancelled();
     if (kind == 'person') {
       await ExposedClusters(_db).publishSuggestions();
+      cancel?.throwIfCancelled();
       await VerifiedBodyMatcher(_db).publishSuggestions();
     }
 
@@ -485,12 +740,14 @@ class GroupingRunner {
     int? sourceId,
     bool useBinaryF16 = false,
     String? algorithm,
+    GroupingCancelToken? cancel,
   }) async {
     final people = _people;
     if (people == null) return 0;
     List<(int, int)>? distinctPairs;
     var repaired = 0;
     await for (final candidatesPage in _inputs.repairCandidates()) {
+      cancel?.throwIfCancelled();
       final page = candidatesPage
           .where((c) => sourceId == null || c.sourceId == sourceId)
           .toList();
@@ -511,7 +768,8 @@ class GroupingRunner {
       };
       if (candidates.isEmpty) continue;
       final pairs = distinctPairs ??= await _inputs.distinctPairs();
-      final plan = await api.groupingPlan(
+      final plan = await _plan(
+        api,
         GroupingPlanRequest(
           mode: 'apply',
           stages: const ['match'],
@@ -526,6 +784,7 @@ class GroupingRunner {
           ],
         ),
         useBinaryF16: useBinaryF16,
+        cancel: cancel,
       );
       for (final assignment in plan.assignments) {
         final c = candidates[assignment.faceId];

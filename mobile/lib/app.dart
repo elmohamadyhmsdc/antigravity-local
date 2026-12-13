@@ -17,6 +17,9 @@ import 'data/api/api_exception.dart';
 import 'data/api/mobile_api.dart';
 import 'data/platform/background_execution.dart';
 import 'data/repositories/people_repository.dart';
+import 'domain/grouping/grouping_runner.dart';
+import 'domain/grouping/library_update_state.dart';
+import 'domain/scan/clean_rescan_service.dart';
 import 'package:drift/drift.dart' show BooleanExpressionOperators;
 
 /// Where the app opens (null = Gallery, including before pairing). Tests can open a link.
@@ -64,10 +67,13 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   ];
 
   Timer? _feedbackTimer;
+  Timer? _feedbackTicker;
+  GroupingCancelToken? _feedbackCancel;
   bool _sortingFeedback = false;
   DateTime? _retryAfter;
   int _feedbackFailures = 0;
   String? _failedFeedbackRevision;
+  String? _cancelledFeedbackRevision;
 
   void _scheduleFeedback() {
     _feedbackTimer?.cancel();
@@ -75,6 +81,18 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     if (_sortingFeedback ||
         revision == null ||
         ref.read(serverStatusProvider).value is! ServerReady) {
+      return;
+    }
+    // Defer background confirmation grouping while a scan or PC queue task is active.
+    if (ref.read(scanEngineProvider).isRunning ||
+        ref.read(pcTaskQueueProvider).state.isRunning) {
+      return;
+    }
+    if (_cancelledFeedbackRevision != null &&
+        _cancelledFeedbackRevision != revision) {
+      _cancelledFeedbackRevision = null;
+    }
+    if (_cancelledFeedbackRevision == revision) {
       return;
     }
     if (_failedFeedbackRevision != null && _failedFeedbackRevision != revision) {
@@ -96,32 +114,99 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     final revision = ref.read(groupingFeedbackProvider).value;
     if (revision == null ||
         _sortingFeedback ||
+        _cancelledFeedbackRevision == revision ||
         ref.read(serverStatusProvider).value is! ServerReady) {
+      return;
+    }
+    if (ref.read(scanEngineProvider).isRunning ||
+        ref.read(pcTaskQueueProvider).state.isRunning) {
+      return;
+    }
+    final db = ref.read(databaseProvider);
+    if (await CleanRescanService.isActive(db)) return;
+    final rescan = ref.read(libraryRepositoryProvider).identityRescan;
+    if (await rescan.libraryActive() ||
+        await rescan.hasQueued() ||
+        await rescan.personId() != null) {
+      return;
+    }
+    if (!mounted ||
+        _sortingFeedback ||
+        ref.read(scanEngineProvider).isRunning ||
+        ref.read(pcTaskQueueProvider).state.isRunning) {
       return;
     }
     _sortingFeedback = true;
     final keepAlive = ref.read(feedbackKeepAliveProvider);
+    final updateNotifier = ref.read(libraryUpdateProvider.notifier);
+    final cancel = _feedbackCancel = GroupingCancelToken();
     var keepAliveStarted = false;
+    final startedAt = DateTime.now();
+    var currentProgress = GroupingProgress(
+      collection: 'person',
+      stage: GroupingStage.waiting,
+      step: 0,
+      totalSteps: 10,
+      startedAt: startedAt,
+    );
     final watch = Stopwatch()..start();
+
+    void updateNotification(String text) {
+      if (!keepAliveStarted) return;
+      unawaited(keepAlive.update(text).catchError((Object _) {}));
+    }
+
     try {
+      updateNotifier.start(
+        currentProgress,
+        onCancel: () {
+          _cancelledFeedbackRevision = revision;
+          cancel.cancel('Cancelled by user');
+          updateNotification('Stopping library update…');
+        },
+        onPreempt: () {
+          cancel.cancel('Preempted by scan or queued task');
+          updateNotification('Pausing library update…');
+        },
+      );
       try {
         await keepAlive.start(
           title: 'Updating library',
-          text: 'Applying your confirmed faces & bodies…',
+          text: currentProgress.describe(now: startedAt),
         );
         keepAliveStarted = true;
       } catch (_) {}
-      final db = ref.read(databaseProvider);
+      _feedbackTicker?.cancel();
+      _feedbackTicker = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (!mounted || cancel.isCancelled) return;
+        final now = DateTime.now();
+        updateNotifier.tick(now);
+        updateNotification(currentProgress.describe(now: now));
+      });
+      cancel.throwIfCancelled();
       final settings = await ref.read(appSettingsProvider).load();
       final reviewRepo = ref.read(reviewRepositoryProvider);
       final before = await reviewRepo.counts(
         focusMode: settings.peopleFocusMode,
         focusMinFaces: settings.focusMinFaces,
       );
+      cancel.throwIfCancelled();
       final grouping = ref.read(groupingRunnerProvider);
       final result = await ref
           .read(scanEngineProvider)
-          .runLibraryAction(() => grouping.run());
+          .runLibraryAction(
+            () => grouping.run(
+              onProgress: (p) {
+                currentProgress = p;
+                if (!mounted || cancel.isCancelled) return;
+                final now = DateTime.now();
+                updateNotifier.update(p, now: now);
+                updateNotification(p.describe(now: now));
+              },
+              cancel: cancel,
+            ),
+            waitingMessage: 'Updating library…',
+          );
       if (!result.skipped) {
         await (db.delete(db.settings)..where(
               (s) =>
@@ -151,39 +236,57 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       _feedbackFailures = 0;
       _failedFeedbackRevision = null;
       _retryAfter = null;
+    } on GroupingCancelledException {
+      debugPrint(
+        'Grouping after confirmation stopped after ${watch.elapsed.inSeconds}s.',
+      );
     } catch (error) {
-      final elapsed = watch.elapsed.inSeconds;
-      if (error is ApiException) {
+      if (error is ApiException && error.isCancelled) {
         debugPrint(
-          'Grouping after confirmation failed after ${elapsed}s '
-          '(ApiException status=${error.statusCode} code=${error.code} '
-          'retryable=${error.retryable}): ${error.message}',
+          'Grouping after confirmation stopped after ${watch.elapsed.inSeconds}s.',
         );
       } else {
-        debugPrint(
-          'Grouping after confirmation failed after ${elapsed}s '
-          '(${error.runtimeType}).',
-        );
-      }
-      _failedFeedbackRevision = revision;
-      if (error is ApiException && !error.retryable) {
-        _feedbackFailures = _feedbackBackoff.length;
-        _retryAfter = null;
-      } else {
-        _feedbackFailures++;
-        if (_feedbackFailures < _feedbackBackoff.length) {
-          _retryAfter = DateTime.now().add(
-            _feedbackBackoff[_feedbackFailures - 1],
+        final elapsed = watch.elapsed.inSeconds;
+        if (error is ApiException) {
+          debugPrint(
+            'Grouping after confirmation failed after ${elapsed}s '
+            '(ApiException status=${error.statusCode} code=${error.code} '
+            'retryable=${error.retryable}): ${error.message}',
           );
         } else {
-          _retryAfter = null;
           debugPrint(
-            'Grouping after confirmation paused after $_feedbackFailures '
-            'consecutive failures; will retry on reconnect or next confirmation.',
+            'Grouping after confirmation failed after ${elapsed}s '
+            '(${error.runtimeType}).',
           );
+        }
+        _failedFeedbackRevision = revision;
+        if (error is ApiException && !error.retryable) {
+          _feedbackFailures = _feedbackBackoff.length;
+          _retryAfter = null;
+        } else {
+          _feedbackFailures++;
+          if (_feedbackFailures < _feedbackBackoff.length) {
+            _retryAfter = DateTime.now().add(
+              _feedbackBackoff[_feedbackFailures - 1],
+            );
+          } else {
+            _retryAfter = null;
+            debugPrint(
+              'Grouping after confirmation paused after $_feedbackFailures '
+              'consecutive failures; will retry on reconnect or next confirmation.',
+            );
+          }
         }
       }
     } finally {
+      _feedbackTicker?.cancel();
+      _feedbackTicker = null;
+      if (identical(_feedbackCancel, cancel)) {
+        _feedbackCancel = null;
+      }
+      if (mounted) {
+        updateNotifier.finish();
+      }
       if (keepAliveStarted) {
         try {
           await keepAlive.stop();
@@ -235,6 +338,8 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   @override
   void dispose() {
     _feedbackTimer?.cancel();
+    _feedbackTicker?.cancel();
+    _feedbackCancel?.cancel('App disposed');
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -258,6 +363,17 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (ref.watch(autoResumeScanProvider)) {
       ref.listen(groupingFeedbackProvider, (_, _) => _scheduleFeedback());
+      ref.listen(scanProgressProvider, (previous, next) {
+        if (previous?.value?.isActive == true && next.value?.isActive != true) {
+          _scheduleFeedback();
+        }
+      });
+      ref.listen(pcTaskQueueStateProvider, (previous, next) {
+        if (previous?.value?.isRunning == true &&
+            next.value?.isRunning != true) {
+          _scheduleFeedback();
+        }
+      });
       ref.listen(lanSignatureProvider, (previous, next) {
         if (previous?.hasValue == true &&
             next.hasValue &&

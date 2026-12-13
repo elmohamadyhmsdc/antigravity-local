@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'package:drift/drift.dart' show Variable;
+
 import '../../data/api/api_exception.dart';
 import '../../data/api/dtos/analyze.dart';
 import '../../data/api/mobile_api.dart';
@@ -12,6 +14,7 @@ import '../../data/media/scan_scope.dart';
 import '../../data/repositories/app_settings.dart';
 import '../../data/repositories/face_refresh.dart';
 import '../../data/repositories/library_repository.dart';
+import '../../data/repositories/people_repository.dart';
 import '../grouping/grouping_config.dart';
 import '../grouping/grouping_runner.dart';
 import 'clean_rescan_service.dart';
@@ -68,6 +71,7 @@ class ScanEngine {
     String keepAliveTitle = 'Scanning your photos',
     this._photoActionMessage = 'Applying photo action…',
     this._afterRun,
+    this._onBeforeStart,
   }) : _repo = library,
        _clock = clock ?? DateTime.now,
        _delay = delay ?? ((d) => Future<void>.delayed(d)),
@@ -88,6 +92,10 @@ class ScanEngine {
 
   /// Runs after a scan pass finished (thumbnail cache trim).
   final Future<void> Function()? _afterRun;
+
+  /// Invoked when a scan starts so preemptible background work (such as
+  /// automatic confirmation grouping) yields immediately instead of blocking.
+  final void Function()? _onBeforeStart;
   final DateTime Function() _clock;
   final Future<void> Function(Duration) _delay;
   final String Function(ScanProgress) _describe;
@@ -132,6 +140,7 @@ class ScanEngine {
   static const _inLibraryActionKey = #agLibraryAction;
   final _libraryActions = Queue<_LibraryAction>();
   Future<void>? _libraryActionDrain;
+  String? _activeActionMessage;
   int _libraryActionVersion = 0;
   Object? _scanZoneToken;
   Object? _libraryActionToken;
@@ -151,9 +160,12 @@ class ScanEngine {
   /// Run a foreground photo operation between complete scan items. The current
   /// upload/store finishes first; the same scan and foreground service continue
   /// afterwards. Failure belongs to the action, never to the scan queue.
-  Future<T> runLibraryAction<T>(Future<T> Function() work) {
+  Future<T> runLibraryAction<T>(
+    Future<T> Function() work, {
+    String? waitingMessage,
+  }) {
     if (hasLibraryAccess) return work();
-    final action = _PendingLibraryAction(work);
+    final action = _PendingLibraryAction(work, waitingMessage: waitingMessage);
     _libraryActions.add(action);
     if (!_active) unawaited(_drainLibraryActions());
     return action.result.future;
@@ -169,21 +181,25 @@ class ScanEngine {
       final before = _progress;
       final showWaiting = _active && before.isActive;
       try {
-        if (showWaiting) {
-          _emit(
-            before.copyWith(
-              phase: ScanPhase.waiting,
-              message: _photoActionMessage,
-              clearEta: true,
-            ),
-          );
-        }
         while (_libraryActions.isNotEmpty) {
+          final nextMessage =
+              _libraryActions.first.waitingMessage ?? _photoActionMessage;
+          _activeActionMessage = nextMessage;
+          if (showWaiting) {
+            _emit(
+              before.copyWith(
+                phase: ScanPhase.waiting,
+                message: nextMessage,
+                clearEta: true,
+              ),
+            );
+          }
           await _preparedPhoto;
           // Pause may abandon an upload/grouping future. A foreground action
           // still waits for that request to finish before using the PC/library.
           await Future.wait(_inFlight.toList());
           final action = _libraryActions.removeFirst();
+          _activeActionMessage = action.waitingMessage ?? _photoActionMessage;
           final token = _libraryActionToken = Object();
           try {
             await runZoned(
@@ -196,6 +212,7 @@ class ScanEngine {
           _libraryActionVersion++;
         }
       } finally {
+        _activeActionMessage = null;
         if (showWaiting && _active) {
           _emit(before.copyWith(pausing: _pauseRequested));
         }
@@ -409,7 +426,22 @@ class ScanEngine {
     _pauseSignal = Completer<void>();
     final scanToken = _scanZoneToken = Object();
     try {
+      // Preempt any background confirmation grouping before waiting on library actions.
+      _onBeforeStart?.call();
+      if (_libraryActionDrain != null || _libraryActions.isNotEmpty) {
+        _emit(
+          _progress.copyWith(
+            phase: ScanPhase.waiting,
+            message: _activeActionMessage ?? _photoActionMessage,
+            clearEta: true,
+          ),
+        );
+      }
       await _drainLibraryActions();
+      if (_pauseRequested) {
+        await _pause(PauseReason.user);
+        return;
+      }
       var listAlbums = enumerate;
       var repairLibrary = repairCharacters;
       var resume = resumeRepairs;
@@ -819,27 +851,75 @@ class ScanEngine {
       if (libraryRescan && await rescan.hasPending()) return false;
       if (_pauseRequested) return false;
       if (_api() == null) return false;
-      _emit(_progress.copyWith(grouping: true));
+      String? pendingFeedbackRev;
+      if (!incremental) {
+        final revRow = await _store.db
+            .customSelect(
+              'SELECT value FROM settings WHERE key = ?',
+              variables: [Variable.withString(PeopleRepository.feedbackRevisionKey)],
+              readsFrom: {_store.db.settings},
+            )
+            .getSingleOrNull();
+        pendingFeedbackRev = revRow?.read<String>('value');
+      }
+      _emit(_progress.copyWith(grouping: true, clearMessage: true));
+      final cancel = GroupingCancelToken();
+      unawaited(
+        _pauseSignal.future.then((_) {
+          if (!cancel.isCancelled) cancel.cancel('Scan paused');
+        }),
+      );
+      void reportGrouping(GroupingProgress p) {
+        if (_pauseRequested || cancel.isCancelled) return;
+        _emit(_progress.copyWith(grouping: true, message: p.describe()));
+        unawaited(notify());
+      }
       var succeeded = false;
+      String? errorMessage;
       try {
         final result = await _orPause(
           libraryRescan
-              ? _grouping.repairLibrary()
+              ? _grouping.repairLibrary(
+                  onProgress: reportGrouping,
+                  cancel: cancel,
+                )
               : _grouping.run(
                   incremental: incremental,
                   repairExisting: rescanOnly && !incremental,
                   repairPersonId: incremental ? null : rescanPersonId,
+                  onProgress: reportGrouping,
+                  cancel: cancel,
                 ),
         );
         succeeded = !_pauseRequested && result != null && !result.skipped;
+        if (succeeded && pendingFeedbackRev != null) {
+          await _store.db.customUpdate(
+            'DELETE FROM settings WHERE key = ? AND value = ?',
+            variables: [
+              Variable.withString(PeopleRepository.feedbackRevisionKey),
+              Variable.withString(pendingFeedbackRev),
+            ],
+            updates: {_store.db.settings},
+          );
+        }
+      } on GroupingCancelledException {
+        succeeded = false;
       } on ApiException catch (e) {
         // grouping is repeatable at any time (Review has a "Sort now" button): never fail the scan for it
-        _emit(_progress.copyWith(message: e.message));
+        if (!e.isCancelled) {
+          errorMessage = e.message;
+        }
       } on Exception catch (e) {
         // same for anything else (a locked database, a dropped socket): the scan must still finish
-        _emit(_progress.copyWith(message: '$e'));
+        errorMessage = '$e';
       } finally {
-        _emit(_progress.copyWith(grouping: false));
+        _emit(
+          _progress.copyWith(
+            grouping: false,
+            message: errorMessage,
+            clearMessage: errorMessage == null,
+          ),
+        );
       }
       sinceGroupingPhotos = 0;
       sinceGroupingFaces = 0;
@@ -1260,11 +1340,14 @@ class ScanEngine {
 }
 
 abstract class _LibraryAction {
+  String? get waitingMessage;
   Future<void> execute();
 }
 
 class _PendingLibraryAction<T> implements _LibraryAction {
-  _PendingLibraryAction(this.work);
+  _PendingLibraryAction(this.work, {this.waitingMessage});
+  @override
+  final String? waitingMessage;
   final Future<T> Function() work;
   final result = Completer<T>();
 

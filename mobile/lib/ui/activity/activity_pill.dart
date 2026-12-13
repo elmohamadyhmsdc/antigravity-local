@@ -33,6 +33,7 @@ class ActivityPill extends ConsumerWidget {
       ActivityJob() => Icons.auto_awesome,
       ActivityUpgrade() => Icons.upgrade,
       ActivityOrganizing() => Icons.auto_fix_high,
+      ActivityLibraryUpdate() => Icons.sync,
       ActivityMultiple() => Icons.layers_outlined,
       ActivityFailed() => Icons.error_outline,
       ActivityIdle() => Icons.history,
@@ -42,6 +43,7 @@ class ActivityPill extends ConsumerWidget {
       ActivityJob(:final progress) ||
       ActivityUpgrade(:final progress) => progress,
       ActivityOrganizing(:final progress) => progress.fraction,
+      ActivityLibraryUpdate(:final progress) => progress,
       _ => null,
     };
 

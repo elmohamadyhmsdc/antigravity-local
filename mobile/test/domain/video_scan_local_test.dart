@@ -18,6 +18,7 @@ import 'package:antigravity_mobile/domain/scan/photo_result_store.dart';
 import 'package:antigravity_mobile/domain/scan/video_scan.dart';
 import 'package:antigravity_mobile/domain/scan/video_scan_progress.dart';
 import 'package:antigravity_mobile/domain/scan/video_sampling.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +93,7 @@ class FramePc extends VideoPc implements MobileApi {
   Future<GroupingPlanResponse> groupingPlan(
     GroupingPlanRequest request, {
     bool useBinaryF16 = false,
+    CancelToken? cancelToken,
   }) => throw UnimplementedError();
 
   @override

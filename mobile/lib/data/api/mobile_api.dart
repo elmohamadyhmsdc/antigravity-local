@@ -98,6 +98,7 @@ abstract interface class MobileApi {
   Future<GroupingPlanResponse> groupingPlan(
     GroupingPlanRequest request, {
     bool useBinaryF16 = false,
+    CancelToken? cancelToken,
   });
 
   /// POST /v1/analyze/targeted - on-demand high-accuracy detection for bodies, areas, faces, and objects.
@@ -150,6 +151,8 @@ ApiException _toApiException(Object error) {
       );
     }
     switch (error.type) {
+      case DioExceptionType.cancel:
+        return ApiException.cancelled();
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
@@ -789,17 +792,21 @@ class HttpMobileApi
   Future<GroupingPlanResponse> groupingPlan(
     GroupingPlanRequest request, {
     bool useBinaryF16 = false,
+    CancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) throw ApiException.cancelled();
     // base64/float16 + gzip of thousands of embeddings is real work: keep it off the UI isolate
     final body = await _guard(
       () => Isolate.run(
         useBinaryF16 ? request.encodeBinaryGzip : request.encodeGzip,
       ),
     );
+    if (cancelToken?.isCancelled == true) throw ApiException.cancelled();
     return _guard(() async {
       final response = await _dio.post(
         '/v1/grouping/plan',
         data: body,
+        cancelToken: cancelToken,
         options: Options(
           contentType: useBinaryF16
               ? 'application/vnd.antigravity.grouping+bin'

@@ -49,6 +49,7 @@ import 'domain/corrections/targeted_detection_service.dart';
 
 export 'domain/corrections/targeted_detection_service.dart';
 import 'domain/grouping/grouping_runner.dart';
+import 'domain/grouping/library_update_state.dart';
 import 'domain/grouping/magic_organize.dart';
 import 'domain/grouping/person_collector_service.dart';
 import 'domain/grouping/verified_body_matcher.dart';
@@ -511,7 +512,10 @@ final Provider<ScanEngine> scanEngineProvider = Provider<ScanEngine>((ref) {
     keepAlive: ref.watch(scanKeepAliveProvider),
     keepAliveTitle: _en.scanNotificationTitle,
     photoActionMessage: _en.scanPhotoActionRunning,
-    describe: (p) => p.video != null
+    onBeforeStart: () => ref.read(libraryUpdateProvider.notifier).preempt(),
+    describe: (p) => p.grouping
+        ? (p.message ?? _en.scanSorting)
+        : p.video != null
         ? '${p.message ?? _en.scanRunning} · ${_en.scanNotificationText(p.done + p.failed, p.total, p.facesFound + p.video!.facesFound)}'
         : _en.scanNotificationText(p.done + p.failed, p.total, p.facesFound),
     afterRun: () async {
@@ -745,6 +749,7 @@ final pcTaskQueueKeepAliveProvider = Provider<ScanKeepAlive>(
   (ref) => ForegroundServiceKeepAlive(
     channelName: 'antigravity_pc_task_queue',
     channelDescription: 'Sequential PC task queue progress while the screen is off.',
+    fallbackOnly: true,
   ),
 );
 
@@ -864,6 +869,7 @@ final pcTaskQueueProvider = Provider<PcTaskQueue>((ref) {
       }
     },
     keepAlive: ref.watch(pcTaskQueueKeepAliveProvider),
+    onBeforeRunTask: () => ref.read(libraryUpdateProvider.notifier).preempt(),
   );
   ref.listen(serverStatusProvider, (_, _) => queue.notifyPcStatusChanged());
   unawaited(queue.restore());

@@ -50,7 +50,9 @@ class DoubtAudit {
     int? anchorPersonId,
     bool anchorAll = false,
     bool rebuilding = false,
+    bool Function()? isCancelled,
   }) async {
+    if (isCancelled?.call() == true) return const DoubtResult();
     final people = await _db
         .customSelect(
           'SELECT id, avatar_face_id FROM persons WHERE kind = ? AND grouping_locked = 0 AND hidden = 0 ORDER BY id',
@@ -68,6 +70,7 @@ class DoubtAudit {
     final coreModels = <int, String>{};
     final slice = Stopwatch()..start();
     for (final p in people) {
+      if (isCancelled?.call() == true) return const DoubtResult();
       final pid = p.read<int>('id');
       final rows = await _db
           .customSelect(
@@ -234,6 +237,7 @@ class DoubtAudit {
 
     // Where a doubtful face fits better: the other person whose core it is closest to.
     for (final entry in flagged.entries) {
+      if (isCancelled?.call() == true) return const DoubtResult();
       for (final d in entry.value) {
         final v = d.embedding;
         final v2 = d.embeddingV2;
@@ -301,6 +305,7 @@ class DoubtAudit {
       }
     }
 
+    if (isCancelled?.call() == true) return const DoubtResult();
     var count = 0;
     await _db.transaction(() async {
       await _db.customUpdate(

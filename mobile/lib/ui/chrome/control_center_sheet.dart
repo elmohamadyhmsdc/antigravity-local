@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/router.dart';
+import '../../domain/grouping/grouping_runner.dart';
+import '../../domain/grouping/library_update_state.dart';
 import '../../domain/queue/pc_task_queue.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../features/review/magic_organize_flow.dart';
@@ -162,13 +164,36 @@ class ControlCenterSheet extends ConsumerWidget {
                 type: task is ActivityScanning
                     ? ProgressCardType.scan
                     : ProgressCardType.job,
-                title: activityLabel(l10n, task),
+                title: switch (task) {
+                  ActivityLibraryUpdate() => 'Updating library',
+                  _ => activityLabel(l10n, task),
+                },
+                subtitle: switch (task) {
+                  ActivityLibraryUpdate(:final update) => update.cancelling
+                      ? 'Stopping…'
+                      : '${update.progress.collectionLabel} · ${update.progress.stageLabel}',
+                  ActivityScanning() => scan?.message,
+                  _ => null,
+                },
                 progress: switch (task) {
                   ActivityScanning(:final progress) ||
                   ActivityJob(:final progress) ||
                   ActivityUpgrade(:final progress) => progress.clamp(0, 1),
                   ActivityOrganizing(:final progress) => progress.fraction,
+                  ActivityLibraryUpdate(:final progress) => progress,
                   _ => 0,
+                },
+                stepLabel: switch (task) {
+                  ActivityLibraryUpdate(:final update) =>
+                    update.progress.step > 0
+                        ? 'Step ${update.progress.step} of ${update.progress.totalSteps}'
+                        : 'Starting…',
+                  _ => null,
+                },
+                etaLabel: switch (task) {
+                  ActivityLibraryUpdate(:final update) =>
+                    '${formatElapsedDuration(update.elapsed)} elapsed',
+                  _ => null,
                 },
                 onPause: switch (task) {
                   ActivityScanning() => () {
@@ -199,6 +224,14 @@ class ControlCenterSheet extends ConsumerWidget {
                       ref.read(poseSemanticsBackfillProvider).pause();
                     }
                   },
+                  _ => null,
+                },
+                onCancel: switch (task) {
+                  ActivityLibraryUpdate(:final update) => update.cancelling
+                      ? null
+                      : () => ref
+                            .read(libraryUpdateProvider.notifier)
+                            .cancelByUser(),
                   _ => null,
                 },
                 onTap: task is ActivityJob

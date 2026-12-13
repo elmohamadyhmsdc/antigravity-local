@@ -1,6 +1,7 @@
 // The three grouping rounds and how the phone applies the PC's plan: confident decisions only,
 // real ids, one transaction per round, and anything the user did meanwhile wins.
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -1106,6 +1107,32 @@ void main() {
     expect(afterReq.models.single.protoV2, isNotNull);
     expect(afterReq.models.single.membersV2, hasLength(1));
     expect(afterReq.pending.single.embeddingV2, isNotNull);
+  });
+
+  test('run emits GroupingProgress stages and aborts immediately on cancel', () async {
+    final sara = await seedPerson(db, name: 'Sara');
+    await seedFace(db, personId: sara, seed: 1);
+    await seedFace(db, seed: 2);
+    final blocked = Completer<GroupingPlanResponse>();
+    final entered = Completer<void>();
+    api.groupingHandler = (request) {
+      if (!entered.isCompleted) entered.complete();
+      return blocked.future;
+    };
+    final stages = <GroupingStage>[];
+    final token = GroupingCancelToken();
+    final future = runner.run(
+      onProgress: (p) => stages.add(p.stage),
+      cancel: token,
+    );
+    await entered.future;
+    expect(stages, containsAllInOrder([
+      GroupingStage.auditing,
+      GroupingStage.preparing,
+      GroupingStage.faces,
+    ]));
+    token.cancel('User stopped update');
+    await expectLater(future, throwsA(isA<GroupingCancelledException>()));
   });
 }
 

@@ -42,6 +42,9 @@ String activityLabel(
     l10n,
     progress,
   ),
+  ActivityLibraryUpdate(:final update) => update.cancelling
+      ? 'Stopping library update…'
+      : 'Updating library · ${update.progress.shortLabel}',
   ActivityMultiple(
     :final primaryDescription,
     :final primary,

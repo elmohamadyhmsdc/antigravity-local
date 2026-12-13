@@ -179,7 +179,9 @@ class ForegroundServiceCoordinator {
   final ForegroundBackend backend;
   final NativeWakeLock wakeLock;
   final error = ValueNotifier<Object?>(null);
-  final _leases = <String, ({String title, String text})>{};
+  final _leases = <String, ({String title, String text, bool fallbackOnly})>{};
+  String? _lastRenderedTitle;
+  String? _lastRenderedText;
   Future<void> _pending = Future.value();
   bool get hasWork => _leases.isNotEmpty;
   Future<void> _enqueue(bool Function() change, {bool retryOnError = false}) {
@@ -195,19 +197,35 @@ class ForegroundServiceCoordinator {
           if (!wasEmpty) {
             await wakeLock.release();
           }
+          _lastRenderedTitle = null;
+          _lastRenderedText = null;
           if (running) await backend.stop();
         } else {
           if (wasEmpty) {
             await wakeLock.acquire();
           }
-          final title = _leases.length == 1
-              ? _leases.values.first.title
+          final primary = _leases.values
+              .where((lease) => !lease.fallbackOnly)
+              .toList();
+          final visible = primary.isNotEmpty
+              ? primary
+              : _leases.values.toList();
+          final title = visible.length == 1
+              ? visible.first.title
               : 'Your Gallery';
-          final text = _leases.values.map((lease) => lease.text).join(' • ');
+          final text = visible.map((lease) => lease.text).join(' • ');
           if (running) {
-            await backend.update(title, text);
+            if (title != _lastRenderedTitle ||
+                text != _lastRenderedText ||
+                (retryOnError && error.value != null)) {
+              await backend.update(title, text);
+              _lastRenderedTitle = title;
+              _lastRenderedText = text;
+            }
           } else {
             await backend.start(title, text);
+            _lastRenderedTitle = title;
+            _lastRenderedText = text;
           }
         }
         error.value = null;
@@ -218,8 +236,13 @@ class ForegroundServiceCoordinator {
     });
   }
 
-  Future<void> acquire(String key, String title, String text) => _enqueue(() {
-    final next = (title: title, text: text);
+  Future<void> acquire(
+    String key,
+    String title,
+    String text, {
+    bool fallbackOnly = false,
+  }) => _enqueue(() {
+    final next = (title: title, text: text, fallbackOnly: fallbackOnly);
     if (_leases[key] == next) return false;
     _leases[key] = next;
     return true;
@@ -229,7 +252,11 @@ class ForegroundServiceCoordinator {
     final lease = _leases[key];
     if (lease == null) return false;
     if (lease.text == text) return false;
-    _leases[key] = (title: lease.title, text: text);
+    _leases[key] = (
+      title: lease.title,
+      text: text,
+      fallbackOnly: lease.fallbackOnly,
+    );
     return true;
   }, retryOnError: true);
 
@@ -247,14 +274,20 @@ class ForegroundServiceKeepAlive implements ScanKeepAlive {
     required this.channelName,
     required this.channelDescription,
     this.coordinator,
+    this.fallbackOnly = false,
   });
   final String channelName, channelDescription;
   final ForegroundServiceCoordinator? coordinator;
+
+  /// When true, this lease keeps the foreground service alive across task
+  /// transitions without adding duplicate text while another task owns the
+  /// notification.
+  final bool fallbackOnly;
   ForegroundServiceCoordinator get _service =>
       coordinator ?? foregroundServiceCoordinator;
   @override
   Future<void> start({required String title, required String text}) =>
-      _service.acquire(channelName, title, text);
+      _service.acquire(channelName, title, text, fallbackOnly: fallbackOnly);
   @override
   Future<void> update(String text) => _service.update(channelName, text);
   @override

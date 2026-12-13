@@ -220,6 +220,7 @@ class PcTaskQueue {
     required this.runTask,
     this.pauseTask,
     this.keepAlive,
+    this.onBeforeRunTask,
     Future<void> Function(Duration)? delay,
     DateTime Function()? clock,
   }) : _delay = delay ?? Future<void>.delayed,
@@ -234,6 +235,7 @@ class PcTaskQueue {
   final Future<PcTaskExecutionResult> Function(PcQueuedTask task) runTask;
   final Future<void> Function(PcTaskKind kind)? pauseTask;
   final ScanKeepAlive? keepAlive;
+  final void Function()? onBeforeRunTask;
   final Future<void> Function(Duration) _delay;
   final DateTime Function() _clock;
 
@@ -394,6 +396,17 @@ class PcTaskQueue {
     }
   }
 
+  static String _taskNotificationText(PcTaskKind kind, int queuedAfter) {
+    final base = switch (kind) {
+      PcTaskKind.scan => 'Library scan',
+      PcTaskKind.faceUpgrade => 'Face accuracy upgrade',
+      PcTaskKind.bodyUpgrade => 'Body matching upgrade',
+      PcTaskKind.poseSemantics => 'Body position analysis',
+      PcTaskKind.magicOrganize => 'Magic Organize',
+    };
+    return queuedAfter > 0 ? '$base (+$queuedAfter queued)' : base;
+  }
+
   Future<void> _pump() async {
     if (_pumping || _disposed || _state.pausedByUser) return;
     if (_state.queued.isEmpty && _state.current == null) return;
@@ -437,6 +450,9 @@ class PcTaskQueue {
               waitingReason: reason,
             ),
           );
+          try {
+            await keepAlive?.update(reason);
+          } catch (_) {}
           if (avail == PcAvailability.busy) {
             offlineWaited = Duration.zero;
             offlineBackoff = const Duration(seconds: 5);
@@ -497,8 +513,12 @@ class PcTaskQueue {
         await _persist();
 
         try {
-          await keepAlive?.update(running.kind.name);
+          await keepAlive?.update(
+            _taskNotificationText(running.kind, remaining.length),
+          );
         } catch (_) {}
+
+        onBeforeRunTask?.call();
 
         PcTaskExecutionResult result;
         try {
@@ -529,6 +549,11 @@ class PcTaskQueue {
                   result.reason ?? 'Waiting for PC GPU job to finish…',
             ),
           );
+          try {
+            await keepAlive?.update(
+              result.reason ?? 'Waiting for PC GPU job to finish…',
+            );
+          } catch (_) {}
           await _persist();
           await _waitForPcStep(const Duration(seconds: 5));
           if (_state.pausedByUser && _state.current != null) {

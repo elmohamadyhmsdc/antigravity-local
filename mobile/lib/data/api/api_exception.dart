@@ -39,6 +39,7 @@ class ApiException implements Exception {
 
   static const networkCode = 'network';
   static const timeoutCode = 'timeout';
+  static const cancelledCode = 'cancelled';
   static const certificateCode = 'certificate_mismatch';
   static const badResponseCode = 'bad_response';
 
@@ -49,6 +50,11 @@ class ApiException implements Exception {
     code: timeoutCode,
     message: 'The PC did not answer in time.',
     retryable: true,
+  );
+
+  factory ApiException.cancelled() => const ApiException(
+    code: cancelledCode,
+    message: 'Request cancelled.',
   );
 
   factory ApiException.certificate() => const ApiException(
@@ -72,6 +78,7 @@ class ApiException implements Exception {
   bool get isGpuBusy => code == 'gpu_busy';
   bool get isResourcePressure => code == 'resource_pressure';
   bool get isUnauthorized => code == 'unauthorized';
+  bool get isCancelled => code == cancelledCode;
   bool get isOffline => code == networkCode || code == timeoutCode;
 
   @override

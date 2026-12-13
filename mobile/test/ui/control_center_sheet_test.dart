@@ -1,4 +1,6 @@
 import 'package:antigravity_mobile/data/api/api_exception.dart';
+import 'package:antigravity_mobile/domain/grouping/grouping_runner.dart';
+import 'package:antigravity_mobile/domain/grouping/library_update_state.dart';
 import 'package:antigravity_mobile/domain/grouping/magic_organize.dart';
 import 'package:antigravity_mobile/l10n/app_localizations.dart';
 import 'package:antigravity_mobile/providers.dart';
@@ -142,4 +144,62 @@ void main() {
     expect(find.text('Analyzing positions · 30%'), findsOneWidget);
     await env.dispose(tester);
   });
+
+  testWidgets(
+    'Control Center shows Updating library progress, elapsed time, and working Cancel button',
+    (tester) async {
+      final env = TestEnv(session: testSession);
+      final caps = FakeMobileApi().capabilities_;
+      var cancelled = false;
+      final startedAt = DateTime(2026, 12, 13, 12, 0, 0);
+      final container = ProviderContainer(
+        overrides: [
+          ...env.overrides,
+          serverStatusProvider.overrideWith(
+            (_) => Stream.value(ServerReady(caps)),
+          ),
+        ],
+      );
+      container.read(libraryUpdateProvider.notifier).start(
+        GroupingProgress(
+          collection: 'person',
+          stage: GroupingStage.bodies,
+          step: 4,
+          totalSteps: 10,
+          startedAt: startedAt,
+        ),
+        onCancel: () => cancelled = true,
+        onPreempt: () {},
+      );
+      container
+          .read(libraryUpdateProvider.notifier)
+          .tick(startedAt.add(const Duration(seconds: 42)));
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: ControlCenterSheet()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Updating library'), findsOneWidget);
+      expect(find.text('People · Linking bodies'), findsOneWidget);
+      expect(find.text('Step 4 of 10'), findsOneWidget);
+      expect(find.text('0:42 elapsed'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(cancelled, isTrue);
+      expect(find.text('Stopping…'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await env.dispose(tester);
+    },
+  );
 }
