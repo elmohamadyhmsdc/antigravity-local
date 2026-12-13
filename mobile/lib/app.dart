@@ -16,6 +16,7 @@ import 'ui/activity/activity_pill_host.dart';
 import 'data/api/api_exception.dart';
 import 'data/api/mobile_api.dart';
 import 'data/platform/background_execution.dart';
+import 'data/platform/lan_network.dart';
 import 'data/repositories/people_repository.dart';
 import 'domain/grouping/grouping_runner.dart';
 import 'domain/grouping/library_update_state.dart';
@@ -345,9 +346,10 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   }
 
   void _refreshConnection() {
+    invalidateLanInterfaceCache();
     final api = ref.read(mobileApiProvider);
     if (api is HttpMobileApi) api.resetTransport();
-    ref.invalidate(serverStatusProvider);
+    ref.read(serverStatusTriggerProvider).trigger();
     ref.invalidate(backgroundStatusProvider);
   }
 

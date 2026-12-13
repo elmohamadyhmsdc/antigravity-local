@@ -62,7 +62,7 @@ class MainActivity : FlutterActivity() {
             it.setMethodCallHandler(backup::handle)
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "antigravity/network")
-            .setMethodCallHandler(NetworkBridge()::handle)
+            .setMethodCallHandler(NetworkBridge(appContext)::handle)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "antigravity/video_scan")
             .setMethodCallHandler(VideoScanBridge(appContext)::handle)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "antigravity/crop_export")

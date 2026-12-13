@@ -35,7 +35,12 @@ HttpClientAdapter pinnedHttpAdapter(String fingerprint) {
     createHttpClient: () {
       final client = HttpClient(
         context: SecurityContext(withTrustedRoots: false),
-      );
+      )
+        // Close idle keep-alive sockets before the PC server (timeout_keep_alive=75s)
+        // or Wi-Fi NAT silently drops them mid-request.
+        ..idleTimeout = const Duration(seconds: 30)
+        ..connectionTimeout = const Duration(seconds: 8)
+        ..maxConnectionsPerHost = 6;
       client.findProxy = (_) => 'DIRECT';
       client.connectionFactory = (uri, proxyHost, proxyPort) async {
         if (uri.scheme != 'https' || proxyHost != null) {

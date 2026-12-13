@@ -177,16 +177,39 @@ ApiException _toApiException(Object error) {
   return ApiException.network('$error');
 }
 
-/// A pooled keep-alive connection the PC already closed (it idles connections out): dart:io only
-/// notices when the next request fails before any response byte. Nothing reached the server, so
-/// every call below (all stateless or idempotent) is safe to repeat once on a fresh connection.
+/// A pooled keep-alive connection the PC, Wi-Fi radio, or NAT already dropped: dart:io only
+/// notices when the next request fails on the dead socket. Nothing reached the server, so
+/// retrying once on a fresh TLS socket heals the drop invisibly.
 bool isStaleConnectionError(Object error) {
   if (error is! DioException) return false;
+  if (error.type == DioExceptionType.badCertificate ||
+      error.type == DioExceptionType.cancel) {
+    return false;
+  }
   final inner = error.error;
-  return inner is HttpException &&
-      inner.message.contains(
-        'Connection closed before full header was received',
-      );
+  if (inner is HandshakeException) return false;
+  if (inner is HttpException) {
+    final msg = inner.message.toLowerCase();
+    return msg.contains('connection closed') ||
+        msg.contains('connection reset') ||
+        msg.contains('broken pipe') ||
+        msg.contains('connection terminated');
+  }
+  if (inner is SocketException) {
+    final msg = '${inner.message} ${inner.osError?.message ?? ''}'
+        .toLowerCase();
+    return msg.contains('connection reset') ||
+        msg.contains('broken pipe') ||
+        msg.contains('software caused connection abort') ||
+        msg.contains('connection closed') ||
+        msg.contains('eof');
+  }
+  if (inner is TlsException) {
+    final msg = inner.message.toLowerCase();
+    return msg.contains('connection closed') ||
+        msg.contains('bad file descriptor');
+  }
+  return false;
 }
 
 Future<T> _guard<T>(Future<T> Function() call) async {
@@ -222,6 +245,7 @@ class HttpMobileApi
     this.session, {
     Dio? dio,
     Duration connectTimeout = const Duration(seconds: 8),
+    this.onRecoverConnection,
   }) : _dio =
            dio ??
            createPinnedDio(
@@ -234,6 +258,49 @@ class HttpMobileApi
 
   ServerSession session;
   final Dio _dio;
+  final Future<bool> Function()? onRecoverConnection;
+
+  /// Wraps every API call with automatic stale-socket healing (reset transport +
+  /// retry once) and optional silent endpoint recovery if the PC's IP changed or
+  /// the Wi-Fi link briefly dropped.
+  Future<T> _guard<T>(
+    Future<T> Function() call, {
+    bool allowRecovery = true,
+  }) async {
+    try {
+      try {
+        return await call();
+      } catch (e) {
+        if (isStaleConnectionError(e)) {
+          resetTransport();
+          return await call();
+        }
+        rethrow;
+      }
+    } catch (e) {
+      final apiError = _toApiException(e);
+      final recover = onRecoverConnection;
+      if (allowRecovery &&
+          apiError.isOffline &&
+          !apiError.isCancelled &&
+          recover != null) {
+        var recovered = false;
+        try {
+          recovered = await recover();
+        } on Object {
+          recovered = false;
+        }
+        if (recovered) {
+          try {
+            return await call();
+          } catch (retryError) {
+            throw _toApiException(retryError);
+          }
+        }
+      }
+      throw apiError;
+    }
+  }
 
   ExternalBackupApi get externalBackup => ExternalBackupApi(_dio);
 
@@ -560,6 +627,7 @@ class HttpMobileApi
         ),
       ),
     ),
+    allowRecovery: false,
   );
 
   @override
@@ -572,6 +640,7 @@ class HttpMobileApi
         ),
       ),
     ),
+    allowRecovery: false,
   );
 
   @override

@@ -35,6 +35,9 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen>
     _port.text = '${saved?.port ?? 8443}';
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+    if (saved != null) {
+      ref.read(serverStatusTriggerProvider).trigger();
+    }
   }
 
   @override
@@ -111,7 +114,7 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen>
     }
     _host.text = endpoint.host;
     _port.text = '${endpoint.port}';
-    ref.invalidate(serverStatusProvider);
+    ref.read(serverStatusTriggerProvider).trigger();
     setState(() => _notice = AppLocalizations.of(context).connectionRestored);
   }
 

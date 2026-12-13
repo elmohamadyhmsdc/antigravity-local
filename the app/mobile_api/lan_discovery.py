@@ -25,46 +25,108 @@ class LanResponder:
         self.thread = None
         self.stopped = threading.Event()
 
-    def start(self):
-        connection = None
+    def _open_socket(self):
+        connection = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            connection = socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
-            connection.bind((self.bind,self.port))
-            connection.settimeout(.5)
+            connection.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            # On Windows, an ICMP Port Unreachable from a phone that closed its
+            # discovery socket surfaces on the next recvfrom() as WinError 10054
+            # (ConnectionResetError). Disable SIO_UDP_CONNRESET so it never kills
+            # or disrupts the discovery loop.
+            sio_udp_connreset = getattr(socket, 'SIO_UDP_CONNRESET', None)
+            if sio_udp_connreset is not None:
+                try:
+                    connection.ioctl(sio_udp_connreset, False)
+                except OSError:
+                    pass
+            connection.bind((self.bind, self.port))
+            connection.settimeout(0.5)
+            return connection
+        except BaseException:
+            connection.close()
+            raise
+
+    def start(self):
+        try:
+            connection = self._open_socket()
             self.socket = connection
             self.port = connection.getsockname()[1]
-            self.thread = threading.Thread(target=self._run,name='lan-discovery',daemon=True)
+            self.thread = threading.Thread(target=self._run, name='lan-discovery', daemon=True)
             self.thread.start()
             return True
         except OSError as error:
-            if connection: connection.close()
             self.log(f'[discovery] UDP unavailable: {error}; QR/manual connection still works.')
+            return False
+
+    def _rebind_socket(self):
+        old = self.socket
+        self.socket = None
+        if old is not None:
+            try:
+                old.close()
+            except OSError:
+                pass
+        if self.stopped.is_set():
+            return False
+        try:
+            self.socket = self._open_socket()
+            return True
+        except OSError:
             return False
 
     def _run(self):
         window, count = time.monotonic(), 0
         while not self.stopped.is_set():
+            sock = self.socket
+            if sock is None:
+                if self.stopped.wait(1.0):
+                    break
+                self._rebind_socket()
+                continue
             try:
-                raw, peer = self.socket.recvfrom(1025)
-                if time.monotonic()-window >= 1: window,count = time.monotonic(),0
+                raw, peer = sock.recvfrom(1025)
+                if time.monotonic() - window >= 1:
+                    window, count = time.monotonic(), 0
                 count += 1
-                if count > 20 or len(raw) > 1024 or not private_v4(peer[0]): continue
+                if count > 40 or len(raw) > 1024 or not private_v4(peer[0]):
+                    continue
                 request = json.loads(raw)
-                if (not isinstance(request,dict) or request.get('service') != SERVICE
+                if (not isinstance(request, dict) or request.get('service') != SERVICE
                         or request.get('version') != 1
-                        or re.fullmatch(r'[a-f0-9]{32}',str(request.get('nonce',''))) is None): continue
-                response = {'service':SERVICE,'version':1,'nonce':request['nonce'],
-                    'server_id':self.ctx.auth.server_id,'name':self.ctx.auth.server_name[:128],
-                    'port':self.ctx.api_port}
-                self.socket.sendto(json.dumps(response).encode('utf-8'),peer)
-            except (ValueError,UnicodeError): continue
-            except socket.timeout: continue
-            except OSError: break
+                        or re.fullmatch(r'[a-f0-9]{32}', str(request.get('nonce', ''))) is None):
+                    continue
+                response = {'service': SERVICE, 'version': 1, 'nonce': request['nonce'],
+                    'server_id': self.ctx.auth.server_id, 'name': self.ctx.auth.server_name[:128],
+                    'port': self.ctx.api_port}
+                try:
+                    sock.sendto(json.dumps(response).encode('utf-8'), peer)
+                except OSError:
+                    continue
+            except (ValueError, UnicodeError):
+                continue
+            except socket.timeout:
+                continue
+            except ConnectionResetError:
+                # Transient Windows ICMP Port Unreachable (WinError 10054): keep serving.
+                continue
+            except OSError:
+                if self.stopped.is_set():
+                    break
+                if self.stopped.wait(0.5):
+                    break
+                self._rebind_socket()
 
     def stop(self):
         self.stopped.set()
-        if self.socket: self.socket.close()
-        if self.thread: self.thread.join(timeout=2)
+        sock = self.socket
+        self.socket = None
+        if sock:
+            try:
+                sock.close()
+            except OSError:
+                pass
+        if self.thread:
+            self.thread.join(timeout=2)
 
 
 class NetworkMonitor:
