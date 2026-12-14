@@ -263,6 +263,72 @@ def _aligned_landmarks_68(face: Any, matrix: np.ndarray, output_size: int) -> np
     return _synthesize_68_landmarks(output_size)
 
 
+def _pickle_dumps_numpy1_compat(obj: Any) -> bytes:
+    """Serialize with pickle protocol 2 using NumPy 1.x module paths for DeepFaceLab (Python 3.6)."""
+    raw = pickle.dumps(obj, protocol=2)
+    return raw.replace(b"numpy._core.", b"numpy.core.").replace(b"numpy._core\n", b"numpy.core\n")
+
+
+def _repair_dfl_jpeg_numpy_pickle(path: Path) -> bool:
+    """Rewrite legacy NumPy 2.x `numpy._core` pickle paths inside a DFL APP15 JPEG segment."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return False
+    if b"numpy._core" not in raw or len(raw) < 6 or raw[:2] != b"\xff\xd8":
+        return False
+
+    pos = 2
+    n = len(raw)
+    out = bytearray(raw[:2])
+    changed = False
+    while pos + 4 <= n:
+        if raw[pos] != 0xFF:
+            out.extend(raw[pos:])
+            break
+        marker_start = pos
+        while pos < n and raw[pos] == 0xFF:
+            pos += 1
+        if pos >= n:
+            out.extend(raw[marker_start:])
+            break
+        marker = raw[pos]
+        pos += 1
+        if marker in (0xDA, 0xD9):  # SOS or EOI
+            out.extend(raw[marker_start:])
+            break
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            out.extend(raw[marker_start:pos])
+            continue
+        if pos + 2 > n:
+            out.extend(raw[marker_start:])
+            break
+        seg_len = struct.unpack(">H", raw[pos : pos + 2])[0]
+        if seg_len < 2 or pos + seg_len > n:
+            out.extend(raw[marker_start:])
+            break
+        payload = raw[pos + 2 : pos + seg_len]
+        if marker == 0xEF and b"numpy._core" in payload:
+            fixed = payload.replace(b"numpy._core.", b"numpy.core.").replace(b"numpy._core\n", b"numpy.core\n")
+            if fixed != payload and len(fixed) + 2 <= 65535:
+                out.extend(b"\xff\xef")
+                out.extend(struct.pack(">H", len(fixed) + 2))
+                out.extend(fixed)
+                changed = True
+            else:
+                out.extend(raw[marker_start : pos + seg_len])
+        else:
+            out.extend(raw[marker_start : pos + seg_len])
+        pos += seg_len
+    else:
+        if pos < n:
+            out.extend(raw[pos:])
+
+    if changed:
+        path.write_bytes(bytes(out))
+    return changed
+
+
 def _encode_dfl_jpeg(aligned_bgr: np.ndarray, landmarks_68: np.ndarray, source_filename: str) -> bytes:
     ok, buf = cv2.imencode(".jpg", aligned_bgr, [cv2.IMWRITE_JPEG_QUALITY, 95])
     if not ok:
@@ -277,7 +343,7 @@ def _encode_dfl_jpeg(aligned_bgr: np.ndarray, landmarks_68: np.ndarray, source_f
         "source_filename": str(source_filename),
         "eyebrows_expand_mod": 1.0,
     }
-    payload = pickle.dumps(dfl_dict, protocol=2)
+    payload = _pickle_dumps_numpy1_compat(dfl_dict)
     if len(payload) + 2 > 65535:
         return jpg
     app15 = b"\xff\xef" + struct.pack(">H", len(payload) + 2) + payload
@@ -958,6 +1024,7 @@ def _dfl_subprocess_env(env: DflEnvironment, temp_dir: Path) -> Dict[str, str]:
     temp_dir.mkdir(parents=True, exist_ok=True)
     sub_env["TMP"] = str(temp_dir)
     sub_env["TEMP"] = str(temp_dir)
+    sub_env["PYTHONUNBUFFERED"] = "1"
     return sub_env
 
 
@@ -1200,6 +1267,12 @@ def run_dfm_training(
             used_generic_dst = any(p.name.startswith("generic_") for p in existing_dst)
             generic_dst_count = sum(1 for p in existing_dst if p.name.startswith("generic_"))
 
+        # Ensure previously built facesets encoded under NumPy 2.x are readable by DFL (NumPy 1.x).
+        for folder in (src_dir, dst_dir):
+            if folder.exists():
+                for img_path in folder.glob("*.jpg"):
+                    _repair_dfl_jpeg_numpy_pickle(img_path)
+
         write_dfl_model_options(
             model_dir,
             architecture=architecture,
@@ -1226,11 +1299,13 @@ def run_dfm_training(
             model_name=model_name,
         )
 
-        state: Dict[str, Any] = {"iteration": 0, "src_loss": None, "dst_loss": None}
+        state: Dict[str, Any] = {"iteration": 0, "src_loss": None, "dst_loss": None, "fatal_error": None}
 
         def _on_line(line: str) -> None:
             parsed = parse_dfl_progress_line(line)
             if parsed is None:
+                if line.startswith("Error:") and state["fatal_error"] is None:
+                    state["fatal_error"] = line
                 return
             state["iteration"] = parsed["iteration"]
             state["src_loss"] = parsed["src_loss"]
@@ -1250,6 +1325,8 @@ def run_dfm_training(
                 )
 
         def _reached(line: str) -> bool:
+            if state["fatal_error"] is not None:
+                return True
             if "Reached target iteration" in line:
                 return True
             parsed = parse_dfl_progress_line(line)
@@ -1272,6 +1349,8 @@ def run_dfm_training(
         )
         if stopped and stopped():
             return None
+        if state["fatal_error"] is not None:
+            raise RuntimeError(f"DeepFaceLab training failed: {state['fatal_error']}")
         if train_rc != 0:
             raise RuntimeError(f"DeepFaceLab training exited with code {train_rc}")
 

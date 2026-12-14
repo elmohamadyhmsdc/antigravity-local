@@ -262,6 +262,29 @@ class DfmTrainerUnitTests(unittest.TestCase):
         decoded = cv2.imdecode(np.frombuffer(sample_bytes, np.uint8), cv2.IMREAD_COLOR)
         self.assertEqual(decoded.shape, (512, 512, 3))
         self.assertIn(b"\xff\xef", sample_bytes)
+        self.assertNotIn(b"numpy._core", sample_bytes)
+
+        # Verify legacy NumPy 2.x APP15 pickle metadata is repaired cleanly
+        legacy_jpg = self.root / "legacy_np2.jpg"
+        raw_np2 = sample_bytes.replace(b"numpy.core.", b"numpy._core.")
+        # Re-encode APP15 segment length to simulate a valid NumPy 2.x DFL JPEG
+        if raw_np2 != sample_bytes:
+            import struct
+            idx = sample_bytes.index(b"\xff\xef")
+            old_len = struct.unpack(">H", sample_bytes[idx + 2 : idx + 4])[0]
+            old_payload = sample_bytes[idx + 4 : idx + 2 + old_len]
+            np2_payload = old_payload.replace(b"numpy.core.", b"numpy._core.")
+            rebuilt = (
+                sample_bytes[: idx + 2]
+                + struct.pack(">H", len(np2_payload) + 2)
+                + np2_payload
+                + sample_bytes[idx + 2 + old_len :]
+            )
+            legacy_jpg.write_bytes(rebuilt)
+            self.assertTrue(dt._repair_dfl_jpeg_numpy_pickle(legacy_jpg))
+            repaired_bytes = legacy_jpg.read_bytes()
+            self.assertNotIn(b"numpy._core", repaired_bytes)
+            self.assertTrue(dt._has_dfl_app15(repaired_bytes))
 
         # Minimum 8-face guard
         with self.assertRaises(ValueError):

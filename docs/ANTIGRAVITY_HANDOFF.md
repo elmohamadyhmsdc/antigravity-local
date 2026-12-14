@@ -1,14 +1,47 @@
 # Antigravity handoff — 2026-10-19
 
-## Fix: `Invalid Studio result manifest` on `build_dfm_faceset` / `train_dfm` / `build_identity` — 2026-12-14
+## Fix: DeepFaceLab AMP Training Stuck at 8% (`numpy._core` Pickle Incompatibility) — 2026-12-14
 
-- **User report:** Screenshot of `Job details` for `Build DFM faceset` showing `Failed` at `100% Curating DFM faceset` with `ApiException(bad_response): The PC sent something this app does not understand: Invalid Studio result manifest`.
-- **Root cause:** The PC backend (`the app/mobile_api/studio_jobs.py` & `routes_jobs.py`) produces and serves 9 Studio result files, including `dfm_faceset.zip` (`application/zip`), `model.dfm` (`application/octet-stream`), and `identity_bundle.json` (`application/json`), and `ArtifactStore.stage()` (`mobile/lib/domain/jobs/artifact_store.dart`) already handles all three. However, `StudioResultFile.fromJson` in `mobile/lib/data/api/dtos/jobs.dart` had an older 6-entry allowlist missing those three files, so when the PC job completed at 100% (verified on disk in `the app/mobile_workspace/jobs/studio_3c0969ae03874fd68449d89382abfb96/manifest.json` with 91 faces kept), `HttpMobileApi.studioResult()` threw `FormatException('Invalid Studio result manifest')` and `JobTracker` marked the job `failed`.
-- **Changes made (uncommitted on `main`; Drift schema stays v25; PC backend & OpenAPI untouched; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, live server, and phone/APK untouched):**
-  - `mobile/lib/data/api/dtos/jobs.dart`: added `'dfm_faceset.zip': 'application/zip'`, `'model.dfm': 'application/octet-stream'`, and `'identity_bundle.json': 'application/json'` to `StudioResultFile.fromJson`'s allowed `(name, mime)` map.
-  - `mobile/test/data/operation_contracts_test.dart`: added regression test verifying `StudioResultFile.fromJson` accepts `dfm_faceset.zip`, `model.dfm`, and `identity_bundle.json` with their expected MIME types and rejects mismatched MIME types.
-- **Verification / State:** Source-checked only; `flutter analyze`, `flutter test`, and APK build commands were **NOT** executed in this session under the standing terminal policy (`project-context.md`) and were provided to the user. All previously recorded baseline states (including the 7 existing Restyle CPU test failures in `test_undress.py`, 2 pre-existing `scan_engine_test.dart` timing failures, and SDXL FP16 offline loading only) remain untouched.
-- **Remaining work:** User to run the provided `flutter analyze` and `flutter test` commands, rebuild & install the release APK (`flutter build apk --release`), and tap **Retry** on the `Build DFM faceset` job (PC backend does not need restarting).
+- **User report:** Live `train_dfm` (AMP) job stuck at `8%` (`Starting AMP training`) with 0% GPU and 0% CPU.
+- **Root cause:** `the app/dfm_trainer.py` (`_encode_dfl_jpeg`) pickled DFL APP15 face metadata (`landmarks` `ndarray`) using Python 3.12 + **NumPy 2.x**, which writes `numpy._core.multiarray` into pickle protocol 2. DeepFaceLab (`python-3.6.8` + **NumPy 1.x**) failed every `DFLJPG.load()` with `ModuleNotFoundError: No module named 'numpy._core'`, leaving `SampleGeneratorFace` with 0 valid faces so `Trainer.py`'s `trainerThread` threw an error without setting `e.set()` and the main thread hung forever on `e.wait()`.
+- **Changes made (uncommitted on `main`; mobile APK & OpenAPI untouched):**
+  - `the app/dfm_trainer.py`:
+    - Added `_pickle_dumps_numpy1_compat()` rewriting `numpy._core` → `numpy.core` in protocol-2 pickles for `_encode_dfl_jpeg`.
+    - Added `_repair_dfl_jpeg_numpy_pickle()` and invoked it on `src_dir` and `dst_dir` before launching DeepFaceLab so even already-built faceset zips on the phone are repaired automatically before training.
+    - Set `PYTHONUNBUFFERED=1` in `_dfl_subprocess_env()` and added fatal `Error:` line detection in `run_dfm_training()` so DeepFaceLab exceptions abort cleanly with a readable `RuntimeError` instead of hanging forever on `e.wait()`.
+  - `the app/test_dfm_training.py`: added assertions verifying freshly encoded DFL JPEGs contain no `numpy._core` bytes and `_repair_dfl_jpeg_numpy_pickle` repairs legacy NumPy 2.x APP15 JPEGs cleanly.
+- **Verification actually run (2026-12-14, authorized in active session):**
+  - Direct verification with DeepFaceLab's `python-3.6.8` (`DFLIMG.load`): both freshly encoded and repaired JPEGs returned `has_data: True`, `face_type: whole_face`, `lm_shape: (68, 2)` with zero errors.
+  - `unittest -v test_dfm_training` (`the app\venv\Scripts\python.exe`): **8/8 passed** (`OK`).
+- **Server state / remaining work:** The previously launched PC Mobile API server + stuck DFL subprocess (PID `25628`) were intentionally left untouched. User to stop the stuck DFL process / restart the PC Mobile API server to pick up the `dfm_trainer.py` fix, then retry `train_dfm` from the phone (no APK rebuild needed).
+
+## One-Tap Reface Model Training (DFM + Face LoRA Auto-Chain), Direct Model Pre-Selection & DFM Manifest Fix — 2026-12-14
+
+- **User requests:**
+  1. Screenshot of `Job details` for `Build DFM faceset` showing `Failed` at `100% Curating DFM faceset` with `ApiException(bad_response): The PC sent something this app does not understand: Invalid Studio result manifest`.
+  2. Shorten generating a Reface model from inside a **Person** screen into a single one-tap action (auto-chaining faceset/dataset build into `.dfm` / `Face LoRA` training) and make trained models open directly in Reface ready to use, then run tests and build the release APK.
+- **Root cause (manifest error):** `StudioResultFile.fromJson` in `mobile/lib/data/api/dtos/jobs.dart` had an outdated 6-entry allowlist missing `dfm_faceset.zip` (`application/zip`), `model.dfm` (`application/octet-stream`), and `identity_bundle.json` (`application/json`), all of which the PC backend (`the app/mobile_api/studio_jobs.py` & `routes_jobs.py`) produces and `ArtifactStore.stage()` already handles.
+- **Changes made (uncommitted on `main`; Drift schema stays v25; PC backend & OpenAPI untouched; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, and live server untouched):**
+  1. **Manifest allowlist fix:**
+     - `mobile/lib/data/api/dtos/jobs.dart`: added `'dfm_faceset.zip': 'application/zip'`, `'model.dfm': 'application/octet-stream'`, and `'identity_bundle.json': 'application/json'` to `StudioResultFile.fromJson`.
+     - `mobile/test/data/operation_contracts_test.dart`: added unit tests for all three manifests and MIME-mismatch rejection.
+  2. **Durable one-tap auto-chaining (`build_dfm_faceset` → `train_dfm` & `build_lora_dataset` → `train_lora`):**
+     - `mobile/lib/domain/jobs/auto_train_coordinator.dart` (new): persists pending follow-up training specs in `settings['auto_train.<prepJobId>']` (zero schema bump) and automatically enqueues `train_dfm` or `train_lora` on prep job completion.
+     - `mobile/lib/studio_providers.dart`: registered `autoTrainCoordinatorProvider` and wired `jobTrackerProvider.onCompleted` to invoke `handleCompletedJob(id)` and restart `JobTracker` automatically when a follow-up training job is chained.
+     - `mobile/lib/domain/jobs/quick_reface_train.dart` (new): `QuickRefaceTrainService` providing `buildAndTrainDfm(...)` (reuses an existing valid faceset if present, otherwise curates & builds faceset + schedules `train_dfm`) and `buildAndTrainFaceLora(...)` (auto-curates face-only dataset, picks realistic/photo base checkpoint, sanitizes Arabic/short names to valid ASCII trigger words, and schedules `train_lora`).
+     - `mobile/test/domain/auto_train_coordinator_test.dart` (new): unit tests verifying one-shot `build_dfm_faceset` → `train_dfm` and `build_lora_dataset` → `train_lora` chaining plus Arabic/short name sanitization.
+  3. **One-tap UI entry points & direct model pre-selection in Reface:**
+     - `mobile/lib/features/people/person_detail_screen.dart`: added one-tap **`Train Reface model (1 tap)`** (`Key('person-quick-train-reface')`) in the **AI models** section and at the top of **`Create AI`** (auto-runs directly when 1 engine is available or offers 1-tap `Train Photo + Video models (1 tap)` / `.dfm` only / `Face LoRA` only when both are available); updated DFM model tiles to navigate with `&dfm=${model.id}`.
+     - `mobile/lib/features/reface/dfm_train_screen.dart`: added primary **`Build faceset & train .dfm (1 tap)`** (`Key('dfm-build-and-train')`) button and passed `&dfm=${model.id}` from **`Use in Reface`**.
+     - `mobile/lib/features/reface/reface_screen.dart`, `mobile/lib/core/router.dart`, & `mobile/lib/features/lora/lora_screens.dart`: added `initialLoraId` (`?lora=...`) support to `RefaceScreen` and router, and added **`Use in Photo Reface`** (`Key('model-use-in-reface')`) on `ModelDetailScreen`.
+     - `mobile/test/ui/zero_spinner_activity_test.dart`: fixed pre-existing `_HeldOrganize.run` override signature (`GroupingCancelToken? cancel`).
+- **Verification actually run (2026-12-14, authorized in active session):**
+  - `flutter analyze --no-pub` (entire `mobile/` project): **`No issues found! (ran in 7.9s)`** (0 errors, 0 warnings, 0 infos).
+  - `flutter test --no-pub -j 2 test/data/operation_contracts_test.dart test/data/dfm_repository_test.dart test/domain/job_tracker_test.dart test/domain/auto_train_coordinator_test.dart test/ui/zero_spinner_activity_test.dart test/core/router_test.dart`: **48/48 passed** (`All tests passed!`).
+  - `flutter test --no-pub -j 2 test/features/dfm_train_screen_test.dart test/features/background_test.dart test/ui/control_center_sheet_test.dart test/features/identity_fingerprint_screen_test.dart`: **20/20 passed** (`All tests passed!`).
+  - `flutter build apk --release`: **passed** (`√ Built build\app\outputs\flutter-apk\app-release.apk (113.5MB)` in `122.2s`).
+  - **Total verified passing:** **68/68 tests** across 10 suites, 0 failures. All previously recorded baseline states (including the 7 existing Restyle CPU test failures in `test_undress.py`, 2 pre-existing `scan_engine_test.dart` timing failures, and SDXL FP16 offline loading only) remain untouched.
+- **Remaining work:** User to install `d:\AndroidScan\gallary\mobile\build\app\outputs\flutter-apk\app-release.apk` on the phone (no PC server restart needed), tap **Retry** on the failed `Build DFM faceset` job or use the new **Train Reface model (1 tap)** button inside any Person profile.
 
 ## Universal Scan Visibility, Notification Progress & Cancel Action Everywhere — 2026-12-14
 
