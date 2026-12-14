@@ -21,6 +21,7 @@ import 'data/repositories/people_repository.dart';
 import 'domain/grouping/grouping_runner.dart';
 import 'domain/grouping/library_update_state.dart';
 import 'domain/scan/clean_rescan_service.dart';
+import 'domain/scan/scan_state.dart';
 import 'package:drift/drift.dart' show BooleanExpressionOperators;
 
 /// Where the app opens (null = Gallery, including before pairing). Tests can open a link.
@@ -171,9 +172,11 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         },
       );
       try {
-        await keepAlive.start(
+        await keepAlive.startWithCancel(
           title: 'Updating library',
           text: currentProgress.describe(now: startedAt),
+          onCancel: () =>
+              ref.read(libraryUpdateProvider.notifier).cancelByUser(),
         );
         keepAliveStarted = true;
       } catch (_) {}

@@ -86,7 +86,8 @@ class ScanProgressCard extends ConsumerWidget {
       case ScanPhase.idle:
         return const SizedBox.shrink();
       case ScanPhase.preparing:
-        headline = videosOnly ? l10n.scanListingVideos : l10n.scanPreparing;
+        headline = progress.activityTitle ??
+            (videosOnly ? l10n.scanListingVideos : l10n.scanPreparing);
         if (progress.found > 0) {
           lines.add(
             videosOnly
@@ -95,10 +96,21 @@ class ScanProgressCard extends ConsumerWidget {
           );
         }
         value = null;
-        action = TextButton(
-          key: const Key('scan-pause'),
-          onPressed: progress.pausing ? null : engine.pause,
-          child: Text(progress.pausing ? 'Pausing…' : l10n.pause),
+        action = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              key: const Key('scan-pause'),
+              onPressed: progress.pausing ? null : engine.pause,
+              child: Text(progress.pausing ? 'Pausing…' : l10n.pause),
+            ),
+            TextButton(
+              key: const Key('scan-cancel'),
+              onPressed: progress.pausing ? null : engine.cancel,
+              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              child: Text(l10n.cancel),
+            ),
+          ],
         );
       case ScanPhase.running:
         headline = progress.grouping
@@ -107,7 +119,7 @@ class ScanProgressCard extends ConsumerWidget {
             ? videoStageTitle(l10n, video)
             : progress.refreshingFaces
             ? l10n.faceRefreshChecking
-            : l10n.scanRunning;
+            : (progress.activityTitle ?? l10n.scanRunning);
         if (progress.message != null && video == null) {
           lines.add(progress.message!);
         }
@@ -122,19 +134,41 @@ class ScanProgressCard extends ConsumerWidget {
         if (progress.eta != null && video == null) {
           lines.add(_eta(l10n, progress.eta!));
         }
-        action = TextButton(
-          key: const Key('scan-pause'),
-          onPressed: progress.pausing ? null : engine.pause,
-          child: Text(progress.pausing ? 'Pausing…' : l10n.pause),
+        action = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              key: const Key('scan-pause'),
+              onPressed: progress.pausing ? null : engine.pause,
+              child: Text(progress.pausing ? 'Pausing…' : l10n.pause),
+            ),
+            TextButton(
+              key: const Key('scan-cancel'),
+              onPressed: progress.pausing ? null : engine.cancel,
+              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              child: Text(l10n.cancel),
+            ),
+          ],
         );
       case ScanPhase.waiting:
         headline = l10n.scanWaiting;
         lines.add(progress.message ?? l10n.gpuBusyMessage);
         lines.add(itemsText);
-        action = TextButton(
-          key: const Key('scan-pause'),
-          onPressed: progress.pausing ? null : engine.pause,
-          child: Text(progress.pausing ? 'Pausing…' : l10n.pause),
+        action = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              key: const Key('scan-pause'),
+              onPressed: progress.pausing ? null : engine.pause,
+              child: Text(progress.pausing ? 'Pausing…' : l10n.pause),
+            ),
+            TextButton(
+              key: const Key('scan-cancel'),
+              onPressed: progress.pausing ? null : engine.cancel,
+              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              child: Text(l10n.cancel),
+            ),
+          ],
         );
       case ScanPhase.paused:
         headline = l10n.scanPaused;

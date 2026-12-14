@@ -26,8 +26,27 @@ String activityLabel(
   AppLocalizations l10n,
   ActivityState activity,
 ) => switch (activity) {
-  ActivityScanning(:final done, :final total) =>
-    total > 0 ? l10n.activityScanningCount(done, total) : l10n.scanPreparing,
+  ActivityScanning(
+    :final done,
+    :final total,
+    :final title,
+    :final detail,
+    :final pausing,
+  ) =>
+    pausing
+        ? 'Stopping scan…'
+        : detail != null && detail.isNotEmpty
+        ? (title != null ? '$title · $detail' : detail)
+        : total > 0
+        ? (title != null
+              ? '$title · $done/$total'
+              : l10n.activityScanningCount(done, total))
+        : (title ?? l10n.scanPreparing),
+  ActivityBackgroundScan(:final task) => task.cancelling
+      ? 'Cancelling ${task.title}…'
+      : task.total > 0
+      ? '${task.title} · ${task.done}/${task.total}'
+      : '${task.title} · ${task.detail}',
   ActivityJob(:final type, :final progress) =>
     '${jobTypeLabel(l10n, type)} ${(progress * 100).toInt()}%',
   ActivityUpgrade(:final kind, :final total, :final progress) => [

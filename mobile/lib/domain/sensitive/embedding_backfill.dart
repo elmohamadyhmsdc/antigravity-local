@@ -350,9 +350,10 @@ class EmbeddingBackfill {
       ),
     );
     try {
-      await keepAlive?.start(
+      await keepAlive?.startWithCancel(
         title: keepAliveTitle,
-        text: '${summary.upgraded} / ${summary.total} photos',
+        text: 'Upgrading bodies · ${summary.upgraded} / ${summary.total} photos',
+        onCancel: pause,
       );
     } catch (_) {
       // Foreground keep-alive is best-effort.
@@ -407,7 +408,7 @@ class EmbeddingBackfill {
               );
               try {
                 await keepAlive?.update(
-                  '${summary.upgraded} / ${summary.total} photos',
+                  'Upgrading bodies · ${summary.upgraded} / ${summary.total} photos',
                 );
               } catch (_) {}
             }

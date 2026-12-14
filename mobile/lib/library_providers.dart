@@ -55,6 +55,7 @@ import 'domain/grouping/magic_organize.dart';
 import 'domain/grouping/person_collector_service.dart';
 import 'domain/grouping/verified_body_matcher.dart';
 import 'domain/identity/identity_fingerprint_service.dart';
+import 'domain/scan/active_scan_state.dart';
 import 'domain/scan/clean_rescan_service.dart';
 import 'domain/scan/drawn_face_sweep.dart';
 import 'domain/scan/glint_backfill.dart';
@@ -516,11 +517,25 @@ final Provider<ScanEngine> scanEngineProvider = Provider<ScanEngine>((ref) {
     keepAliveTitle: _en.scanNotificationTitle,
     photoActionMessage: _en.scanPhotoActionRunning,
     onBeforeStart: () => ref.read(libraryUpdateProvider.notifier).preempt(),
-    describe: (p) => p.grouping
-        ? (p.message ?? _en.scanSorting)
-        : p.video != null
-        ? '${p.message ?? _en.scanRunning} · ${_en.scanNotificationText(p.done + p.failed, p.total, p.facesFound + p.video!.facesFound)}'
-        : _en.scanNotificationText(p.done + p.failed, p.total, p.facesFound),
+    describe: (p) {
+      if (p.pausing) return 'Stopping scan…';
+      if (p.phase == ScanPhase.preparing) {
+        return p.found > 0
+            ? 'Listing albums · ${p.found} found'
+            : 'Preparing scan…';
+      }
+      if (p.phase == ScanPhase.waiting) {
+        final base = p.message ?? 'Waiting for PC…';
+        return p.total > 0 ? '$base · ${p.done + p.failed}/${p.total}' : base;
+      }
+      if (p.grouping) {
+        return p.message ?? _en.scanSorting;
+      }
+      if (p.video != null) {
+        return '${p.message ?? _en.scanRunning} · ${_en.scanNotificationText(p.done + p.failed, p.total, p.facesFound + p.video!.facesFound)}';
+      }
+      return _en.scanNotificationText(p.done + p.failed, p.total, p.facesFound);
+    },
     afterRun: () async {
       await ref.read(cropCacheProvider).evict();
       if (ref.mounted) {
@@ -544,18 +559,90 @@ final Provider<ScanEngine> scanEngineProvider = Provider<ScanEngine>((ref) {
         final categories = ref.read(bodyCategoriesProvider);
         await categories.rescoreAllPoses();
         await categories.rescoreAllOutfits();
+        var backfillCancelled = false;
         bool idle() =>
+            !backfillCancelled &&
             !scan.isRunning &&
             scan.progress.phase != ScanPhase.paused &&
             ref.read(serverStatusProvider).value is ServerReady;
-        await ref.read(sensitiveBackfillProvider).run(shouldContinue: idle);
-        // then the DINOv2 pass for photos scanned before Phase 8 (regions are known by now)
-        await ref.read(embeddingBackfillProvider).run(shouldContinue: idle);
-        // garment tags (Phase 7) only while the user switched them on; evidence, never a filter
-        await ref.read(garmentBackfillProvider).run(shouldContinue: idle);
+        final activeScans = ref.read(activeScanProvider.notifier);
+
+        Future<void> runTrackedBackfill({
+          required String id,
+          required String title,
+          required String detail,
+          required Future<int> Function() countPending,
+          required Future<int> Function(
+            bool Function() shouldContinue,
+            void Function(int done) onProgress,
+          )
+          run,
+        }) async {
+          if (!ref.mounted || !idle()) return;
+          final total = await countPending();
+          if (!ref.mounted || !idle() || total <= 0) return;
+          activeScans.start(
+            id: id,
+            title: title,
+            detail: detail,
+            total: total,
+            onCancel: () => backfillCancelled = true,
+          );
+          try {
+            await run(idle, (done) {
+              if (!ref.mounted) return;
+              activeScans.update(id, done: done, total: total);
+            });
+          } finally {
+            if (ref.mounted) activeScans.finish(id);
+          }
+        }
+
+        final sensitive = ref.read(sensitiveBackfillProvider);
+        await runTrackedBackfill(
+          id: 'backfill-sensitive',
+          title: 'Scanning exposed regions',
+          detail: 'Checking photos',
+          countPending: sensitive.pending,
+          run: (cont, onProgress) =>
+              sensitive.run(shouldContinue: cont, onProgress: onProgress),
+        );
+
+        final embedding = ref.read(embeddingBackfillProvider);
+        if (await embedding.enabled) {
+          await runTrackedBackfill(
+            id: 'backfill-body-embeddings',
+            title: 'Extracting body fingerprints',
+            detail: 'Analyzing bodies',
+            countPending: embedding.pending,
+            run: (cont, onProgress) =>
+                embedding.run(shouldContinue: cont, onProgress: onProgress),
+          );
+        }
+
+        final garment = ref.read(garmentBackfillProvider);
+        if (await garment.enabled) {
+          await runTrackedBackfill(
+            id: 'backfill-garments',
+            title: 'Tagging clothing',
+            detail: 'Analyzing outfits',
+            countPending: garment.pending,
+            run: (cont, onProgress) =>
+                garment.run(shouldContinue: cont, onProgress: onProgress),
+          );
+        }
+
         final status = ref.read(serverStatusProvider).value;
         if (status is ServerReady && status.capabilities.engines.equipment) {
-          await ref.read(equipmentLibraryProvider).run(shouldContinue: idle);
+          final equipment = ref.read(equipmentLibraryProvider);
+          await runTrackedBackfill(
+            id: 'backfill-equipment',
+            title: 'Detecting equipment',
+            detail: 'Scanning photos',
+            countPending: equipment.pending,
+            run: (cont, onProgress) =>
+                equipment.run(shouldContinue: cont, onProgress: onProgress),
+          );
         }
       });
     },
@@ -756,8 +843,16 @@ final pcTaskQueueKeepAliveProvider = Provider<ScanKeepAlive>(
   ),
 );
 
+final magicOrganizeKeepAliveProvider = Provider<ScanKeepAlive>(
+  (ref) => const ForegroundServiceKeepAlive(
+    channelName: 'antigravity_magic_organize',
+    channelDescription: 'Magic Organize progress while the screen is off.',
+  ),
+);
+
 final pcTaskQueueProvider = Provider<PcTaskQueue>((ref) {
   final db = ref.watch(databaseProvider);
+  GroupingCancelToken? magicOrganizeCancel;
   final queue = PcTaskQueue(
     readSetting: () async {
       final row = await (db.select(
@@ -839,21 +934,75 @@ final pcTaskQueueProvider = Provider<PcTaskQueue>((ref) {
           final progressNotifier = ref.read(
             magicOrganizeProgressProvider.notifier,
           );
+          final keepAlive = ref.read(magicOrganizeKeepAliveProvider);
+          final cancel = magicOrganizeCancel = GroupingCancelToken();
+          String describeOrganize(MagicOrganizeProgress p) => switch (p.stage) {
+            MagicOrganizeStage.preparing => 'Preparing organization…',
+            MagicOrganizeStage.cleaningBackground =>
+              'Cleaning background faces…',
+            MagicOrganizeStage.focusingMain => 'Focusing main people…',
+            MagicOrganizeStage.organizingLibrary => switch (p.rebuildStage) {
+              GroupingRebuildStage.waiting => 'Waiting for PC…',
+              GroupingRebuildStage.preparing => 'Preparing groups…',
+              GroupingRebuildStage.faces => 'Grouping faces…',
+              GroupingRebuildStage.bodies => 'Linking bodies…',
+              GroupingRebuildStage.review => 'Updating review queue…',
+              null => 'Organizing library…',
+            },
+            MagicOrganizeStage.finishing => 'Finishing organization…',
+          };
+          var keepAliveStarted = false;
           try {
-            progressNotifier.update(
-              const MagicOrganizeProgress(
-                stage: MagicOrganizeStage.preparing,
-                step: 1,
-              ),
+            const initial = MagicOrganizeProgress(
+              stage: MagicOrganizeStage.preparing,
+              step: 1,
             );
+            progressNotifier.update(initial);
+            try {
+              await keepAlive.startWithCancel(
+                title: 'Magic Organize',
+                text: describeOrganize(initial),
+                onCancel: () {
+                  cancel.cancel('Cancelled by user');
+                  unawaited(
+                    keepAlive
+                        .update('Cancelling Magic Organize…')
+                        .catchError((Object _) {}),
+                  );
+                },
+              );
+              keepAliveStarted = true;
+            } catch (_) {}
             final service = ref.read(magicOrganizeServiceProvider);
-            final result = await service.run(onProgress: progressNotifier.update);
+            final result = await service.run(
+              onProgress: (p) {
+                progressNotifier.update(p);
+                if (keepAliveStarted && !cancel.isCancelled) {
+                  unawaited(
+                    keepAlive
+                        .update(describeOrganize(p))
+                        .catchError((Object _) {}),
+                  );
+                }
+              },
+              cancel: cancel,
+            );
             if (!result.skipped) {
               ref.read(groupingCascadeNoticeProvider.notifier).dismiss();
             }
             return const PcTaskExecutionResult.completed();
+          } on GroupingCancelledException {
+            return const PcTaskExecutionResult.paused();
           } finally {
+            if (identical(magicOrganizeCancel, cancel)) {
+              magicOrganizeCancel = null;
+            }
             progressNotifier.update(null);
+            if (keepAliveStarted) {
+              try {
+                await keepAlive.stop();
+              } catch (_) {}
+            }
           }
       }
     },
@@ -868,7 +1017,7 @@ final pcTaskQueueProvider = Provider<PcTaskQueue>((ref) {
         case PcTaskKind.poseSemantics:
           ref.read(poseSemanticsBackfillProvider).pause();
         case PcTaskKind.magicOrganize:
-          break;
+          magicOrganizeCancel?.cancel('Cancelled by user');
       }
     },
     keepAlive: ref.watch(pcTaskQueueKeepAliveProvider),

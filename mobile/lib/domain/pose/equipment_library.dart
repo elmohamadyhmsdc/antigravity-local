@@ -253,9 +253,26 @@ class EquipmentLibrary {
     }
   }
 
+  /// Photos still waiting for equipment detection.
+  Future<int> pending() async =>
+      (await db
+              .customSelect(
+                '''SELECT COUNT(*) AS n FROM media m WHERE m.kind = 'photo'
+          AND m.illustrated = 0 AND m.scan_status = 'done'
+          AND EXISTS (SELECT 1 FROM bodies b WHERE b.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM equipment_photos e WHERE e.media_id = m.id AND e.version >= ?)''',
+                variables: [Variable.withInt(equipmentVersion)],
+                readsFrom: {db.media, db.bodies, db.equipmentPhotos},
+              )
+              .getSingle())
+          .read<int>('n');
+
   /// Optional capability on the PC. One photo per transaction; failures leave
   /// the photo pending and never block the main person scan.
-  Future<int> run({required bool Function() shouldContinue}) async {
+  Future<int> run({
+    required bool Function() shouldContinue,
+    void Function(int done)? onProgress,
+  }) async {
     if (_running ||
         api() is! EquipmentApi ||
         await db.setting('equipment.auto') == 'false') {
@@ -280,6 +297,7 @@ class EquipmentLibrary {
         try {
           await detectPhoto(next.read<int>('id'));
           done++;
+          onProgress?.call(done);
         } catch (_) {
           break;
         }

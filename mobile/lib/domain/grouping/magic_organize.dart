@@ -97,7 +97,9 @@ class MagicOrganizeService {
 
   Future<MagicOrganizeResult> run({
     void Function(MagicOrganizeProgress progress)? onProgress,
+    GroupingCancelToken? cancel,
   }) async {
+    cancel?.throwIfCancelled();
     onProgress?.call(
       const MagicOrganizeProgress(stage: MagicOrganizeStage.preparing, step: 1),
     );
@@ -107,6 +109,7 @@ class MagicOrganizeService {
       focusMinFaces: beforeSettings.focusMinFaces,
     )).total;
 
+    cancel?.throwIfCancelled();
     onProgress?.call(
       const MagicOrganizeProgress(
         stage: MagicOrganizeStage.cleaningBackground,
@@ -118,6 +121,7 @@ class MagicOrganizeService {
       await _backgroundFaces.hide(hiddenIds);
     }
 
+    cancel?.throwIfCancelled();
     onProgress?.call(
       const MagicOrganizeProgress(
         stage: MagicOrganizeStage.focusingMain,
@@ -136,9 +140,10 @@ class MagicOrganizeService {
       ),
     );
 
+    cancel?.throwIfCancelled();
     reportRebuild(GroupingRebuildStage.waiting);
     final groupingRun = await _exclusive(
-      () => _grouping.rebuild(onProgress: reportRebuild),
+      () => _grouping.rebuild(onProgress: reportRebuild, cancel: cancel),
     );
     if (!groupingRun.skipped) {
       await (_db.delete(_db.settings)

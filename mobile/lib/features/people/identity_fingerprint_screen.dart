@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/router.dart';
 import '../../domain/grouping/person_collector_service.dart';
 import '../../domain/identity/identity_fingerprint_service.dart';
+import '../../domain/scan/active_scan_state.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
@@ -98,6 +99,20 @@ class _IdentityFingerprintScreenState
       _rescanStage = 'photos';
       _rescanReport = null;
     });
+    final scanId = 'deep-rescan-${widget.personId}';
+    final activeScans = ref.read(activeScanProvider.notifier);
+    activeScans.start(
+      id: scanId,
+      title: 'Deep precision rescan',
+      detail: 'Re-scanning photos (4096 px)',
+      total: _report?.photoCount ?? 0,
+      onCancel: () {
+        _rescanCancel = true;
+        if (mounted) {
+          setState(() => _rescanCancel = true);
+        }
+      },
+    );
     try {
       final result = await ref
           .read(identityFingerprintServiceProvider)
@@ -106,6 +121,14 @@ class _IdentityFingerprintScreenState
             detailedVideos: _detailedVideos,
             cancelled: () => _rescanCancel,
             onProgress: (done, total, stage) {
+              activeScans.update(
+                scanId,
+                detail: stage == 'poses'
+                    ? 'Rebuilding pose features'
+                    : 'Re-scanning photos (4096 px)',
+                done: done,
+                total: total,
+              );
               if (!mounted) return;
               setState(() {
                 _rescanDone = done;
@@ -125,6 +148,8 @@ class _IdentityFingerprintScreenState
       if (!mounted) return;
       setState(() => _rescanning = false);
       _showSnack('$e');
+    } finally {
+      activeScans.finish(scanId);
     }
   }
 

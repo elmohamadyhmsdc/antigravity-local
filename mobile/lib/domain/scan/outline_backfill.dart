@@ -62,7 +62,10 @@ class OutlineBackfill {
   /// Explicit later retry, one photo at a time. Each photo is visited once per
   /// pass; failed targets remain NULL and successful targets are never resent.
   /// Stop after a photo makes no progress to avoid repeatedly hitting a full PC.
-  Future<int> retryPending({bool Function()? shouldContinue}) async {
+  Future<int> retryPending({
+    bool Function()? shouldContinue,
+    void Function(int done)? onProgress,
+  }) async {
     if (_retrying) return 0;
     _retrying = true;
     var done = 0;
@@ -81,6 +84,7 @@ class OutlineBackfill {
         afterId = row.read<int>('id');
         if (!await backfillPhoto(afterId, retry: true)) break;
         done++;
+        onProgress?.call(done);
       }
     } finally {
       _retrying = false;

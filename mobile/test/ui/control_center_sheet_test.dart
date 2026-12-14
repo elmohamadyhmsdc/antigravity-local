@@ -2,6 +2,8 @@ import 'package:antigravity_mobile/data/api/api_exception.dart';
 import 'package:antigravity_mobile/domain/grouping/grouping_runner.dart';
 import 'package:antigravity_mobile/domain/grouping/library_update_state.dart';
 import 'package:antigravity_mobile/domain/grouping/magic_organize.dart';
+import 'package:antigravity_mobile/domain/scan/active_scan_state.dart';
+import 'package:antigravity_mobile/domain/scan/scan_state.dart';
 import 'package:antigravity_mobile/l10n/app_localizations.dart';
 import 'package:antigravity_mobile/providers.dart';
 import 'package:antigravity_mobile/ui/activity/activity_state_provider.dart';
@@ -197,6 +199,57 @@ void main() {
 
       expect(cancelled, isTrue);
       expect(find.text('Stopping…'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await env.dispose(tester);
+    },
+  );
+
+  testWidgets(
+    'Control Center shows active background scan status, count, and working Cancel button',
+    (tester) async {
+      final env = TestEnv(session: testSession);
+      final caps = FakeMobileApi().capabilities_;
+      var cancelled = false;
+      final container = ProviderContainer(
+        overrides: [
+          ...env.overrides,
+          serverStatusProvider.overrideWith(
+            (_) => Stream.value(ServerReady(caps)),
+          ),
+          activeScanKeepAliveProvider.overrideWithValue(const NoKeepAlive()),
+        ],
+      );
+      container.read(activeScanProvider.notifier).start(
+        id: 'backfill-sensitive',
+        title: 'Scanning exposed regions',
+        detail: 'Checking photos',
+        done: 3,
+        total: 12,
+        onCancel: () => cancelled = true,
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: ControlCenterSheet()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Scanning exposed regions'), findsOneWidget);
+      expect(find.text('Checking photos'), findsOneWidget);
+      expect(find.text('3 of 12'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(cancelled, isTrue);
+      expect(find.text('Cancelling…'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();
       await env.dispose(tester);

@@ -237,7 +237,17 @@ class ScanEngine {
     // Immediate feedback: the button must not look dead while a request is in flight.
     if (_active && _progress.isActive && !_progress.pausing) {
       _emit(_progress.copyWith(pausing: true));
+      if (_keepAliveOn) {
+        unawaited(_keepAlive.update('Stopping scan…').catchError((Object _) {}));
+      }
     }
+  }
+
+  /// Cancels the running scan immediately and clears auto-resume state so it
+  /// stays stopped until the user starts a scan again.
+  Future<void> cancel() async {
+    pause();
+    await _settings.setScanActive(false);
   }
 
   static const _inScanKey = #agScanEngineRun;
@@ -594,6 +604,26 @@ class ScanEngine {
     final mediaType = facesOnly || repairOnly || rescanOnly
         ? ScanMediaType.all
         : mediaScope?.type ?? ScanMediaType.photos;
+    final cleanRescanActive = await CleanRescanService.isActive(_store.db);
+    final runTitle = cleanRescanActive
+        ? 'Clean rescan'
+        : facesOnly
+        ? 'Refreshing faces'
+        : libraryRescan
+        ? 'Rescanning library'
+        : rescanPersonId != null
+        ? 'Rescanning identity'
+        : repairOnly
+        ? 'Repairing characters'
+        : mediaType == ScanMediaType.videos
+        ? 'Scanning videos'
+        : _title;
+    _emit(
+      _progress.copyWith(
+        phase: ScanPhase.preparing,
+        activityTitle: runTitle,
+      ),
+    );
     if ((repairOnly || rescanOnly) && !_canRepairCharacters) {
       await _pause(
         PauseReason.error,
@@ -627,8 +657,18 @@ class ScanEngine {
       return;
     }
     if (!_keepAliveOn) {
-      await _keepAlive.start(title: _title, text: _describe(_progress));
+      await _keepAlive.startWithCancel(
+        title: runTitle,
+        text: _describe(_progress),
+        onCancel: () => unawaited(cancel()),
+      );
       _keepAliveOn = true;
+    } else {
+      await _keepAlive.startWithCancel(
+        title: runTitle,
+        text: _describe(_progress),
+        onCancel: () => unawaited(cancel()),
+      );
     }
     if (refresh != null && await refresh.needsScope()) {
       // Include stored media even if it no longer belongs to the selected
@@ -802,6 +842,7 @@ class ScanEngine {
       }
       return ScanProgress(
         pausing: _pauseRequested,
+        activityTitle: runTitle,
         phase: phase,
         mediaType: mediaType,
         repairingLibrary: libraryRescan,

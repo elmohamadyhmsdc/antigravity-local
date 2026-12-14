@@ -4,6 +4,7 @@ import 'package:antigravity_mobile/app.dart';
 import 'package:antigravity_mobile/data/platform/background_execution.dart';
 import 'package:antigravity_mobile/data/platform/foreground_keep_alive.dart';
 import 'package:antigravity_mobile/features/settings/background_screen.dart';
+import 'package:antigravity_mobile/domain/scan/active_scan_state.dart';
 import 'package:antigravity_mobile/domain/scan/scan_state.dart';
 import 'package:antigravity_mobile/library_providers.dart';
 import 'package:antigravity_mobile/l10n/app_localizations.dart';
@@ -45,12 +46,18 @@ class FakeNativeWakeLock implements NativeWakeLock {
 
 class FakeForeground implements ForegroundBackend {
   bool active = false, refuse = false;
+  bool lastCancellable = false;
   Completer<void>? starting;
   final calls = <String>[];
   @override
   Future<bool> get running async => active;
   @override
-  Future<void> start(String title, String text) async {
+  Future<void> start(
+    String title,
+    String text, {
+    bool cancellable = false,
+  }) async {
+    lastCancellable = cancellable;
     calls.add('start:$text');
     if (starting != null) await starting!.future;
     if (refuse) throw StateError('OS refused background service');
@@ -58,7 +65,12 @@ class FakeForeground implements ForegroundBackend {
   }
 
   @override
-  Future<void> update(String title, String text) async {
+  Future<void> update(
+    String title,
+    String text, {
+    bool cancellable = false,
+  }) async {
+    lastCancellable = cancellable;
     calls.add('update:$text');
   }
 
@@ -66,6 +78,7 @@ class FakeForeground implements ForegroundBackend {
   Future<void> stop() async {
     calls.add('stop');
     active = false;
+    lastCancellable = false;
   }
 }
 
@@ -163,6 +176,88 @@ void main() {
       await service.release('queue');
       expect(backend.active, isFalse);
       expect(backend.calls.last, 'stop');
+    },
+  );
+
+  test(
+    'cancellable lease shows Cancel button in notification and cancelActive invokes callback',
+    () async {
+      final backend = FakeForeground();
+      final service = ForegroundServiceCoordinator(
+        backend,
+        wakeLock: const NoopNativeWakeLock(),
+      );
+      var cancelled = false;
+      await service.acquire(
+        'scan',
+        'Scanning library',
+        'Scanning photos 4/20',
+        onCancel: () => cancelled = true,
+      );
+      expect(backend.active, isTrue);
+      expect(backend.lastCancellable, isTrue);
+
+      service.cancelActive();
+      expect(cancelled, isTrue);
+
+      await service.release('scan');
+      expect(backend.active, isFalse);
+    },
+  );
+
+  test(
+    'ActiveScanController tracks progress in foreground notification and supports cancel from notification',
+    () async {
+      final backend = FakeForeground();
+      final coordinator = ForegroundServiceCoordinator(
+        backend,
+        wakeLock: const NoopNativeWakeLock(),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          activeScanKeepAliveProvider.overrideWithValue(
+            ForegroundServiceKeepAlive(
+              channelName: 'test_active_scan',
+              channelDescription: 'test',
+              coordinator: coordinator,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      var cancelled = false;
+      final notifier = container.read(activeScanProvider.notifier);
+      notifier.start(
+        id: 'deep-rescan-1',
+        title: 'Deep precision rescan',
+        detail: 'Re-scanning photos (4096 px)',
+        total: 10,
+        onCancel: () => cancelled = true,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.active, isTrue);
+      expect(backend.lastCancellable, isTrue);
+      expect(backend.calls.last, 'start:Re-scanning photos (4096 px) · 0/10 (0%)');
+
+      notifier.update('deep-rescan-1', done: 5, total: 10);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        backend.calls.last,
+        'update:Re-scanning photos (4096 px) · 5/10 (50%)',
+      );
+
+      // Simulate tapping Cancel on the Android notification.
+      coordinator.cancelActive();
+      await Future<void>.delayed(Duration.zero);
+      expect(cancelled, isTrue);
+      expect(container.read(activeScanProvider).single.cancelling, isTrue);
+      expect(backend.calls.last, 'update:Cancelling…');
+
+      notifier.finish('deep-rescan-1');
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(activeScanProvider), isEmpty);
+      expect(backend.active, isFalse);
     },
   );
 

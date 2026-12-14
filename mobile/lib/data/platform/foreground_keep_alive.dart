@@ -10,6 +10,8 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import '../../domain/scan/scan_state.dart';
 
 const _workPortName = 'antigravity.active_phone_work';
+const _cancelButtonId = 'cancel_active_work';
+const _cancelMessage = 'cancel';
 ReceivePort? _workPort;
 
 void _registerWorkPort() {
@@ -18,7 +20,11 @@ void _registerWorkPort() {
   IsolateNameServer.removePortNameMapping(_workPortName);
   IsolateNameServer.registerPortWithName(port.sendPort, _workPortName);
   port.listen((message) {
-    if (message is SendPort) message.send(foregroundServiceCoordinator.hasWork);
+    if (message is SendPort) {
+      message.send(foregroundServiceCoordinator.hasWork);
+    } else if (message == _cancelMessage) {
+      foregroundServiceCoordinator.cancelActive();
+    }
   });
   _workPort = port;
 }
@@ -58,12 +64,19 @@ class _WorkGuard extends TaskHandler {
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
   @override
   void onNotificationPressed() => FlutterForegroundTask.launchApp();
+
+  @override
+  void onNotificationButtonPressed(String id) {
+    if (id != _cancelButtonId) return;
+    final owner = IsolateNameServer.lookupPortByName(_workPortName);
+    owner?.send(_cancelMessage);
+  }
 }
 
 abstract interface class ForegroundBackend {
   Future<bool> get running;
-  Future<void> start(String title, String text);
-  Future<void> update(String title, String text);
+  Future<void> start(String title, String text, {bool cancellable = false});
+  Future<void> update(String title, String text, {bool cancellable = false});
   Future<void> stop();
 }
 
@@ -102,8 +115,16 @@ class AndroidForegroundBackend implements ForegroundBackend {
   @override
   Future<bool> get running async =>
       Platform.isAndroid && await FlutterForegroundTask.isRunningService;
+  static const _cancelButtons = [
+    NotificationButton(id: _cancelButtonId, text: 'Cancel'),
+  ];
+
   @override
-  Future<void> start(String title, String text) async {
+  Future<void> start(
+    String title,
+    String text, {
+    bool cancellable = false,
+  }) async {
     if (!Platform.isAndroid) return;
     _init();
     _check(
@@ -112,17 +133,23 @@ class AndroidForegroundBackend implements ForegroundBackend {
         serviceTypes: [ForegroundServiceTypes.dataSync],
         notificationTitle: title,
         notificationText: text,
+        notificationButtons: cancellable ? _cancelButtons : const [],
         callback: backgroundWorkEntryPoint,
       ),
     );
   }
 
   @override
-  Future<void> update(String title, String text) async {
+  Future<void> update(
+    String title,
+    String text, {
+    bool cancellable = false,
+  }) async {
     _check(
       await FlutterForegroundTask.updateService(
         notificationTitle: title,
         notificationText: text,
+        notificationButtons: cancellable ? _cancelButtons : const [],
       ),
     );
   }
@@ -179,11 +206,41 @@ class ForegroundServiceCoordinator {
   final ForegroundBackend backend;
   final NativeWakeLock wakeLock;
   final error = ValueNotifier<Object?>(null);
-  final _leases = <String, ({String title, String text, bool fallbackOnly})>{};
+  final _leases =
+      <
+        String,
+        ({
+          String title,
+          String text,
+          bool fallbackOnly,
+          void Function()? onCancel,
+        })
+      >{};
   String? _lastRenderedTitle;
   String? _lastRenderedText;
+  bool? _lastRenderedCancellable;
   Future<void> _pending = Future.value();
   bool get hasWork => _leases.isNotEmpty;
+
+  /// Invokes cancel callbacks for active primary leases (or any cancellable
+  /// lease if no primary lease registered one). Triggered by tapping Cancel
+  /// on the Android foreground notification.
+  void cancelActive() {
+    final primary = _leases.values
+        .where((lease) => !lease.fallbackOnly && lease.onCancel != null)
+        .toList();
+    final targets = primary.isNotEmpty
+        ? primary
+        : _leases.values.where((lease) => lease.onCancel != null).toList();
+    for (final lease in targets) {
+      try {
+        lease.onCancel?.call();
+      } on Object {
+        // One failing cancel callback must not prevent cancelling other leases.
+      }
+    }
+  }
+
   Future<void> _enqueue(bool Function() change, {bool retryOnError = false}) {
     return _pending = _pending.then((_) async {
       final wasEmpty = _leases.isEmpty;
@@ -199,6 +256,7 @@ class ForegroundServiceCoordinator {
           }
           _lastRenderedTitle = null;
           _lastRenderedText = null;
+          _lastRenderedCancellable = null;
           if (running) await backend.stop();
         } else {
           if (wasEmpty) {
@@ -214,18 +272,24 @@ class ForegroundServiceCoordinator {
               ? visible.first.title
               : 'Your Gallery';
           final text = visible.map((lease) => lease.text).join(' • ');
+          final cancellable = _leases.values.any(
+            (lease) => lease.onCancel != null,
+          );
           if (running) {
             if (title != _lastRenderedTitle ||
                 text != _lastRenderedText ||
+                cancellable != _lastRenderedCancellable ||
                 (retryOnError && error.value != null)) {
-              await backend.update(title, text);
+              await backend.update(title, text, cancellable: cancellable);
               _lastRenderedTitle = title;
               _lastRenderedText = text;
+              _lastRenderedCancellable = cancellable;
             }
           } else {
-            await backend.start(title, text);
+            await backend.start(title, text, cancellable: cancellable);
             _lastRenderedTitle = title;
             _lastRenderedText = text;
+            _lastRenderedCancellable = cancellable;
           }
         }
         error.value = null;
@@ -241,9 +305,22 @@ class ForegroundServiceCoordinator {
     String title,
     String text, {
     bool fallbackOnly = false,
+    void Function()? onCancel,
   }) => _enqueue(() {
-    final next = (title: title, text: text, fallbackOnly: fallbackOnly);
-    if (_leases[key] == next) return false;
+    final prev = _leases[key];
+    final next = (
+      title: title,
+      text: text,
+      fallbackOnly: fallbackOnly,
+      onCancel: onCancel ?? prev?.onCancel,
+    );
+    if (prev != null &&
+        prev.title == next.title &&
+        prev.text == next.text &&
+        prev.fallbackOnly == next.fallbackOnly &&
+        identical(prev.onCancel, next.onCancel)) {
+      return false;
+    }
     _leases[key] = next;
     return true;
   }, retryOnError: true);
@@ -256,6 +333,7 @@ class ForegroundServiceCoordinator {
       title: lease.title,
       text: text,
       fallbackOnly: lease.fallbackOnly,
+      onCancel: lease.onCancel,
     );
     return true;
   }, retryOnError: true);
@@ -269,7 +347,7 @@ final foregroundServiceCoordinator = ForegroundServiceCoordinator(
 );
 
 /// Work stays in the retained app isolate, with wake/Wi-Fi locks and progress.
-class ForegroundServiceKeepAlive implements ScanKeepAlive {
+class ForegroundServiceKeepAlive implements CancellableScanKeepAlive {
   const ForegroundServiceKeepAlive({
     required this.channelName,
     required this.channelDescription,
@@ -288,6 +366,18 @@ class ForegroundServiceKeepAlive implements ScanKeepAlive {
   @override
   Future<void> start({required String title, required String text}) =>
       _service.acquire(channelName, title, text, fallbackOnly: fallbackOnly);
+  @override
+  Future<void> startCancellable({
+    required String title,
+    required String text,
+    void Function()? onCancel,
+  }) => _service.acquire(
+    channelName,
+    title,
+    text,
+    fallbackOnly: fallbackOnly,
+    onCancel: onCancel,
+  );
   @override
   Future<void> update(String text) => _service.update(channelName, text);
   @override

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/grouping/library_update_state.dart';
 import '../../domain/grouping/magic_organize.dart';
+import '../../domain/scan/active_scan_state.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../library_providers.dart';
 import '../../studio_providers.dart';
@@ -23,13 +24,27 @@ class ActivityScanning extends ActivityState {
     required this.done,
     required this.total,
     this.phase = ScanPhase.running,
+    this.title,
+    this.detail,
+    this.pausing = false,
   });
 
   final int done;
   final int total;
   final ScanPhase phase;
+  final String? title;
+  final String? detail;
+  final bool pausing;
 
   double get progress => total > 0 ? (done / total).clamp(0.0, 1.0) : 0.0;
+}
+
+class ActivityBackgroundScan extends ActivityState {
+  const ActivityBackgroundScan(this.task);
+
+  final ActiveScanTask task;
+
+  double? get progress => task.progress;
 }
 
 class ActivityJob extends ActivityState {
@@ -121,10 +136,19 @@ final activeTasksProvider = Provider<List<ActivityState>>((ref) {
   final positions = ref.watch(poseSemanticsProgressProvider).value;
   final organize = ref.watch(magicOrganizeProgressProvider);
   final libraryUpdate = ref.watch(libraryUpdateProvider);
+  final activeScans = ref.watch(activeScanProvider);
 
   return [
     if (scan != null && scan.isActive)
-      ActivityScanning(done: scan.done, total: scan.total, phase: scan.phase),
+      ActivityScanning(
+        done: scan.done,
+        total: scan.total,
+        phase: scan.phase,
+        title: scan.activityTitle,
+        detail: scan.message,
+        pausing: scan.pausing,
+      ),
+    for (final bgScan in activeScans) ActivityBackgroundScan(bgScan),
     if (organize != null) ActivityOrganizing(organize),
     if (libraryUpdate != null) ActivityLibraryUpdate(libraryUpdate),
     if (faces != null && faces.running)

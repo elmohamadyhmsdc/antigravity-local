@@ -9,7 +9,11 @@ import '../../core/router.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/grouping/grouping_runner.dart';
 import '../../domain/grouping/library_update_state.dart';
+import '../../domain/queue/pc_task_queue.dart';
+import '../../domain/scan/active_scan_state.dart';
 import '../../domain/scan/scan_state.dart';
+import '../../ui/activity/activity_presentation.dart';
+import '../../ui/activity/activity_state_provider.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
@@ -135,8 +139,25 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final isScanActive =
         scan != null && (scan.isActive || scan.phase == ScanPhase.paused);
     final libraryUpdate = ref.watch(libraryUpdateProvider);
+    final activeScans = ref.watch(activeScanProvider);
+    final faces = ref.watch(glintBackfillProgressProvider).value;
+    final bodies = ref.watch(bodyBackfillProgressProvider).value;
+    final positions = ref.watch(poseSemanticsProgressProvider).value;
+    final organize = ref.watch(magicOrganizeProgressProvider);
+    final queueState =
+        ref.watch(pcTaskQueueStateProvider).value ??
+        ref.read(pcTaskQueueProvider).state;
+    final hasUpgrades =
+        faces?.running == true ||
+        bodies?.running == true ||
+        positions?.running == true ||
+        organize != null;
 
-    if (!isScanActive && libraryUpdate == null && activeJobs.isEmpty) {
+    if (!isScanActive &&
+        libraryUpdate == null &&
+        activeScans.isEmpty &&
+        !hasUpgrades &&
+        activeJobs.isEmpty) {
       return const Center(
         child: EmptyState(
           icon: Icons.check_circle_outline,
@@ -209,14 +230,26 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                 type: ProgressCardType.scan,
                 title: scan.grouping
                     ? l10n.scanSorting
-                    : 'Library Face & Pose Analysis',
+                    : (scan.activityTitle ?? 'Library Face & Pose Analysis'),
                 subtitle: (scan.grouping || scan.phase == ScanPhase.waiting) &&
                         scan.message != null
                     ? scan.message
+                    : scan.phase == ScanPhase.preparing
+                    ? (scan.found > 0
+                          ? 'Listing albums · ${scan.found} found'
+                          : 'Preparing scan…')
                     : '${scan.done + scan.failed} of ${scan.total} items scanned (${scan.facesFound} faces, ${scan.bodiesFound} bodies)',
                 progress: scan.fraction,
                 isPaused: scan.phase == ScanPhase.paused,
                 onPause: scan.isActive ? engine.pause : null,
+                onCancel: scan.isActive
+                    ? () {
+                        if (queueState.current?.kind == PcTaskKind.scan) {
+                          ref.read(pcTaskQueueProvider).pauseCurrent();
+                        }
+                        engine.cancel();
+                      }
+                    : null,
                 onResume: scan.phase == ScanPhase.paused
                     ? () => engine.start(enumerate: false)
                     : null,
@@ -279,6 +312,117 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                       builder: (_) =>
                           FailedItemsSheet(failedCount: scan.failed),
                     );
+                  },
+                ),
+              ),
+            const SizedBox(height: 16),
+          ],
+
+          // 1b. Active Background Scans & Rescans
+          if (activeScans.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(
+                'Active Scans',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ),
+            for (final bgScan in activeScans)
+              ProgressCard(
+                data: ProgressCardData(
+                  type: ProgressCardType.scan,
+                  title: bgScan.title,
+                  subtitle: bgScan.cancelling ? 'Cancelling…' : bgScan.detail,
+                  progress: bgScan.progress,
+                  stepLabel: bgScan.total > 0
+                      ? '${bgScan.done} of ${bgScan.total}'
+                      : null,
+                  onCancel: bgScan.cancelling
+                      ? null
+                      : () => ref
+                            .read(activeScanProvider.notifier)
+                            .cancel(bgScan.id),
+                ),
+              ),
+            const SizedBox(height: 16),
+          ],
+
+          // 1c. Active Library Upgrades & Magic Organize
+          if (hasUpgrades) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(
+                'Library Upgrades',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ),
+            if (faces?.running == true)
+              ProgressCard(
+                data: ProgressCardData(
+                  type: ProgressCardType.scan,
+                  title: l10n.activityUpgradingFaces,
+                  subtitle: '${faces!.upgraded} of ${faces.total} faces',
+                  progress: faces.fraction,
+                  onCancel: () {
+                    if (queueState.current?.kind == PcTaskKind.faceUpgrade) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(glintBackfillProvider).pause();
+                    }
+                  },
+                ),
+              ),
+            if (bodies?.running == true)
+              ProgressCard(
+                data: ProgressCardData(
+                  type: ProgressCardType.scan,
+                  title: l10n.activityUpgradingBodies,
+                  subtitle: '${bodies!.upgraded} of ${bodies.total} photos',
+                  progress: bodies.total > 0
+                      ? (bodies.upgraded / bodies.total).clamp(0.0, 1.0)
+                      : null,
+                  onCancel: () {
+                    if (queueState.current?.kind == PcTaskKind.bodyUpgrade) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(embeddingBackfillProvider).pause();
+                    }
+                  },
+                ),
+              ),
+            if (positions?.running == true)
+              ProgressCard(
+                data: ProgressCardData(
+                  type: ProgressCardType.scan,
+                  title: l10n.activityUpgradingPositions,
+                  subtitle: '${positions!.upgraded} of ${positions.total} bodies',
+                  progress: positions.fraction,
+                  onCancel: () {
+                    if (queueState.current?.kind == PcTaskKind.poseSemantics) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(poseSemanticsBackfillProvider).pause();
+                    }
+                  },
+                ),
+              ),
+            if (organize != null)
+              ProgressCard(
+                data: ProgressCardData(
+                  type: ProgressCardType.job,
+                  title: l10n.magicOrganizeTitle,
+                  subtitle: magicOrganizeStageLabel(l10n, organize),
+                  progress: organize.fraction,
+                  onCancel: () {
+                    if (queueState.current?.kind == PcTaskKind.magicOrganize) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    }
                   },
                 ),
               ),

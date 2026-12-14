@@ -819,9 +819,10 @@ class GlintBackfill {
     required int upgraded,
   }) async {
     try {
-      await keepAlive?.start(
+      await keepAlive?.startWithCancel(
         title: keepAliveTitle,
-        text: '$upgraded / $total faces',
+        text: 'Upgrading faces · $upgraded / $total',
+        onCancel: pause,
       );
     } on Object {
       /* non-fatal */
@@ -833,7 +834,7 @@ class GlintBackfill {
     required int upgraded,
   }) async {
     try {
-      await keepAlive?.update('$upgraded / $total faces');
+      await keepAlive?.update('Upgrading faces · $upgraded / $total');
     } on Object {
       /* non-fatal */
     }

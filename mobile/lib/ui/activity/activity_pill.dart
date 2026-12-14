@@ -30,6 +30,7 @@ class ActivityPill extends ConsumerWidget {
     final label = activityLabel(l10n, state);
     final icon = switch (state) {
       ActivityScanning() => Icons.sync,
+      ActivityBackgroundScan() => Icons.document_scanner_outlined,
       ActivityJob() => Icons.auto_awesome,
       ActivityUpgrade() => Icons.upgrade,
       ActivityOrganizing() => Icons.auto_fix_high,
@@ -44,6 +45,7 @@ class ActivityPill extends ConsumerWidget {
       ActivityUpgrade(:final progress) => progress,
       ActivityOrganizing(:final progress) => progress.fraction,
       ActivityLibraryUpdate(:final progress) => progress,
+      ActivityBackgroundScan(:final progress) => progress,
       _ => null,
     };
 

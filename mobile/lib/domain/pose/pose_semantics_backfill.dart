@@ -787,9 +787,10 @@ class PoseSemanticsBackfill {
     required int upgraded,
   }) async {
     try {
-      await keepAlive?.start(
+      await keepAlive?.startWithCancel(
         title: keepAliveTitle,
-        text: '$upgraded / $total bodies',
+        text: 'Analyzing poses · $upgraded / $total bodies',
+        onCancel: pause,
       );
     } on Object {
       /* non-fatal */
@@ -801,7 +802,7 @@ class PoseSemanticsBackfill {
     required int upgraded,
   }) async {
     try {
-      await keepAlive?.update('$upgraded / $total bodies');
+      await keepAlive?.update('Analyzing poses · $upgraded / $total bodies');
     } on Object {
       /* non-fatal */
     }

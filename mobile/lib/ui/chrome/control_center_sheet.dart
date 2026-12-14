@@ -6,6 +6,7 @@ import '../../core/router.dart';
 import '../../domain/grouping/grouping_runner.dart';
 import '../../domain/grouping/library_update_state.dart';
 import '../../domain/queue/pc_task_queue.dart';
+import '../../domain/scan/active_scan_state.dart';
 import '../../domain/scan/scan_state.dart';
 import '../../features/review/magic_organize_flow.dart';
 import '../../features/review/review_screen.dart'
@@ -161,17 +162,21 @@ class ControlCenterSheet extends ConsumerWidget {
             ProgressCard(
               margin: const EdgeInsets.only(top: 8),
               data: ProgressCardData(
-                type: task is ActivityScanning
+                type: task is ActivityScanning || task is ActivityBackgroundScan
                     ? ProgressCardType.scan
                     : ProgressCardType.job,
                 title: switch (task) {
                   ActivityLibraryUpdate() => 'Updating library',
+                  ActivityBackgroundScan(:final task) => task.title,
                   _ => activityLabel(l10n, task),
                 },
                 subtitle: switch (task) {
                   ActivityLibraryUpdate(:final update) => update.cancelling
                       ? 'Stopping…'
                       : '${update.progress.collectionLabel} · ${update.progress.stageLabel}',
+                  ActivityBackgroundScan(:final task) => task.cancelling
+                      ? 'Cancelling…'
+                      : task.detail,
                   ActivityScanning() => scan?.message,
                   _ => null,
                 },
@@ -181,6 +186,7 @@ class ControlCenterSheet extends ConsumerWidget {
                   ActivityUpgrade(:final progress) => progress.clamp(0, 1),
                   ActivityOrganizing(:final progress) => progress.fraction,
                   ActivityLibraryUpdate(:final progress) => progress,
+                  ActivityBackgroundScan(:final progress) => progress,
                   _ => 0,
                 },
                 stepLabel: switch (task) {
@@ -188,6 +194,8 @@ class ControlCenterSheet extends ConsumerWidget {
                     update.progress.step > 0
                         ? 'Step ${update.progress.step} of ${update.progress.totalSteps}'
                         : 'Starting…',
+                  ActivityBackgroundScan(:final task) =>
+                    task.total > 0 ? '${task.done} of ${task.total}' : null,
                   _ => null,
                 },
                 etaLabel: switch (task) {
@@ -227,6 +235,43 @@ class ControlCenterSheet extends ConsumerWidget {
                   _ => null,
                 },
                 onCancel: switch (task) {
+                  ActivityScanning() => () {
+                    if (queueState.current?.kind == PcTaskKind.scan) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    }
+                    ref.read(scanEngineProvider).cancel();
+                  },
+                  ActivityBackgroundScan(:final task) => task.cancelling
+                      ? null
+                      : () => ref
+                            .read(activeScanProvider.notifier)
+                            .cancel(task.id),
+                  ActivityOrganizing() => () {
+                    if (queueState.current?.kind == PcTaskKind.magicOrganize) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    }
+                  },
+                  ActivityUpgrade(kind: ActivityUpgradeKind.faces) => () {
+                    if (queueState.current?.kind == PcTaskKind.faceUpgrade) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(glintBackfillProvider).pause();
+                    }
+                  },
+                  ActivityUpgrade(kind: ActivityUpgradeKind.bodies) => () {
+                    if (queueState.current?.kind == PcTaskKind.bodyUpgrade) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(embeddingBackfillProvider).pause();
+                    }
+                  },
+                  ActivityUpgrade(kind: ActivityUpgradeKind.positions) => () {
+                    if (queueState.current?.kind == PcTaskKind.poseSemantics) {
+                      ref.read(pcTaskQueueProvider).pauseCurrent();
+                    } else {
+                      ref.read(poseSemanticsBackfillProvider).pause();
+                    }
+                  },
                   ActivityLibraryUpdate(:final update) => update.cancelling
                       ? null
                       : () => ref

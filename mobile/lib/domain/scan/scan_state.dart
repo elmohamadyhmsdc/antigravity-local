@@ -50,10 +50,14 @@ class ScanProgress {
     this.previewTimestampMs,
     this.video,
     this.pausing = false,
+    this.activityTitle,
   });
 
   /// Pause was requested and the engine is still winding down.
   final bool pausing;
+
+  /// Human-readable title for the active scan mode (e.g. Clean rescan, Smart body refresh).
+  final String? activityTitle;
   final ScanPhase phase;
   final ScanMediaType mediaType;
   final PauseReason? pauseReason;
@@ -111,8 +115,10 @@ class ScanProgress {
     VideoScanProgress? video,
     bool clearVideo = false,
     bool? pausing,
+    String? activityTitle,
   }) => ScanProgress(
     pausing: pausing ?? (phase == null ? this.pausing : false),
+    activityTitle: activityTitle ?? this.activityTitle,
     phase: phase ?? this.phase,
     mediaType: mediaType,
     pauseReason: clearPauseReason ? null : (pauseReason ?? this.pauseReason),
@@ -148,6 +154,34 @@ abstract interface class ScanKeepAlive {
   Future<void> start({required String title, required String text});
   Future<void> update(String text);
   Future<void> stop();
+}
+
+/// Optional extension interface for [ScanKeepAlive] implementations that support
+/// a Cancel action button in the Android foreground notification.
+abstract interface class CancellableScanKeepAlive implements ScanKeepAlive {
+  Future<void> startCancellable({
+    required String title,
+    required String text,
+    void Function()? onCancel,
+  });
+}
+
+extension ScanKeepAliveCancel on ScanKeepAlive {
+  Future<void> startWithCancel({
+    required String title,
+    required String text,
+    void Function()? onCancel,
+  }) {
+    final self = this;
+    if (self is CancellableScanKeepAlive) {
+      return self.startCancellable(
+        title: title,
+        text: text,
+        onCancel: onCancel,
+      );
+    }
+    return start(title: title, text: text);
+  }
 }
 
 class NoKeepAlive implements ScanKeepAlive {
