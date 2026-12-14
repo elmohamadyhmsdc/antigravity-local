@@ -107,7 +107,7 @@ void main() {
     files = FileStore(tmp);
     index = InMemoryEmbeddingIndex();
     mediaLib = FakeMediaLibrary();
-    final store = PhotoResultStore(db, files, index: index);
+    final store = PhotoResultStore(db: db, files: files, index: index);
     final redetector = Redetector(
       db: db,
       files: files,
@@ -155,8 +155,7 @@ void main() {
         personId: personId,
         embedding: vecA2,
       );
-      await index.add(f1, vecA);
-      await index.add(f2, vecA2);
+      await index.addAll([(f1, vecA), (f2, vecA2)]);
 
       // Seed a derived faceless body with pose keypoints.
       final b1 = await seedBody(
@@ -212,7 +211,7 @@ void main() {
         personId: personId,
         embedding: vecA,
       );
-      await index.add(fSeed, vecA);
+      await index.addAll([(fSeed, vecA)]);
 
       final vecAlmost = _withCosine(vecA, vecOrtho, 0.90);
       final fAlmost = await seedFace(
@@ -221,7 +220,7 @@ void main() {
         personId: null,
         embedding: vecAlmost,
       );
-      await index.add(fAlmost, vecAlmost);
+      await index.addAll([(fAlmost, vecAlmost)]);
 
       final vecLikely = _withCosine(vecA, vecOrtho, 0.44);
       final fLikely = await seedFace(
@@ -230,7 +229,7 @@ void main() {
         personId: null,
         embedding: vecLikely,
       );
-      await index.add(fLikely, vecLikely);
+      await index.addAll([(fLikely, vecLikely)]);
 
       await service.confirmAndBuildFingerprint(personId);
       final sweep = await service.runFingerprintSweep(personId);

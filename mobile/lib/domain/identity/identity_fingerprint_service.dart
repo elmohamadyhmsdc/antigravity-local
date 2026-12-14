@@ -421,7 +421,7 @@ class IdentityFingerprintService {
     }
 
     final afterCounts = await _countFacesAndBodies(personId);
-    _collector.invalidateCache(personId);
+    _collector.invalidateCache();
     _bodyMatcher.invalidateCache();
 
     // Update lastRescanAtMs if a fingerprint already exists.
@@ -519,8 +519,6 @@ class IdentityFingerprintService {
             _db.bodies,
             _db.faces,
             _db.media,
-            _db.bodyPoseTags,
-            _db.bodyPoseSemantics,
           },
         )
         .get();
@@ -789,7 +787,7 @@ class IdentityFingerprintService {
       IdentityFingerprint.keyFor(personId),
       jsonEncode(fp.toJson()),
     );
-    _collector.invalidateCache(personId);
+    _collector.invalidateCache();
     _bodyMatcher.invalidateCache();
     return fp;
   }
@@ -806,7 +804,7 @@ class IdentityFingerprintService {
     final kind = personRow.kind;
     final peopleRepo = _peopleRepoForKind(kind);
 
-    _collector.invalidateCache(personId);
+    _collector.invalidateCache();
     _bodyMatcher.invalidateCache();
 
     // 1. Faces sweep (Photos + Videos) — auto-assign ONLY `almostCertain`.

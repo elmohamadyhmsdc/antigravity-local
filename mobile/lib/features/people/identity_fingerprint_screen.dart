@@ -13,7 +13,6 @@ import '../scan/scan_progress_card.dart' show startScan;
 import '../shared/crop_image.dart';
 import '../shared/empty_state.dart';
 import '../shared/image_preview.dart';
-import 'people_actions.dart';
 import 'person_detail_screen.dart';
 
 /// Guided 4-step workflow for any Person or Character:
@@ -251,7 +250,7 @@ class _IdentityFingerprintScreenState
     }
     source ??= cropPath != null ? ImagePreviewSource.crop(cropPath) : null;
     if (!mounted || source == null) return;
-    await openImagePreview(context, source: source);
+    await openImagePreview(context, source);
   }
 
   void _showSnack(String message) {
@@ -271,7 +270,7 @@ class _IdentityFingerprintScreenState
         title: Text(l10n.fingerprintTitle),
         actions: [
           IconButton(
-            tooltip: l10n.smartCollectRefresh,
+            tooltip: 'Refresh',
             onPressed: _busy ? null : _loadReport,
             icon: const Icon(Icons.refresh),
           ),
@@ -685,7 +684,7 @@ class _IdentityFingerprintScreenState
                               width: 44,
                               height: 44,
                               child: CropImage(
-                                cropPath: purity.outlierCropPaths[id],
+                                path: purity.outlierCropPaths[id],
                                 fit: BoxFit.cover,
                               ),
                             ),
@@ -705,7 +704,7 @@ class _IdentityFingerprintScreenState
                                   PurityAction.rejectAndUnassign,
                                   report.personKind,
                                 ),
-                          child: Text(l10n.purityReject),
+                          child: Text(l10n.purityNotThisPerson),
                         ),
                         TextButton(
                           onPressed: _busy
@@ -791,7 +790,7 @@ class _IdentityFingerprintScreenState
                           width: 56,
                           height: 72,
                           child: CropImage(
-                            cropPath: item.cropPath,
+                            path: item.cropPath,
                             fit: BoxFit.cover,
                           ),
                         ),
@@ -842,7 +841,7 @@ class _IdentityFingerprintScreenState
                                         item,
                                         report.personKind,
                                       ),
-                                child: Text(l10n.purityReject),
+                                child: Text(l10n.purityNotThisPerson),
                               ),
                             ],
                           ),
@@ -915,7 +914,7 @@ class _IdentityFingerprintScreenState
                         child: SizedBox(
                           width: 48,
                           height: 64,
-                          child: CropImage(cropPath: path, fit: BoxFit.cover),
+                          child: CropImage(path: path, fit: BoxFit.cover),
                         ),
                       ),
                     ),
@@ -1056,7 +1055,7 @@ class _IntruderMiniCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              l10n.purityGroupTitle(index + 1, cluster.faceIds.length),
+              '${l10n.purityMixupGroup} #${index + 1} (${cluster.faceIds.length})',
               style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: 6),
@@ -1070,7 +1069,7 @@ class _IntruderMiniCard extends StatelessWidget {
                     child: SizedBox(
                       width: 44,
                       height: 44,
-                      child: CropImage(cropPath: path, fit: BoxFit.cover),
+                      child: CropImage(path: path, fit: BoxFit.cover),
                     ),
                   ),
               ],
@@ -1082,11 +1081,11 @@ class _IntruderMiniCard extends StatelessWidget {
               children: [
                 FilledButton.tonal(
                   onPressed: busy ? null : onSplit,
-                  child: Text(l10n.puritySplit),
+                  child: Text(l10n.puritySplitToNew),
                 ),
                 OutlinedButton(
                   onPressed: busy ? null : onReject,
-                  child: Text(l10n.purityReject),
+                  child: Text(l10n.purityNotThisPerson),
                 ),
                 TextButton(
                   onPressed: busy ? null : onKeep,

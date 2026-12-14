@@ -110,7 +110,7 @@ class Redetector {
         kindOverrides: corrections.dtos(),
         returnSensitive: !row.illustrated && caps.engines.sensitiveDetection,
         returnBodyEmbeddings: !row.illustrated && caps.engines.bodyEmbeddings,
-        returnGlintEmbedding: caps.engines.faceEmbedderV2,
+        returnGlintEmbedding: caps.engines.faceGlintV2,
       ),
     );
     if (response.faces.isNotEmpty &&

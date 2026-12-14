@@ -7065,11 +7065,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String fingerprintSweepRemainingSummary(
-    int faces,
-    int bodies,
-    int clusters,
-  ) {
+  String fingerprintSweepRemainingSummary(int faces, int bodies, int clusters) {
     return 'Waiting for review: $faces faces · $bodies bodies · $clusters clusters';
   }
 

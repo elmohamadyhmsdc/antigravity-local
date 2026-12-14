@@ -11127,138 +11127,273 @@ abstract class AppLocalizations {
   String get externalBackupNoDetails;
 
   /// No description provided for @fingerprintTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify & Fingerprint'**
   String get fingerprintTitle;
 
   /// No description provided for @fingerprintEntrySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep rescan face, body & pose, review, then collect remaining media'**
   String get fingerprintEntrySubtitle;
 
   /// No description provided for @fingerprintActiveSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint active · {faces} faces · {bodies} bodies · {poses} poses'**
   String fingerprintActiveSubtitle(int faces, int bodies, int poses);
 
   /// No description provided for @fingerprintStatsLine.
+  ///
+  /// In en, this message translates to:
+  /// **'{faces} faces · {bodies} bodies · {poses} poses'**
   String fingerprintStatsLine(int faces, int bodies, int poses);
 
   /// No description provided for @fingerprintStatusActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint active'**
   String get fingerprintStatusActive;
 
   /// No description provided for @fingerprintStatusNotBuilt.
+  ///
+  /// In en, this message translates to:
+  /// **'Not verified yet'**
   String get fingerprintStatusNotBuilt;
 
   /// No description provided for @fingerprintStepRescanTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep precision rescan'**
   String get fingerprintStepRescanTitle;
 
   /// No description provided for @fingerprintStepRescanSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-scans photos at 4096 px for face, body, exposed regions, and pose keypoints.'**
   String get fingerprintStepRescanSubtitle;
 
   /// No description provided for @fingerprintDetailedVideosLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Detailed video scan (dense frames)'**
   String get fingerprintDetailedVideosLabel;
 
   /// No description provided for @fingerprintDetailedVideosHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{total} videos ({quick} currently quick-scanned)'**
   String fingerprintDetailedVideosHint(int total, int quick);
 
   /// No description provided for @fingerprintRescanPhotosProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning photo {done} of {total}…'**
   String fingerprintRescanPhotosProgress(int done, int total);
 
   /// No description provided for @fingerprintRescanPosesStage.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating body poses…'**
   String get fingerprintRescanPosesStage;
 
   /// No description provided for @fingerprintRunRescanButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep rescan face, body & pose'**
   String get fingerprintRunRescanButton;
 
   /// No description provided for @fingerprintRescanCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep rescan stopped early.'**
   String get fingerprintRescanCancelled;
 
   /// No description provided for @fingerprintRescanDoneSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Rescanned {done}/{total} photos · updated {poses} poses'**
   String fingerprintRescanDoneSummary(int done, int total, int poses);
 
   /// No description provided for @fingerprintStepReviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review results'**
   String get fingerprintStepReviewTitle;
 
   /// No description provided for @fingerprintReviewAllClean.
+  ///
+  /// In en, this message translates to:
+  /// **'Faces, bodies, and poses look clean.'**
   String get fingerprintReviewAllClean;
 
   /// No description provided for @fingerprintReviewIssuesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item to check before confirming} other{{count} items to check before confirming}}'**
   String fingerprintReviewIssuesCount(int count);
 
   /// No description provided for @fingerprintTabFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Faces'**
   String get fingerprintTabFaces;
 
   /// No description provided for @fingerprintTabBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'Bodies'**
   String get fingerprintTabBodies;
 
   /// No description provided for @fingerprintTabPoses.
+  ///
+  /// In en, this message translates to:
+  /// **'Poses'**
   String get fingerprintTabPoses;
 
   /// No description provided for @fingerprintFacesSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{confirmed} of {total} faces confirmed'**
   String fingerprintFacesSummary(int confirmed, int total);
 
   /// No description provided for @fingerprintFacesClean.
+  ///
+  /// In en, this message translates to:
+  /// **'No face mix-ups or outliers found.'**
   String get fingerprintFacesClean;
 
   /// No description provided for @fingerprintOpenPurityButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Open full Clean Mix-ups'**
   String get fingerprintOpenPurityButton;
 
   /// No description provided for @fingerprintBodiesSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{confirmed} of {total} bodies confirmed as anchors'**
   String fingerprintBodiesSummary(int confirmed, int total);
 
   /// No description provided for @fingerprintBodiesClean.
+  ///
+  /// In en, this message translates to:
+  /// **'All bodies look consistent with this identity.'**
   String get fingerprintBodiesClean;
 
   /// No description provided for @fingerprintBodySkinMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Skin tone differs from anchors'**
   String get fingerprintBodySkinMismatch;
 
   /// No description provided for @fingerprintBodyDerivedLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-linked body ({method})'**
   String fingerprintBodyDerivedLink(String method);
 
   /// No description provided for @fingerprintPosesSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{withPoses} of {total} bodies have pose keypoints ({missing} missing)'**
   String fingerprintPosesSummary(int withPoses, int total, int missing);
 
   /// No description provided for @fingerprintNoPosesYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No pose tags yet. Run Deep Rescan to extract keypoints.'**
   String get fingerprintNoPosesYet;
 
   /// No description provided for @fingerprintStepConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm & build fingerprint'**
   String get fingerprintStepConfirmTitle;
 
   /// No description provided for @fingerprintStepConfirmSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms all current faces and bodies as verified ground truth and builds the identity fingerprint.'**
   String get fingerprintStepConfirmSubtitle;
 
   /// No description provided for @fingerprintChipFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} faces'**
   String fingerprintChipFaces(int count);
 
   /// No description provided for @fingerprintChipBodies.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} bodies'**
   String fingerprintChipBodies(int count);
 
   /// No description provided for @fingerprintChipPoses.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} poses'**
   String fingerprintChipPoses(int count);
 
   /// No description provided for @fingerprintConfirmBuildButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm all & build fingerprint'**
   String get fingerprintConfirmBuildButton;
 
   /// No description provided for @fingerprintRebuildButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh verified fingerprint'**
   String get fingerprintRebuildButton;
 
   /// No description provided for @fingerprintBuiltSnackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified fingerprint saved!'**
   String get fingerprintBuiltSnackbar;
 
   /// No description provided for @fingerprintStepSweepTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Collect remaining photos & videos'**
   String get fingerprintStepSweepTitle;
 
   /// No description provided for @fingerprintStepSweepSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-adds Almost Certain face & body matches across the library; shows remaining candidates for review.'**
   String get fingerprintStepSweepSubtitle;
 
   /// No description provided for @fingerprintSweepButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Sweep library with fingerprint'**
   String get fingerprintSweepButton;
 
   /// No description provided for @fingerprintSweepNeedsConfirmHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm & build the fingerprint in Step 3 first.'**
   String get fingerprintSweepNeedsConfirmHint;
 
   /// No description provided for @fingerprintSweepAutoAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-added {faces} faces & {bodies} bodies'**
   String fingerprintSweepAutoAdded(int faces, int bodies);
 
   /// No description provided for @fingerprintSweepRemainingSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for review: {faces} faces · {bodies} bodies · {clusters} clusters'**
   String fingerprintSweepRemainingSummary(int faces, int bodies, int clusters);
 
   /// No description provided for @fingerprintReviewRemainingButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Review remaining matches'**
   String get fingerprintReviewRemainingButton;
 }
 
