@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/router.dart';
 import '../../data/db/app_database.dart';
 import '../../data/media/media_library.dart';
+import '../../data/platform/media_delete_channel.dart';
 import '../../data/platform/native_video_player.dart';
 import '../../data/repositories/media_queries.dart';
 import '../../data/repositories/app_settings.dart';
@@ -24,6 +25,7 @@ import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
 import '../../ui/actions/entity_action_sheet.dart';
+import '../../ui/selection/delete_media_dialog.dart';
 import '../bodies/body_naming.dart';
 import '../bodies/equipment_screens.dart';
 import '../bodies/group_pose_screens.dart';
@@ -82,6 +84,7 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   late List<int> _mediaIds;
   late List<AssetInfo> _assets;
   int _currentIndex = 0;
+  int? _initialCollectionIndex;
   late PageController _pageController;
   var _openingVideo = false;
   Offset? _swipeStart;
@@ -101,13 +104,13 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   StreamProvider<MediaRow?> _rowAt(int index) {
     final collection = widget.collection;
     if (collection == null) return mediaRowProvider(_mediaIds[index]);
-    if (index == collection.initialIndex) {
+    if (index == _initialCollectionIndex) {
       return mediaRowProvider(widget.mediaId);
     }
     return galleryMediaRowProvider(_assets[index]);
   }
 
-  int? get _activeId => _currentIndex == widget.collection?.initialIndex
+  int? get _activeId => _currentIndex == _initialCollectionIndex
       ? widget.mediaId
       : ref.read(_rowAt(_currentIndex)).value?.id;
 
@@ -117,6 +120,7 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     _mediaIds = [widget.mediaId];
     _assets = widget.collection?.assets ?? const [];
     _currentIndex = widget.collection?.initialIndex ?? 0;
+    _initialCollectionIndex = widget.collection?.initialIndex;
     _pageController = PageController(
       initialPage: _currentIndex,
       keepPage: false,
@@ -256,6 +260,76 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
         ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
+  }
+
+  Future<void> _deleteCurrentMedia(BuildContext context, MediaRow media) async {
+    final result = await confirmAndDeleteMedia(
+      context,
+      ref,
+      [
+        MediaDeleteTarget(
+          assetId: media.assetId,
+          kind: media.kind,
+          mediaId: media.id,
+        ),
+      ],
+    );
+    if (!mounted || result.cancelled || !result.hasDeleted) return;
+
+    if (widget.collection == null) {
+      if (_mediaIds.length <= 1) {
+        if (context.mounted) Navigator.of(context).maybePop();
+        return;
+      }
+      final removeIndex = _mediaIds.indexOf(media.id);
+      final idx = removeIndex >= 0 ? removeIndex : _currentIndex;
+      final nextIds = List<int>.from(_mediaIds)..removeAt(idx);
+      final nextIndex = idx.clamp(0, nextIds.length - 1);
+      final previousController = _pageController;
+      setState(() {
+        _mediaIds = nextIds;
+        _currentIndex = nextIndex;
+        _selectedDetectionId = null;
+        _zoomed = false;
+        _pageController = PageController(
+          initialPage: nextIndex,
+          keepPage: false,
+        );
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        previousController.dispose();
+      });
+      return;
+    }
+
+    if (_assets.length <= 1) {
+      if (context.mounted) Navigator.of(context).maybePop();
+      return;
+    }
+    final removeIndex = _assets.indexWhere((a) => a.id == media.assetId);
+    final idx = removeIndex >= 0 ? removeIndex : _currentIndex;
+    if (idx == _initialCollectionIndex) {
+      _initialCollectionIndex = null;
+    } else if (_initialCollectionIndex != null &&
+        idx < _initialCollectionIndex!) {
+      _initialCollectionIndex = _initialCollectionIndex! - 1;
+    }
+    final nextAssets = List<AssetInfo>.from(_assets)..removeAt(idx);
+    final nextIndex = idx.clamp(0, nextAssets.length - 1);
+    final previousController = _pageController;
+    setState(() {
+      _assets = nextAssets;
+      _currentIndex = nextIndex;
+      _selectedDetectionId = null;
+      _zoomed = false;
+      _pageController = PageController(
+        initialPage: nextIndex,
+        keepPage: false,
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      previousController.dispose();
+    });
   }
 
   Future<void> _requestDetailedScan(
@@ -530,6 +604,17 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
                         builder: (_) => ActionExampleScreen(media: media),
                       ),
                     );
+                  },
+                ),
+                _StudioToolTile(
+                  key: const Key('action-delete-media'),
+                  icon: Icons.delete_outline,
+                  accentColor: theme.colorScheme.error,
+                  title: 'Delete from device',
+                  subtitle: 'Move to Android Trash or delete permanently',
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _deleteCurrentMedia(context, media);
                   },
                 ),
               ],
@@ -929,7 +1014,7 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     final watchedRow = ref.watch(_rowAt(_currentIndex));
     final collection = widget.collection;
     final row =
-        watchedRow.isLoading && _currentIndex == collection?.initialIndex
+        watchedRow.isLoading && _currentIndex == _initialCollectionIndex
         ? AsyncData<MediaRow?>(collection!.initialMedia)
         : watchedRow;
     final media = row.value;
@@ -1144,6 +1229,35 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
                           },
                         ),
                       ),
+                      if (media != null)
+                        PositionedDirectional(
+                          top: 12,
+                          end: 12,
+                          child: AnimatedOpacity(
+                            opacity: _chromeVisible ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeInOut,
+                            child: IgnorePointer(
+                              ignoring: !_chromeVisible,
+                              child: ClipOval(
+                                child: Material(
+                                  color: Colors.black.withValues(alpha: 0.55),
+                                  child: IconButton(
+                                    key: const Key('media-viewer-delete'),
+                                    tooltip: 'Delete',
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                    onPressed: () =>
+                                        _deleteCurrentMedia(context, media),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),

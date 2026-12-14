@@ -6891,4 +6891,188 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get externalBackupNoDetails => 'No items in this category.';
+
+  @override
+  String get fingerprintTitle => 'Verify & Fingerprint';
+
+  @override
+  String get fingerprintEntrySubtitle =>
+      'Deep rescan face, body & pose, review, then collect remaining media';
+
+  @override
+  String fingerprintActiveSubtitle(int faces, int bodies, int poses) {
+    return 'Fingerprint active · $faces faces · $bodies bodies · $poses poses';
+  }
+
+  @override
+  String fingerprintStatsLine(int faces, int bodies, int poses) {
+    return '$faces faces · $bodies bodies · $poses poses';
+  }
+
+  @override
+  String get fingerprintStatusActive => 'Fingerprint active';
+
+  @override
+  String get fingerprintStatusNotBuilt => 'Not verified yet';
+
+  @override
+  String get fingerprintStepRescanTitle => 'Deep precision rescan';
+
+  @override
+  String get fingerprintStepRescanSubtitle =>
+      'Re-scans photos at 4096 px for face, body, exposed regions, and pose keypoints.';
+
+  @override
+  String get fingerprintDetailedVideosLabel =>
+      'Detailed video scan (dense frames)';
+
+  @override
+  String fingerprintDetailedVideosHint(int total, int quick) {
+    return '$total videos ($quick currently quick-scanned)';
+  }
+
+  @override
+  String fingerprintRescanPhotosProgress(int done, int total) {
+    return 'Scanning photo $done of $total…';
+  }
+
+  @override
+  String get fingerprintRescanPosesStage => 'Updating body poses…';
+
+  @override
+  String get fingerprintRunRescanButton => 'Deep rescan face, body & pose';
+
+  @override
+  String get fingerprintRescanCancelled => 'Deep rescan stopped early.';
+
+  @override
+  String fingerprintRescanDoneSummary(int done, int total, int poses) {
+    return 'Rescanned $done/$total photos · updated $poses poses';
+  }
+
+  @override
+  String get fingerprintStepReviewTitle => 'Review results';
+
+  @override
+  String get fingerprintReviewAllClean =>
+      'Faces, bodies, and poses look clean.';
+
+  @override
+  String fingerprintReviewIssuesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items to check before confirming',
+      one: '1 item to check before confirming',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get fingerprintTabFaces => 'Faces';
+
+  @override
+  String get fingerprintTabBodies => 'Bodies';
+
+  @override
+  String get fingerprintTabPoses => 'Poses';
+
+  @override
+  String fingerprintFacesSummary(int confirmed, int total) {
+    return '$confirmed of $total faces confirmed';
+  }
+
+  @override
+  String get fingerprintFacesClean => 'No face mix-ups or outliers found.';
+
+  @override
+  String get fingerprintOpenPurityButton => 'Open full Clean Mix-ups';
+
+  @override
+  String fingerprintBodiesSummary(int confirmed, int total) {
+    return '$confirmed of $total bodies confirmed as anchors';
+  }
+
+  @override
+  String get fingerprintBodiesClean =>
+      'All bodies look consistent with this identity.';
+
+  @override
+  String get fingerprintBodySkinMismatch => 'Skin tone differs from anchors';
+
+  @override
+  String fingerprintBodyDerivedLink(String method) {
+    return 'Auto-linked body ($method)';
+  }
+
+  @override
+  String fingerprintPosesSummary(int withPoses, int total, int missing) {
+    return '$withPoses of $total bodies have pose keypoints ($missing missing)';
+  }
+
+  @override
+  String get fingerprintNoPosesYet =>
+      'No pose tags yet. Run Deep Rescan to extract keypoints.';
+
+  @override
+  String get fingerprintStepConfirmTitle => 'Confirm & build fingerprint';
+
+  @override
+  String get fingerprintStepConfirmSubtitle =>
+      'Confirms all current faces and bodies as verified ground truth and builds the identity fingerprint.';
+
+  @override
+  String fingerprintChipFaces(int count) {
+    return '$count faces';
+  }
+
+  @override
+  String fingerprintChipBodies(int count) {
+    return '$count bodies';
+  }
+
+  @override
+  String fingerprintChipPoses(int count) {
+    return '$count poses';
+  }
+
+  @override
+  String get fingerprintConfirmBuildButton => 'Confirm all & build fingerprint';
+
+  @override
+  String get fingerprintRebuildButton => 'Refresh verified fingerprint';
+
+  @override
+  String get fingerprintBuiltSnackbar => 'Verified fingerprint saved!';
+
+  @override
+  String get fingerprintStepSweepTitle => 'Collect remaining photos & videos';
+
+  @override
+  String get fingerprintStepSweepSubtitle =>
+      'Auto-adds Almost Certain face & body matches across the library; shows remaining candidates for review.';
+
+  @override
+  String get fingerprintSweepButton => 'Sweep library with fingerprint';
+
+  @override
+  String get fingerprintSweepNeedsConfirmHint =>
+      'Confirm & build the fingerprint in Step 3 first.';
+
+  @override
+  String fingerprintSweepAutoAdded(int faces, int bodies) {
+    return 'Auto-added $faces faces & $bodies bodies';
+  }
+
+  @override
+  String fingerprintSweepRemainingSummary(
+    int faces,
+    int bodies,
+    int clusters,
+  ) {
+    return 'Waiting for review: $faces faces · $bodies bodies · $clusters clusters';
+  }
+
+  @override
+  String get fingerprintReviewRemainingButton => 'Review remaining matches';
 }

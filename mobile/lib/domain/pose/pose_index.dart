@@ -306,6 +306,114 @@ class PoseIndex {
     return written;
   }
 
+  /// Rebuilds pose features and geometric pose tags for specific [bodyIds]
+  /// (supporting both `person` and `character` bodies). Preserves `source = 'ai'` tags.
+  Future<int> rebuildForBodies(Iterable<int> bodyIds) async {
+    final ids = bodyIds.toSet().toList()..sort();
+    if (ids.isEmpty) return 0;
+    var written = 0;
+    for (var offset = 0; offset < ids.length; offset += 400) {
+      final chunk = ids.sublist(
+        offset,
+        offset + 400 > ids.length ? ids.length : offset + 400,
+      );
+      final marks = List.filled(chunk.length, '?').join(',');
+      final rows = await _db
+          .customSelect(
+            '''SELECT b.id, b.kpts, b.extent, m.width, m.height, f.yaw, f.pitch,
+                      EXISTS(
+                        SELECT 1 FROM sensitive_regions sr
+                        WHERE sr.body_id = b.id AND sr.exposed = 1
+                          AND COALESCE(sr.user_state, '') != 'dismissed'
+                          AND (
+                            UPPER(sr.label) LIKE '%BREAST%'
+                            OR UPPER(sr.label) LIKE '%CHEST%'
+                            OR UPPER(sr.label) LIKE '%BELLY%'
+                          )
+                      ) AS exposed_chest,
+                      EXISTS(
+                        SELECT 1 FROM sensitive_regions sr
+                        WHERE sr.body_id = b.id AND sr.exposed = 1
+                          AND COALESCE(sr.user_state, '') != 'dismissed'
+                          AND (
+                            UPPER(sr.label) LIKE '%BUTTOCKS%'
+                            OR UPPER(sr.label) LIKE '%ANUS%'
+                          )
+                      ) AS exposed_buttocks
+               FROM bodies b JOIN media m ON m.id = b.media_id LEFT JOIN faces f ON f.id = b.face_id
+               WHERE b.hidden = 0 AND b.kpts IS NOT NULL AND b.id IN ($marks)''',
+            variables: [for (final id in chunk) Variable.withInt(id)],
+            readsFrom: {
+              _db.bodies,
+              _db.media,
+              _db.faces,
+              _db.sensitiveRegions,
+            },
+          )
+          .get();
+      if (rows.isEmpty) continue;
+      final jobs = <_Job>[
+        for (final r in rows)
+          (
+            id: r.read<int>('id'),
+            kpts: r.readNullable<String>('kpts'),
+            w: r.readNullable<int>('width'),
+            h: r.readNullable<int>('height'),
+            extent: r.readNullable<String>('extent'),
+            yaw: r.readNullable<double>('yaw'),
+            pitch: r.readNullable<double>('pitch'),
+            exposedChest: r.read<int>('exposed_chest') != 0,
+            exposedButtocks: r.read<int>('exposed_buttocks') != 0,
+          ),
+      ];
+      final built = await _buildIsolated(jobs);
+      await _db.transaction(() async {
+        await _db.batch((b) {
+          for (final x in built) {
+            b.insert(
+              _db.bodyPoseFeatures,
+              BodyPoseFeaturesCompanion.insert(
+                bodyId: Value(x.id),
+                version: poseRulesVersion,
+                feature: x.feature,
+                visibleMask: x.mask,
+                scaleSource: x.scaleSource,
+                tags: Value(x.tags),
+              ),
+              mode: InsertMode.insertOrReplace,
+            );
+          }
+        });
+        final builtMarks = List.filled(built.length, '?').join(',');
+        await _db.customStatement(
+          "DELETE FROM body_pose_tags WHERE source = 'geo' AND body_id IN ($builtMarks)",
+          [for (final x in built) x.id],
+        );
+        final pairs = <(int, String)>[];
+        for (final x in built) {
+          for (final t in x.tagList) {
+            pairs.add((x.id, t));
+          }
+        }
+        for (var i = 0; i < pairs.length; i += 200) {
+          final slice = pairs.sublist(
+            i,
+            i + 200 > pairs.length ? pairs.length : i + 200,
+          );
+          final tuples = List.filled(slice.length, "(?, ?, 'geo')").join(',');
+          await _db.customStatement(
+            'INSERT OR IGNORE INTO body_pose_tags (body_id, tag, source) VALUES $tuples',
+            [
+              for (final p in slice) ...[p.$1, p.$2],
+            ],
+          );
+        }
+      });
+      written += built.length;
+    }
+    return written;
+  }
+
   /// Hydrates `source = 'ai'` rows in `body_pose_tags` from `body_pose_semantics`
   /// when semantics exist without corresponding `body_pose_tags` rows (e.g. after `.agbackup` restore).
   Future<void> _syncAiTagsFromSemantics() async {

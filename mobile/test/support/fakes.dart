@@ -214,6 +214,53 @@ class FakeMobileApi implements MobileApi {
     );
   }
 
+  final photoEditMaskCalls =
+      <({String mode, Offset? point, Rect? roi, int maxMaskSide})>[];
+  ApiException? photoEditMaskError;
+  FutureOr<PhotoEditMaskResult> Function(
+    Uint8List imageBytes, {
+    required String mode,
+    Offset? point,
+    Rect? roi,
+    int maxMaskSide,
+  })?
+  photoEditMaskHandler;
+  PhotoEditMaskResult photoEditMaskResult = PhotoEditMaskResult(
+    maskPngBytes: tinyPng,
+    width: 1,
+    height: 1,
+    coverage: 0.25,
+    matched: true,
+  );
+
+  @override
+  Future<PhotoEditMaskResult> photoEditMask(
+    Uint8List imageBytes, {
+    required String mode,
+    Offset? point,
+    Rect? roi,
+    int maxMaskSide = 1024,
+  }) async {
+    photoEditMaskCalls.add((
+      mode: mode,
+      point: point,
+      roi: roi,
+      maxMaskSide: maxMaskSide,
+    ));
+    if (photoEditMaskError != null) throw photoEditMaskError!;
+    final handler = photoEditMaskHandler;
+    if (handler != null) {
+      return await handler(
+        imageBytes,
+        mode: mode,
+        point: point,
+        roi: roi,
+        maxMaskSide: maxMaskSide,
+      );
+    }
+    return photoEditMaskResult;
+  }
+
   static Float32List _unitVec512(int seed) {
     final out = Float32List(512);
     var sum = 0.0;

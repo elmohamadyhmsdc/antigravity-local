@@ -658,6 +658,7 @@ class CapabilityProbe:
         import reface_photo_diffusion
         from equipment_detection import model_available as equipment_available
         from photo_edit import ready as photo_edit_ready
+        from photo_edit_upscale import upscale_models_available
         from .model_readiness import clothing_parser_path, restyle_missing_models
         from .reference_reface import reference_inpaint_missing, reference_reface_ready
         from pathlib import Path as _Path
@@ -703,6 +704,13 @@ class CapabilityProbe:
             "photo_edit_body_shape": self._has('models', 'rmbg.onnx'),
             "photo_edit_auto_body": self._has('models', 'rmbg.onnx') and clothing_parser_path(self.app_dir) is not None,
             "photo_edit_clothing_area": True,
+            "photo_edit_upscale": venv_ai and any(upscale_models_available(self.app_dir).values()),
+            "photo_edit_watermark": photo_edit_ready(self.app_dir),
+            "photo_edit_person_mask": self._has('models', 'body', 'yolox_m_humanart.onnx')
+                                      or self._has('models', 'body', 'yolo11l-seg.onnx'),
+            "photo_edit_pro_remove": photo_edit_ready(self.app_dir) and (
+                self.app_dir / 'models' / 'undress' / 'diffusers--stable-diffusion-xl-1.0-inpainting-0.1' / 'model_index.json'
+            ).is_file(),
             "garment_tags": self._has("models", "wd14_tagger_model.onnx") and self._has("models", "wd14_tagger_tags.csv"),
             "grouping_graph_v2": True,
             "grouping_binary_f16": True,

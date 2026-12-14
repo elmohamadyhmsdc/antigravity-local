@@ -76,7 +76,8 @@ abstract final class SettingKeys {
       key.startsWith(actionFramePrefix) ||
       key.startsWith(DfmRepository.modelPrefix) ||
       key.startsWith(DfmRepository.facesetPrefix) ||
-      key.startsWith('clean_rescan.');
+      key.startsWith('clean_rescan.') ||
+      key.startsWith('identity_fingerprint.');
 }
 
 const strictnessChoices = ['strict', 'balanced', 'loose'];

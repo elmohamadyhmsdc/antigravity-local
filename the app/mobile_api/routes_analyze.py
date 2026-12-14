@@ -1,13 +1,17 @@
 """POST /v1/analyze/image - faces, bodies and face<->body pairs for one picture."""
 
+import base64
+import io
 import json
 import logging
 import math
 from typing import Callable
 
+import cv2
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import JSONResponse
 import numpy as np
+from PIL import Image
 from starlette.concurrency import run_in_threadpool
 
 
@@ -522,6 +526,80 @@ def build_analyze_router(ctx, require_device: Callable) -> APIRouter:
             ],
         })
 
+    @router.post("/v1/analyze/photo_edit_mask")
+    async def analyze_photo_edit_mask(
+        image: UploadFile = File(...),
+        options: str = Form(default="{}"),
+        _: dict = Depends(require_device),
+    ):
+        """Generate a smart person or pixel-precise watermark stroke PNG mask."""
+        opts = parse_photo_edit_mask_options(options)
+        if opts["mode"] == "person_tap":
+            ctx.gpu.require_free()
+
+        try:
+            data = await image.read(ctx.max_image_upload_bytes + 1)
+        finally:
+            await image.close()
+        if len(data) > ctx.max_image_upload_bytes:
+            raise ApiError(413, "too_large", "The image is larger than the server accepts.")
+
+        try:
+            def compute():
+                import photo_edit_masks
+
+                with ctx.compute_lock:
+                    if opts["mode"] == "person_tap":
+                        ctx.gpu.require_free()
+                    img = ctx.image_decoder.image(data, ctx.max_image_px)
+                    if opts["mode"] == "person_tap":
+                        res = photo_edit_masks.segment_person_mask(img, point_norm=opts["point"])
+                        matched = bool(res["matched"])
+                    else:
+                        roi = opts["roi"] if opts["mode"] == "watermark_roi" else None
+                        res = photo_edit_masks.refine_watermark_mask(img, roi_norm=roi)
+                        matched = bool(res["stroke_pixels"] > 0 or res["coverage"] > 0.0)
+
+                    mask_arr = res["mask"]
+                    mh, mw = mask_arr.shape[:2]
+                    max_side = opts["max_mask_side"]
+                    if max(mh, mw) > max_side:
+                        scale = max_side / float(max(mh, mw))
+                        tw = max(1, int(round(mw * scale)))
+                        th = max(1, int(round(mh * scale)))
+                        mask_out = cv2.resize(mask_arr, (tw, th), interpolation=cv2.INTER_NEAREST)
+                        mask_out = ((mask_out >= 128).astype(np.uint8) * 255)
+                    else:
+                        mask_out = ((mask_arr >= 128).astype(np.uint8) * 255)
+
+                    buf = io.BytesIO()
+                    Image.fromarray(mask_out, mode="L").save(buf, format="PNG")
+                    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+                    out_h, out_w = mask_out.shape[:2]
+                    return {
+                        "mask_png_b64": encoded,
+                        "width": int(out_w),
+                        "height": int(out_h),
+                        "coverage": float(res["coverage"]),
+                        "matched": matched,
+                    }
+
+            payload = await run_in_threadpool(compute)
+            del data
+        except ImageTooLarge as error:
+            raise ApiError(413, "too_large", str(error)) from error
+        except MediaDecodeError as error:
+            raise bad_request(str(error), code="bad_image") from error
+        except ApiError:
+            raise
+        except MemoryError as error:
+            raise _out_of_memory() from error
+        except Exception:
+            log.exception("analyze photo_edit_mask failed")
+            raise ApiError(500, "internal", "Mask generation failed on the server.", retryable=True)
+
+        return JSONResponse(payload)
+
     return router
 
 
@@ -639,3 +717,60 @@ def parse_sensitive_bodies(raw: str) -> list:
                              float(box["x"]) + float(box["w"]), float(box["y"]) + float(box["h"])],
                     "kpts": points, "kpt_scores": scores})
     return out
+
+
+def parse_photo_edit_mask_options(raw: str) -> dict:
+    try:
+        obj = json.loads(raw or "{}")
+    except ValueError as error:
+        raise bad_request("options must be valid JSON", code="bad_request") from error
+    if not isinstance(obj, dict):
+        raise bad_request("options must be a JSON object", code="bad_request")
+
+    mode = obj.get("mode")
+    if mode not in ("person_tap", "watermark_roi", "watermark_auto"):
+        raise bad_request(
+            "mode must be 'person_tap', 'watermark_roi', or 'watermark_auto'",
+            code="bad_request",
+        )
+
+    point = obj.get("point")
+    parsed_point = None
+    if point is not None:
+        if (
+            not isinstance(point, list)
+            or len(point) != 2
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) for v in point)
+        ):
+            raise bad_request("point must be [x, y] normalized floats", code="bad_request")
+        px, py = float(point[0]), float(point[1])
+        if not (0.0 <= px <= 1.0 and 0.0 <= py <= 1.0):
+            raise bad_request("point coordinates must be between 0 and 1", code="bad_request")
+        parsed_point = (px, py)
+
+    roi = obj.get("roi")
+    parsed_roi = None
+    if mode == "watermark_roi" and roi is None:
+        raise bad_request("roi is required for watermark_roi mode", code="bad_request")
+    if roi is not None:
+        if (
+            not isinstance(roi, list)
+            or len(roi) != 4
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) for v in roi)
+        ):
+            raise bad_request("roi must be [x1, y1, x2, y2] normalized floats", code="bad_request")
+        x1, y1, x2, y2 = [float(v) for v in roi]
+        if not (0.0 <= x1 < x2 <= 1.0 and 0.0 <= y1 < y2 <= 1.0):
+            raise bad_request("roi must satisfy 0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1", code="bad_request")
+        parsed_roi = (x1, y1, x2, y2)
+
+    max_mask_side = obj.get("max_mask_side", 1024)
+    if type(max_mask_side) is not int or not (64 <= max_mask_side <= 4096):
+        raise bad_request("max_mask_side must be an integer between 64 and 4096", code="bad_request")
+
+    return {
+        "mode": mode,
+        "point": parsed_point,
+        "roi": parsed_roi,
+        "max_mask_side": max_mask_side,
+    }

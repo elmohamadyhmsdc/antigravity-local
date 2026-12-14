@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/router.dart';
 
 import '../../domain/storage/storage_sweeper.dart';
 import '../../l10n/app_localizations.dart';
@@ -382,6 +385,13 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
         SettingGroup(
           title: l.storageManage,
           children: [
+            SettingTile.nav(
+              key: const Key('storage-manage-media'),
+              leading: const Icon(Icons.delete_sweep_outlined),
+              title: 'Manage & delete photos and videos',
+              subtitle: 'Find large files and free device storage',
+              onTap: () => context.push(Routes.mediaCleanup),
+            ),
             SettingTile.action(
               key: const Key('storage-clean-temporary'),
               leading: const Icon(Icons.cleaning_services_outlined),

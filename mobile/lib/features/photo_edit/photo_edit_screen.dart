@@ -50,6 +50,10 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
 
   var _activeTool = SelectionTool.brush;
   var _operation = PhotoEditOperation.remove;
+  var _removeQuality = RemoveQuality.clean;
+  var _upscaleFactor = UpscaleFactor.x2;
+  var _upscalePreset = UpscalePreset.photo;
+  var _faceEnhance = FaceEnhanceLevel.natural;
   var _selectedModel = PhotoEditModel.realisticVision;
   var _guided = false;
   var _autoBody = false;
@@ -57,6 +61,8 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
   var _keepBodyShape = false;
   bool get _usesAutoBody =>
       _operation == PhotoEditOperation.replace && _autoBody;
+  bool get _isMasklessMode =>
+      _operation == PhotoEditOperation.upscale || _usesAutoBody;
   final _references = <Uint8List>[];
   var _brushRadius = 0.035;
   var _smartTolerance = 0.22;
@@ -78,9 +84,19 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
   File? _resultFile;
   ResultRow? _resultRow;
   var _showOriginal = false;
+  var _splitPosition = 0.5;
   var _savedToGallery = false;
 
   List<Offset> _activeStrokePoints = [];
+  Offset? _activeBoxStart;
+  Offset? _activeBoxEnd;
+
+  Rect? get _activeBoxRect {
+    final start = _activeBoxStart;
+    final end = _activeBoxEnd;
+    if (start == null || end == null) return null;
+    return Rect.fromPoints(start, end);
+  }
 
   @override
   void initState() {
@@ -143,9 +159,14 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
         _smartThumb = thumb;
         _resultBytes = null;
         _resultFile = null;
+        _resultRow = null;
         _showOriginal = false;
+        _splitPosition = 0.5;
         _savedToGallery = false;
         _selectionModel.clear();
+        _activeStrokePoints = [];
+        _activeBoxStart = null;
+        _activeBoxEnd = null;
         _scale = 1.0;
         _offset = Offset.zero;
       });
@@ -164,10 +185,18 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
       setState(() => _error = 'PC GPU server is offline or not paired.');
       return;
     }
+    final operation = _operation;
+    final isUpscale = operation == PhotoEditOperation.upscale;
     final automatic = _usesAutoBody;
     final keepShape =
-        _operation == PhotoEditOperation.replace &&
+        operation == PhotoEditOperation.replace &&
         (_keepBodyShape || automatic);
+    if (isUpscale && !caps.engines.photoEditUpscale) {
+      setState(
+        () => _error = 'AI upscaling models are not installed on this PC.',
+      );
+      return;
+    }
     if (automatic && !caps.engines.photoEditAutoBody ||
         keepShape && !caps.engines.photoEditBodyShape) {
       setState(
@@ -175,13 +204,13 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
       );
       return;
     }
-    if (!automatic && !_selectionModel.hasSelection) {
+    if (!isUpscale && !automatic && !_selectionModel.hasSelection) {
       setState(
         () => _error = 'Select the body area, clothing, or object to edit.',
       );
       return;
     }
-    if (_operation == PhotoEditOperation.replace &&
+    if (operation == PhotoEditOperation.replace &&
         (!_guided || automatic) &&
         _promptController.text.trim().isEmpty) {
       setState(
@@ -189,7 +218,6 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
       );
       return;
     }
-    final operation = _operation;
     final guided = operation == PhotoEditOperation.replace && _guided;
     final model = guided ? PhotoEditModel.realisticVision : _selectedModel;
     final references = guided
@@ -216,7 +244,9 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _progressText = 'Preparing mask...';
+      _progressText = isUpscale
+          ? 'Preparing photo for upscale...'
+          : 'Preparing mask...';
       _progress = 0.05;
     });
 
@@ -235,7 +265,7 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
       final photoFile = await privatePickedPhoto(ref, photo);
       filesToClean.add(photoFile);
       File? maskFile;
-      if (!automatic) {
+      if (!isUpscale && !automatic) {
         final maskBytes = await MaskBuilder.buildMaskPng(
           _selectionModel,
           width: targetW,
@@ -261,21 +291,21 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
         _progress = 0.15;
       });
 
-      final operationStr = operation == PhotoEditOperation.remove
-          ? 'remove'
-          : 'replace';
+      final operationStr = switch (operation) {
+        PhotoEditOperation.remove => 'remove',
+        PhotoEditOperation.watermark => 'watermark',
+        PhotoEditOperation.upscale => 'upscale',
+        PhotoEditOperation.replace => 'replace',
+      };
       final promptStr = _promptController.text.trim();
-
-      final jobId = await ref
-          .read(studioRepositoryProvider)
-          .enqueueInputs(
-            serverId: caps.serverId,
-            type: 'edit_image',
-            context: ArtifactContext(
-              mediaId: _contextMediaId,
-              assetId: _contextAssetId,
-            ),
-            params: {
+      final params = isUpscale
+          ? <String, dynamic>{
+              'operation': 'upscale',
+              'upscale_factor': _upscaleFactor.value,
+              'upscale_preset': _upscalePreset.id,
+              'face_enhance': _faceEnhance.id,
+            }
+          : <String, dynamic>{
               'operation': operationStr,
               'instruction': promptStr,
               'steps': 26,
@@ -287,8 +317,21 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                 'clothing_area': _clothingArea,
               if (keepShape) 'preserve_body_shape': true,
               'strength': _strength,
+              if (operation == PhotoEditOperation.remove)
+                'remove_quality': _removeQuality.id,
               if (operation == PhotoEditOperation.replace) 'model': model.id,
-            },
+            };
+
+      final jobId = await ref
+          .read(studioRepositoryProvider)
+          .enqueueInputs(
+            serverId: caps.serverId,
+            type: 'edit_image',
+            context: ArtifactContext(
+              mediaId: _contextMediaId,
+              assetId: _contextAssetId,
+            ),
+            params: params,
             inputs: {
               'image': [photoFile],
               if (maskFile != null) 'mask': [maskFile],
@@ -448,6 +491,12 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
     }
   }
 
+  Future<void> _editResult() async {
+    final res = _resultBytes;
+    if (res == null || _busy) return;
+    await _setPhoto(res);
+  }
+
   Future<void> _saveCopy() async {
     final result = _resultRow;
     if (_resultFile == null || result == null || _savedToGallery) return;
@@ -515,12 +564,12 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
       appBar: AppBar(
         title: Text(l10n.studioPhotoEdit),
         actions: [
-          if (result != null && !_busy)
+          if (result == null && photo != null)
             TextButton.icon(
-              key: const Key('save-copy-button'),
-              onPressed: _saveCopy,
-              icon: Icon(_savedToGallery ? Icons.check : Icons.save_alt),
-              label: Text(_savedToGallery ? 'Saved' : 'Save Copy'),
+              key: const Key('op-restyle'),
+              onPressed: _busy ? null : _openRestyle,
+              icon: const Icon(Icons.checkroom_outlined, size: 18),
+              label: Text(l10n.studioRestyle),
             ),
         ],
       ),
@@ -569,8 +618,15 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                                 label: Text(l10n.photoEditChoosePhoto),
                               ),
                       )
-                    else if (result != null && !_showOriginal)
-                      Image.memory(result, fit: BoxFit.contain)
+                    else if (result != null && _showOriginal)
+                      Image.memory(photo, fit: BoxFit.contain, gaplessPlayback: true)
+                    else if (result != null)
+                      _BeforeAfterSplitView(
+                        beforeBytes: photo,
+                        afterBytes: result,
+                        splitPosition: _splitPosition,
+                        onChanged: (v) => setState(() => _splitPosition = v),
+                      )
                     else
                       LayoutBuilder(
                         builder: (context, constraints) {
@@ -618,6 +674,90 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
       ),
     );
   }
+
+  Future<void> _requestRemoteMask({
+    required String mode,
+    required String progressLabel,
+    required String emptyMessage,
+    Offset? point,
+    Rect? roi,
+  }) async {
+    final photo = _photoBytes;
+    if (photo == null || _busy) return;
+    final api = ref.read(mobileApiProvider);
+    if (api == null) {
+      setState(() => _error = 'PC GPU server is offline or not paired.');
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+      _progressText = progressLabel;
+      _progress = 0.35;
+    });
+
+    try {
+      final res = await api.photoEditMask(
+        photo,
+        mode: mode,
+        point: point,
+        roi: roi,
+      );
+      if (!mounted) return;
+      if (!res.matched || res.coverage <= 0) {
+        setState(() => _error = emptyMessage);
+        return;
+      }
+      final codec = await ui.instantiateImageCodec(res.maskPngBytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      if (!mounted) {
+        frame.image.dispose();
+        return;
+      }
+      _selectionModel.addStroke(
+        SelectionStroke(
+          points: const [],
+          radius: 0,
+          maskPng: res.maskPngBytes,
+          maskImage: frame.image,
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _progressText = '';
+          _progress = 0.0;
+        });
+      }
+    }
+  }
+
+  Future<void> _performPersonTap(Offset norm) => _requestRemoteMask(
+    mode: 'person_tap',
+    point: norm,
+    progressLabel: 'Detecting person silhouette...',
+    emptyMessage: 'No person found at that spot. Try Brush or Smart Tap.',
+  );
+
+  Future<void> _performWatermarkRoi(Rect roi) => _requestRemoteMask(
+    mode: 'watermark_roi',
+    roi: roi,
+    progressLabel: 'Extracting watermark strokes...',
+    emptyMessage:
+        'No watermark strokes detected in that box. Try Brush or draw a tighter box.',
+  );
+
+  Future<void> _performWatermarkAuto() => _requestRemoteMask(
+    mode: 'watermark_auto',
+    progressLabel: 'Scanning corners & edges for watermarks...',
+    emptyMessage:
+        'No watermark detected automatically. Use Smart Box or Brush.',
+  );
 
   void _performSmartSelect(Offset norm) {
     final thumb = _smartThumb;
@@ -693,13 +833,16 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
     return Stack(
       children: [
         GestureDetector(
+          key: const Key('photo-edit-canvas'),
           behavior: HitTestBehavior.opaque,
           onTapUp: (details) {
-            if (!_usesAutoBody && _activeTool == SelectionTool.smartTap) {
-              final norm = toNormalized(details.localPosition);
-              if (norm != null) {
-                _performSmartSelect(norm);
-              }
+            if (_isMasklessMode) return;
+            final norm = toNormalized(details.localPosition);
+            if (norm == null) return;
+            if (_activeTool == SelectionTool.smartTap) {
+              _performSmartSelect(norm);
+            } else if (_activeTool == SelectionTool.personTap) {
+              unawaited(_performPersonTap(norm));
             }
           },
           onScaleStart: (details) {
@@ -707,21 +850,31 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
             _baseOffset = _offset;
             _focalStart = details.localFocalPoint;
 
-            if (!_usesAutoBody &&
-                details.pointerCount == 1 &&
-                (_activeTool == SelectionTool.brush ||
-                    _activeTool == SelectionTool.eraser)) {
+            if (!_isMasklessMode && details.pointerCount == 1) {
               final norm = toNormalized(details.localFocalPoint);
               if (norm != null) {
-                setState(() => _activeStrokePoints = [norm]);
+                if (_activeTool == SelectionTool.brush ||
+                    _activeTool == SelectionTool.eraser) {
+                  setState(() => _activeStrokePoints = [norm]);
+                } else if (_activeTool == SelectionTool.watermarkBox) {
+                  setState(() {
+                    _activeBoxStart = norm;
+                    _activeBoxEnd = norm;
+                  });
+                }
               }
             }
           },
           onScaleUpdate: (details) {
             if (details.pointerCount >= 2 ||
-                _activeTool == SelectionTool.move) {
-              if (_activeStrokePoints.isNotEmpty) {
-                setState(() => _activeStrokePoints = []);
+                _activeTool == SelectionTool.move ||
+                _isMasklessMode) {
+              if (_activeStrokePoints.isNotEmpty || _activeBoxStart != null) {
+                setState(() {
+                  _activeStrokePoints = [];
+                  _activeBoxStart = null;
+                  _activeBoxEnd = null;
+                });
               }
               final newScale = (_baseScale * details.scale).clamp(1.0, 8.0);
               final focal = details.localFocalPoint;
@@ -737,12 +890,18 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                 _scale = newScale;
                 _offset = newOffset;
               });
-            } else if (details.pointerCount == 1 &&
-                (_activeTool == SelectionTool.brush ||
-                    _activeTool == SelectionTool.eraser)) {
+            } else if (details.pointerCount == 1) {
               final norm = toNormalized(details.localFocalPoint);
               if (norm != null) {
-                setState(() => _activeStrokePoints.add(norm));
+                if (_activeTool == SelectionTool.brush ||
+                    _activeTool == SelectionTool.eraser) {
+                  setState(
+                    () => _activeStrokePoints = [..._activeStrokePoints, norm],
+                  );
+                } else if (_activeTool == SelectionTool.watermarkBox &&
+                    _activeBoxStart != null) {
+                  setState(() => _activeBoxEnd = norm);
+                }
               }
             }
           },
@@ -756,6 +915,16 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                 ),
               );
               setState(() => _activeStrokePoints = []);
+            }
+            if (_activeBoxStart != null && _activeBoxEnd != null) {
+              final box = Rect.fromPoints(_activeBoxStart!, _activeBoxEnd!);
+              setState(() {
+                _activeBoxStart = null;
+                _activeBoxEnd = null;
+              });
+              if (box.width >= 0.01 && box.height >= 0.01) {
+                unawaited(_performWatermarkRoi(box));
+              }
             }
             if (_scale <= 1.02) {
               setState(() {
@@ -772,10 +941,11 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
               scale: _scale,
               offset: _offset,
               model: _selectionModel,
-              showSelection: !_usesAutoBody,
+              showSelection: !_isMasklessMode,
               activePoints: _activeStrokePoints,
               activeRadius: _brushRadius,
               isEraser: _activeTool == SelectionTool.eraser,
+              activeBoxRect: _activeBoxRect,
             ),
           ),
         ),
@@ -846,19 +1016,66 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
         model,
   ];
 
+  void _selectOperation(PhotoEditOperation next) {
+    if (_operation == next) return;
+    setState(() {
+      _operation = next;
+      _error = null;
+      _activeStrokePoints = [];
+      _activeBoxStart = null;
+      _activeBoxEnd = null;
+      if (next == PhotoEditOperation.watermark) {
+        if (_activeTool != SelectionTool.eraser &&
+            _activeTool != SelectionTool.move) {
+          _activeTool = SelectionTool.watermarkBox;
+        }
+      } else if (next == PhotoEditOperation.remove) {
+        if (_activeTool == SelectionTool.watermarkBox) {
+          _activeTool = SelectionTool.brush;
+        }
+      } else if (next == PhotoEditOperation.replace) {
+        if (_activeTool == SelectionTool.personTap ||
+            _activeTool == SelectionTool.watermarkBox) {
+          _activeTool = SelectionTool.brush;
+        }
+      }
+    });
+  }
+
+  Widget _modeChip({
+    required Key key,
+    required String label,
+    required PhotoEditOperation op,
+  }) {
+    return ChoiceChip(
+      key: key,
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      visualDensity: VisualDensity.compact,
+      selected: _operation == op,
+      showCheckmark: false,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      side: BorderSide.none,
+      onSelected: (v) {
+        if (v) _selectOperation(op);
+      },
+    );
+  }
+
   Widget _buildEditorControls() {
     final theme = Theme.of(context);
     final l10n =
         Localizations.of<AppLocalizations>(context, AppLocalizations) ??
         lookupAppLocalizations(const Locale('en'));
     final scheme = theme.colorScheme;
-    final caps = _operation == PhotoEditOperation.replace
-        ? studioCapabilities(ref.watch(serverStatusProvider).value)
-        : null;
+    final caps = studioCapabilities(ref.watch(serverStatusProvider).value);
     final models = _availableModels(caps?.photoEditModels);
     final canGuide =
         caps?.engines.photoEdit == true &&
         caps?.engines.photoEditReference == true;
+    final isUpscale = _operation == PhotoEditOperation.upscale;
+    final proRemoveReady = caps?.engines.photoEditProRemove == true;
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -886,215 +1103,456 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Operations Row (Segmented Style)
+              // Operations Row (4 Modes: Remove | Watermark | Upscale | Replace)
               Container(
+                width: double.infinity,
                 decoration: BoxDecoration(
                   color: scheme.surfaceContainer,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: scheme.outlineVariant, width: 0.8),
                 ),
                 padding: const EdgeInsets.all(3),
-                child: Row(
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceEvenly,
                   children: [
-                    Expanded(
-                      child: ChoiceChip(
-                        key: const Key('op-remove'),
-                        label: Center(child: Text(l10n.photoEditRemove)),
-                        selected: _operation == PhotoEditOperation.remove,
-                        showCheckmark: false,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        side: BorderSide.none,
-                        onSelected: (v) {
-                          if (v) {
-                            setState(
-                              () => _operation = PhotoEditOperation.remove,
-                            );
-                          }
-                        },
-                      ),
+                    _modeChip(
+                      key: const Key('op-remove'),
+                      label: l10n.photoEditRemove,
+                      op: PhotoEditOperation.remove,
                     ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: ChoiceChip(
-                        key: const Key('op-replace'),
-                        label: Center(child: Text(l10n.photoEditReplace)),
-                        selected: _operation == PhotoEditOperation.replace,
-                        showCheckmark: false,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        side: BorderSide.none,
-                        onSelected: (v) {
-                          if (v) {
-                            setState(
-                              () => _operation = PhotoEditOperation.replace,
-                            );
-                          }
-                        },
-                      ),
+                    _modeChip(
+                      key: const Key('op-watermark'),
+                      label: 'Watermark',
+                      op: PhotoEditOperation.watermark,
                     ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: ActionChip(
-                        key: const Key('op-restyle'),
-                        label: Center(child: Text(l10n.studioRestyle)),
-                        onPressed: _busy ? null : _openRestyle,
-                      ),
+                    _modeChip(
+                      key: const Key('op-upscale'),
+                      label: 'Upscale',
+                      op: PhotoEditOperation.upscale,
+                    ),
+                    _modeChip(
+                      key: const Key('op-replace'),
+                      label: l10n.photoEditReplace,
+                      op: PhotoEditOperation.replace,
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 10),
 
-              // Tools Row: Brush, Eraser, Smart Tap, Move
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
+              if (!isUpscale) ...[
+                // Tools Row
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      if (_operation == PhotoEditOperation.remove) ...[
+                        FilterChip(
+                          key: const Key('tool-person-tap'),
+                          avatar: const Icon(Icons.accessibility_new, size: 17),
+                          label: const Text('Tap Person'),
+                          selected: _activeTool == SelectionTool.personTap,
+                          onSelected: _busy
+                              ? null
+                              : (_) => setState(
+                                  () => _activeTool = SelectionTool.personTap,
+                                ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      if (_operation == PhotoEditOperation.watermark) ...[
+                        FilterChip(
+                          key: const Key('tool-watermark-box'),
+                          avatar: const Icon(Icons.crop_free, size: 17),
+                          label: const Text('Smart Box'),
+                          selected: _activeTool == SelectionTool.watermarkBox,
+                          onSelected: _busy
+                              ? null
+                              : (_) => setState(
+                                  () =>
+                                      _activeTool = SelectionTool.watermarkBox,
+                                ),
+                        ),
+                        const SizedBox(width: 6),
+                        ActionChip(
+                          key: const Key('watermark-auto-detect'),
+                          avatar: const Icon(Icons.auto_awesome, size: 17),
+                          label: const Text('Auto-Detect'),
+                          onPressed: _busy ? null : _performWatermarkAuto,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      FilterChip(
+                        key: const Key('tool-brush'),
+                        avatar: const Icon(Icons.brush, size: 17),
+                        label: const Text('Brush'),
+                        selected: _activeTool == SelectionTool.brush,
+                        onSelected: (_) =>
+                            setState(() => _activeTool = SelectionTool.brush),
+                      ),
+                      const SizedBox(width: 6),
+                      FilterChip(
+                        key: const Key('tool-eraser'),
+                        avatar: const Icon(Icons.auto_fix_normal, size: 17),
+                        label: const Text('Eraser'),
+                        selected: _activeTool == SelectionTool.eraser,
+                        onSelected: (_) =>
+                            setState(() => _activeTool = SelectionTool.eraser),
+                      ),
+                      if (_operation != PhotoEditOperation.watermark) ...[
+                        const SizedBox(width: 6),
+                        FilterChip(
+                          key: const Key('tool-smart-tap'),
+                          avatar: const Icon(Icons.touch_app, size: 17),
+                          label: const Text('Smart Tap'),
+                          selected: _activeTool == SelectionTool.smartTap,
+                          onSelected: (_) => setState(
+                            () => _activeTool = SelectionTool.smartTap,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      FilterChip(
+                        key: const Key('tool-move'),
+                        avatar: const Icon(Icons.pan_tool_outlined, size: 17),
+                        label: const Text('Move & Zoom'),
+                        selected: _activeTool == SelectionTool.move,
+                        onSelected: (_) =>
+                            setState(() => _activeTool = SelectionTool.move),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                // Brush Size / Tolerance Slider + History Controls
+                Row(
                   children: [
-                    FilterChip(
-                      key: const Key('tool-brush'),
-                      avatar: const Icon(Icons.brush, size: 17),
-                      label: const Text('Brush'),
-                      selected: _activeTool == SelectionTool.brush,
-                      onSelected: (_) =>
-                          setState(() => _activeTool = SelectionTool.brush),
+                    if (_activeTool == SelectionTool.smartTap) ...[
+                      Icon(Icons.tune, size: 18, color: scheme.primary),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Tolerance / الحساسية: ${(_smartTolerance * 100).round()}%',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: scheme.primary,
+                              ),
+                            ),
+                            SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                trackHeight: 3,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 6,
+                                ),
+                              ),
+                              child: Slider(
+                                key: const Key('smart-tolerance-slider'),
+                                value: _smartTolerance,
+                                min: 0.08,
+                                max: 0.45,
+                                divisions: 15,
+                                onChanged: (v) =>
+                                    setState(() => _smartTolerance = v),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else if (_activeTool == SelectionTool.personTap) ...[
+                      Expanded(
+                        child: Text(
+                          'Tap any person on the photo to mask them.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ] else if (_activeTool == SelectionTool.watermarkBox) ...[
+                      Expanded(
+                        child: Text(
+                          'Drag a box around text or a logo to select its strokes.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ] else if (_activeTool != SelectionTool.move) ...[
+                      Icon(
+                        Icons.line_weight,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 7,
+                            ),
+                          ),
+                          child: Slider(
+                            value: _brushRadius,
+                            min: 0.008,
+                            max: 0.12,
+                            onChanged: (v) => setState(() => _brushRadius = v),
+                          ),
+                        ),
+                      ),
+                    ] else
+                      Expanded(
+                        child: Text(
+                          'Pinch to zoom, drag to pan the image.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    IconButton.filledTonal(
+                      key: const Key('edit-undo'),
+                      icon: const Icon(Icons.undo, size: 18),
+                      tooltip: 'Undo',
+                      onPressed: _selectionModel.canUndo
+                          ? _selectionModel.undo
+                          : null,
                     ),
-                    const SizedBox(width: 6),
-                    FilterChip(
-                      key: const Key('tool-eraser'),
-                      avatar: const Icon(Icons.auto_fix_normal, size: 17),
-                      label: const Text('Eraser'),
-                      selected: _activeTool == SelectionTool.eraser,
-                      onSelected: (_) =>
-                          setState(() => _activeTool = SelectionTool.eraser),
+                    const SizedBox(width: 4),
+                    IconButton.filledTonal(
+                      key: const Key('edit-redo'),
+                      icon: const Icon(Icons.redo, size: 18),
+                      tooltip: 'Redo',
+                      onPressed: _selectionModel.canRedo
+                          ? _selectionModel.redo
+                          : null,
                     ),
-                    const SizedBox(width: 6),
-                    FilterChip(
-                      key: const Key('tool-smart-tap'),
-                      avatar: const Icon(Icons.touch_app, size: 17),
-                      label: const Text('Smart Tap'),
-                      selected: _activeTool == SelectionTool.smartTap,
-                      onSelected: (_) =>
-                          setState(() => _activeTool = SelectionTool.smartTap),
-                    ),
-                    const SizedBox(width: 6),
-                    FilterChip(
-                      key: const Key('tool-move'),
-                      avatar: const Icon(Icons.pan_tool_outlined, size: 17),
-                      label: const Text('Move & Zoom'),
-                      selected: _activeTool == SelectionTool.move,
-                      onSelected: (_) =>
-                          setState(() => _activeTool = SelectionTool.move),
+                    const SizedBox(width: 4),
+                    IconButton.filledTonal(
+                      key: const Key('edit-clear'),
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      tooltip: 'Clear',
+                      onPressed: _selectionModel.canUndo
+                          ? _selectionModel.clear
+                          : null,
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 8),
+              ],
 
-              // Brush Size / Tolerance Slider + History Controls
-              Row(
-                children: [
-                  if (_activeTool == SelectionTool.smartTap) ...[
-                    Icon(Icons.tune, size: 18, color: scheme.primary),
-                    const SizedBox(width: 4),
+              // Remove Quality Toggle
+              if (_operation == PhotoEditOperation.remove) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Tolerance / الحساسية: ${(_smartTolerance * 100).round()}%',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: scheme.primary,
-                            ),
+                      child: ChoiceChip(
+                        key: const Key('remove-quality-clean'),
+                        label: Center(
+                          child: Text(
+                            RemoveQuality.clean.displayName,
+                            style: const TextStyle(fontSize: 12),
                           ),
-                          SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              trackHeight: 3,
-                              thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 6,
+                        ),
+                        selected: _removeQuality == RemoveQuality.clean,
+                        showCheckmark: false,
+                        onSelected: _busy
+                            ? null
+                            : (v) {
+                                if (v) {
+                                  setState(
+                                    () => _removeQuality = RemoveQuality.clean,
+                                  );
+                                }
+                              },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ChoiceChip(
+                        key: const Key('remove-quality-pro'),
+                        label: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                RemoveQuality.pro.displayName,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
                               ),
                             ),
-                            child: Slider(
-                              key: const Key('smart-tolerance-slider'),
-                              value: _smartTolerance,
-                              min: 0.08,
-                              max: 0.45,
-                              divisions: 15,
-                              onChanged: (v) =>
-                                  setState(() => _smartTolerance = v),
-                            ),
+                            if (proRemoveReady) ...[
+                              const SizedBox(width: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primary,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  'PRO',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: scheme.onPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        selected: _removeQuality == RemoveQuality.pro,
+                        showCheckmark: false,
+                        onSelected: _busy
+                            ? null
+                            : (v) {
+                                if (v) {
+                                  setState(
+                                    () => _removeQuality = RemoveQuality.pro,
+                                  );
+                                }
+                              },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+
+              // Upscale Controls (Clean Mask-Free UI)
+              if (_operation == PhotoEditOperation.upscale) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Scale',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurfaceVariant,
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        for (final factor in UpscaleFactor.values) ...[
+                          ChoiceChip(
+                            key: Key('upscale-factor-${factor.value}'),
+                            label: Text(factor.displayName),
+                            selected: _upscaleFactor == factor,
+                            showCheckmark: false,
+                            onSelected: _busy
+                                ? null
+                                : (v) {
+                                    if (v) {
+                                      setState(() => _upscaleFactor = factor);
+                                    }
+                                  },
+                          ),
+                          if (factor != UpscaleFactor.values.last)
+                            const SizedBox(width: 6),
                         ],
-                      ),
+                      ],
                     ),
-                  ] else if (_activeTool != SelectionTool.move) ...[
-                    Icon(
-                      Icons.line_weight,
-                      size: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 3,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 7,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Style',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurfaceVariant,
                           ),
                         ),
-                        child: Slider(
-                          value: _brushRadius,
-                          min: 0.008,
-                          max: 0.12,
-                          onChanged: (v) => setState(() => _brushRadius = v),
-                        ),
+                        const SizedBox(width: 8),
+                        for (final preset in UpscalePreset.values) ...[
+                          ChoiceChip(
+                            key: Key('upscale-preset-${preset.id}'),
+                            label: Text(preset.displayName),
+                            selected: _upscalePreset == preset,
+                            showCheckmark: false,
+                            onSelected: _busy
+                                ? null
+                                : (v) {
+                                    if (v) {
+                                      setState(() => _upscalePreset = preset);
+                                    }
+                                  },
+                          ),
+                          if (preset != UpscalePreset.values.last)
+                            const SizedBox(width: 6),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Text(
+                      'Faces',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
-                  ] else
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        'Pinch to zoom, drag to pan the image.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: scheme.onSurfaceVariant,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final level in FaceEnhanceLevel.values) ...[
+                              ChoiceChip(
+                                key: Key('face-enhance-${level.id}'),
+                                label: Text(level.displayName),
+                                selected: _faceEnhance == level,
+                                showCheckmark: false,
+                                onSelected: _busy
+                                    ? null
+                                    : (v) {
+                                        if (v) {
+                                          setState(() => _faceEnhance = level);
+                                        }
+                                      },
+                              ),
+                              if (level != FaceEnhanceLevel.values.last)
+                                const SizedBox(width: 6),
+                            ],
+                          ],
                         ),
                       ),
                     ),
-                  IconButton.filledTonal(
-                    key: const Key('edit-undo'),
-                    icon: const Icon(Icons.undo, size: 18),
-                    tooltip: 'Undo',
-                    onPressed: _selectionModel.canUndo
-                        ? _selectionModel.undo
-                        : null,
+                  ],
+                ),
+                if (caps != null && !caps.engines.photoEditUpscale)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Install Real-ESRGAN models on the PC to run AI upscaling.',
+                      style: TextStyle(fontSize: 11, color: scheme.error),
+                    ),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    key: const Key('edit-redo'),
-                    icon: const Icon(Icons.redo, size: 18),
-                    tooltip: 'Redo',
-                    onPressed: _selectionModel.canRedo
-                        ? _selectionModel.redo
-                        : null,
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    key: const Key('edit-clear'),
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    tooltip: 'Clear',
-                    onPressed: _selectionModel.canUndo
-                        ? _selectionModel.clear
-                        : null,
-                  ),
-                ],
-              ),
+              ],
 
               // Prompt TextField if Replace
               if (_operation == PhotoEditOperation.replace) ...[
@@ -1412,15 +1870,22 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
                   minimumSize: const Size.fromHeight(48),
                 ),
                 onPressed:
-                    (!_busy && (_usesAutoBody || _selectionModel.hasSelection))
+                    (!_busy &&
+                        (isUpscale ||
+                            _usesAutoBody ||
+                            _selectionModel.hasSelection))
                     ? _submit
                     : null,
                 icon: const Icon(Icons.auto_fix_high, size: 20),
-                label: Text(
-                  _operation == PhotoEditOperation.remove
-                      ? 'Remove Selection / مسح المحدد'
-                      : 'Replace with Prompt / استبدال بالوصف',
-                ),
+                label: Text(switch (_operation) {
+                  PhotoEditOperation.remove => 'Remove Selection / مسح المحدد',
+                  PhotoEditOperation.watermark =>
+                    'Remove Watermark / إزالة العلامة المائية',
+                  PhotoEditOperation.upscale =>
+                    'Upscale ${_upscaleFactor.displayName} / تكبير الجودة',
+                  PhotoEditOperation.replace =>
+                    'Replace with Prompt / استبدال بالوصف',
+                }),
               ),
             ],
           ),
@@ -1437,7 +1902,7 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: scheme.surfaceContainerLow.withValues(alpha: 0.94),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -1448,35 +1913,211 @@ class _PhotoEditScreenState extends ConsumerState<PhotoEditScreen> {
               ),
             ),
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: const Key('toggle-before-after'),
-                  onPressed: () =>
-                      setState(() => _showOriginal = !_showOriginal),
-                  icon: Icon(
-                    _showOriginal ? Icons.visibility : Icons.visibility_off,
-                    size: 18,
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('save-copy-button'),
+                      onPressed: _busy ? null : _saveCopy,
+                      icon: Icon(
+                        _savedToGallery ? Icons.check : Icons.save_alt,
+                        size: 18,
+                      ),
+                      label: Text(_savedToGallery ? 'Saved' : 'Save Copy'),
+                    ),
                   ),
-                  label: Text(_showOriginal ? 'Show Result' : 'Show Before'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const Key('edit-result-button'),
+                      onPressed: _busy ? null : _editResult,
+                      icon: const Icon(Icons.auto_fix_high, size: 18),
+                      label: const Text('Edit result'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('toggle-before-after'),
+                      onPressed: () =>
+                          setState(() => _showOriginal = !_showOriginal),
+                      icon: Icon(
+                        _showOriginal ? Icons.compare : Icons.visibility,
+                        size: 18,
+                      ),
+                      label: Text(_showOriginal ? 'Split View' : 'Show Before'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      key: const Key('edit-again-button'),
+                      onPressed: () {
+                        setState(() {
+                          _resultBytes = null;
+                          _resultFile = null;
+                          _resultRow = null;
+                          _showOriginal = false;
+                        });
+                      },
+                      icon: const Icon(Icons.edit, size: 18),
+                      label: const Text('Edit original'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SplitClipper extends CustomClipper<Rect> {
+  const _SplitClipper(this.fraction);
+
+  final double fraction;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width * fraction.clamp(0.0, 1.0), size.height);
+
+  @override
+  bool shouldReclip(_SplitClipper oldClipper) =>
+      oldClipper.fraction != fraction;
+}
+
+class _BeforeAfterSplitView extends StatelessWidget {
+  const _BeforeAfterSplitView({
+    required this.beforeBytes,
+    required this.afterBytes,
+    required this.splitPosition,
+    required this.onChanged,
+  });
+
+  final Uint8List beforeBytes;
+  final Uint8List afterBytes;
+  final double splitPosition;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final pos = splitPosition.clamp(0.0, 1.0);
+        final dividerX = width * pos;
+
+        void updateFromLocalX(double dx) {
+          if (width <= 0) return;
+          onChanged((dx / width).clamp(0.0, 1.0));
+        }
+
+        return GestureDetector(
+          key: const Key('before-after-slider'),
+          behavior: HitTestBehavior.translucent,
+          onTapDown: (details) => updateFromLocalX(details.localPosition.dx),
+          onHorizontalDragUpdate: (details) =>
+              updateFromLocalX(details.localPosition.dx),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.memory(afterBytes, fit: BoxFit.contain, gaplessPlayback: true),
+              ClipRect(
+                clipper: _SplitClipper(pos),
+                child: Image.memory(
+                  beforeBytes,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  key: const Key('edit-again-button'),
-                  onPressed: () {
-                    setState(() {
-                      _resultBytes = null;
-                      _resultFile = null;
-                    });
-                  },
-                  icon: const Icon(Icons.edit, size: 18),
-                  label: const Text('Edit Again'),
+              if (pos > 0.14)
+                const Positioned(
+                  top: 14,
+                  left: 14,
+                  child: _SplitLabel(text: 'Before'),
+                ),
+              if (pos < 0.86)
+                const Positioned(
+                  top: 14,
+                  right: 14,
+                  child: _SplitLabel(text: 'After'),
+                ),
+              Positioned(
+                left: (dividerX - 1.5).clamp(0.0, max(0.0, width - 3.0)),
+                top: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 3,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      boxShadow: [
+                        BoxShadow(color: Colors.black54, blurRadius: 4),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: (dividerX - 18).clamp(0.0, max(0.0, width - 36.0)),
+                top: (constraints.maxHeight / 2) - 18,
+                child: Container(
+                  key: const Key('before-after-handle'),
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black45, blurRadius: 6),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.compare_arrows,
+                    size: 18,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SplitLabel extends StatelessWidget {
+  const _SplitLabel({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white24, width: 0.8),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -1495,6 +2136,7 @@ class _CanvasPainter extends CustomPainter {
     required this.activePoints,
     required this.activeRadius,
     required this.isEraser,
+    this.activeBoxRect,
   }) : super(repaint: model);
 
   final ui.Image image;
@@ -1506,6 +2148,7 @@ class _CanvasPainter extends CustomPainter {
   final List<Offset> activePoints;
   final double activeRadius;
   final bool isEraser;
+  final Rect? activeBoxRect;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1533,18 +2176,17 @@ class _CanvasPainter extends CustomPainter {
       return;
     }
 
-    // 2. Draw mask overlay
-    canvas.saveLayer(null, Paint());
+    // 2. Draw mask overlay (opaque inside saveLayer tinted at 0x77 alpha so overlaps stay uniform)
+    canvas.saveLayer(null, Paint()..color = const Color(0x77FFFFFF));
 
     final maskPaint = Paint()
-      ..color =
-          const Color(0x77A855F7) // Semi-transparent purple
+      ..color = const Color(0xFFA855F7)
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 
     final maskFill = Paint()
-      ..color = const Color(0x77A855F7)
+      ..color = const Color(0xFFA855F7)
       ..style = PaintingStyle.fill;
 
     final eraserPaint = Paint()
@@ -1556,6 +2198,25 @@ class _CanvasPainter extends CustomPainter {
     final eraserFill = Paint()
       ..blendMode = BlendMode.clear
       ..style = PaintingStyle.fill;
+
+    final maskImageAddPaint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..colorFilter = const ColorFilter.matrix(<double>[
+        0, 0, 0, 0, 168,
+        0, 0, 0, 0, 85,
+        0, 0, 0, 0, 247,
+        1, 0, 0, 0, 0,
+      ]);
+
+    final maskImageErasePaint = Paint()
+      ..blendMode = BlendMode.dstOut
+      ..filterQuality = FilterQuality.none
+      ..colorFilter = const ColorFilter.matrix(<double>[
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
+        1, 0, 0, 0, 0,
+      ]);
 
     void drawStroke(List<Offset> points, double radius, bool eraser) {
       if (points.isEmpty) return;
@@ -1589,6 +2250,22 @@ class _CanvasPainter extends CustomPainter {
     }
 
     for (final stroke in model.strokes) {
+      final maskImg = stroke.maskImage;
+      if (maskImg != null) {
+        final maskSrc = Rect.fromLTWH(
+          0,
+          0,
+          maskImg.width.toDouble(),
+          maskImg.height.toDouble(),
+        );
+        canvas.drawImageRect(
+          maskImg,
+          maskSrc,
+          fittedRect,
+          stroke.isEraser ? maskImageErasePaint : maskImageAddPaint,
+        );
+      }
+
       if (stroke.filledRects != null && stroke.filledRects!.isNotEmpty) {
         final p = stroke.isEraser ? eraserFill : maskFill;
         for (final r in stroke.filledRects!) {
@@ -1626,16 +2303,42 @@ class _CanvasPainter extends CustomPainter {
     }
 
     canvas.restore(); // restore layer
+
+    if (activeBoxRect != null) {
+      final boxPx = Rect.fromLTRB(
+        fittedRect.left + activeBoxRect!.left * fittedRect.width,
+        fittedRect.top + activeBoxRect!.top * fittedRect.height,
+        fittedRect.left + activeBoxRect!.right * fittedRect.width,
+        fittedRect.top + activeBoxRect!.bottom * fittedRect.height,
+      );
+      canvas.drawRect(
+        boxPx,
+        Paint()
+          ..color = const Color(0x2838BDF8)
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawRect(
+        boxPx,
+        Paint()
+          ..color = const Color(0xFF38BDF8)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0 / scale,
+      );
+    }
+
     canvas.restore(); // restore translate and scale
   }
 
   @override
   bool shouldRepaint(covariant _CanvasPainter oldDelegate) {
-    return oldDelegate.showSelection != showSelection ||
+    return oldDelegate.image != image ||
+        oldDelegate.fittedRect != fittedRect ||
+        oldDelegate.showSelection != showSelection ||
         oldDelegate.scale != scale ||
         oldDelegate.offset != offset ||
         oldDelegate.activePoints != activePoints ||
         oldDelegate.activeRadius != activeRadius ||
-        oldDelegate.isEraser != isEraser;
+        oldDelegate.isEraser != isEraser ||
+        oldDelegate.activeBoxRect != activeBoxRect;
   }
 }

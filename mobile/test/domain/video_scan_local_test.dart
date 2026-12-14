@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:antigravity_mobile/data/api/dtos/analyze.dart';
 import 'package:antigravity_mobile/data/api/api_exception.dart';
@@ -72,6 +73,15 @@ class FramePc extends VideoPc implements MobileApi {
     Uint8List jpegBytes,
     List<SensitiveBodyTargetDto> bodies, {
     String filename = 'photo.jpg',
+  }) => throw UnimplementedError();
+
+  @override
+  Future<PhotoEditMaskResult> photoEditMask(
+    Uint8List imageBytes, {
+    required String mode,
+    Offset? point,
+    Rect? roi,
+    int maxMaskSide = 1024,
   }) => throw UnimplementedError();
 
   @override

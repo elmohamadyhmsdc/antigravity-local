@@ -18,6 +18,7 @@ import 'data/media/media_library.dart';
 import 'data/media/thumbnail_service.dart';
 import 'data/platform/foreground_keep_alive.dart';
 import 'data/platform/backup_crypto.dart';
+import 'data/platform/media_delete_channel.dart';
 import 'data/platform/video_frames.dart';
 import 'data/repositories/app_settings.dart';
 import 'data/repositories/library_repository.dart';
@@ -53,12 +54,14 @@ import 'domain/grouping/library_update_state.dart';
 import 'domain/grouping/magic_organize.dart';
 import 'domain/grouping/person_collector_service.dart';
 import 'domain/grouping/verified_body_matcher.dart';
+import 'domain/identity/identity_fingerprint_service.dart';
 import 'domain/scan/clean_rescan_service.dart';
 import 'domain/scan/drawn_face_sweep.dart';
 import 'domain/scan/glint_backfill.dart';
 import 'domain/scan/outline_backfill.dart';
 import 'domain/scan/redetect.dart';
 import 'domain/library_action.dart';
+import 'domain/media/media_delete_service.dart';
 import 'domain/scan/photo_result_store.dart';
 import 'domain/scan/video_compactor.dart';
 import 'domain/marks/body_marks.dart';
@@ -954,6 +957,20 @@ final mediaOrganizerBridgeProvider = Provider<MediaOrganizerBridge>(
   (ref) => const AndroidMediaOrganizer(),
 );
 
+final mediaDeleteBridgeProvider = Provider<MediaDeleteBridge>(
+  (ref) => const MethodChannelMediaDeleteBridge(),
+);
+
+final mediaDeleteServiceProvider = Provider<MediaDeleteService>(
+  (ref) => MediaDeleteService(
+    db: ref.watch(databaseProvider),
+    bridge: ref.watch(mediaDeleteBridgeProvider),
+    files: ref.watch(fileStoreProvider),
+    index: ref.watch(embeddingIndexProvider),
+    runExclusive: _libraryActionRunner(ref),
+  ),
+);
+
 /// The running [ScanEngine], for callbacks of providers the engine itself depends on.
 class ScanEngineLink {
   ScanEngine? engine;
@@ -1122,6 +1139,26 @@ final personCollectorServiceProvider = Provider<PersonCollectorService>(
 final verifiedBodyMatcherProvider = Provider<VerifiedBodyMatcher>(
   (ref) => VerifiedBodyMatcher(ref.watch(databaseProvider)),
 );
+
+final identityFingerprintServiceProvider = Provider<IdentityFingerprintService>(
+  (ref) => IdentityFingerprintService(
+    db: ref.watch(databaseProvider),
+    redetector: ref.watch(redetectorProvider),
+    collector: ref.watch(personCollectorServiceProvider),
+    bodyMatcher: ref.watch(verifiedBodyMatcherProvider),
+    poseIndex: ref.watch(poseIndexProvider),
+    peopleRepoForKind: (kind) => kind == 'character'
+        ? ref.read(characterPeopleRepositoryProvider)
+        : ref.read(peopleRepositoryProvider),
+    autoOrganizer: ref.watch(dynamicAutoOrganizerProvider),
+  ),
+);
+
+final personFingerprintProvider = StreamProvider.autoDispose
+    .family<IdentityFingerprint?, int>(
+      (ref, id) =>
+          ref.watch(identityFingerprintServiceProvider).watchFingerprint(id),
+    );
 
 final cleanRescanServiceProvider = Provider<CleanRescanService>(
   (ref) => CleanRescanService(

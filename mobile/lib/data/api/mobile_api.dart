@@ -12,6 +12,7 @@ import 'equipment_api.dart';
 import 'bulk_transfer.dart';
 import 'dtos/analyze.dart';
 import 'dtos/grouping.dart';
+import 'dtos/json_util.dart';
 import 'dtos/system.dart';
 import 'pinned_http.dart';
 import 'dtos/jobs.dart';
@@ -51,6 +52,39 @@ class ServerSession {
         fingerprint: fingerprint,
         token: token,
       );
+}
+
+/// Decoded response from `POST /v1/analyze/photo_edit_mask`.
+class PhotoEditMaskResult {
+  const PhotoEditMaskResult({
+    required this.maskPngBytes,
+    required this.width,
+    required this.height,
+    required this.coverage,
+    required this.matched,
+  });
+
+  final Uint8List maskPngBytes;
+  final int width;
+  final int height;
+  final double coverage;
+  final bool matched;
+
+  factory PhotoEditMaskResult.fromJson(Map<String, dynamic> json) {
+    final width = integer(json, 'width', 'photo_edit_mask');
+    final height = integer(json, 'height', 'photo_edit_mask');
+    if (width < 1 || height < 1) {
+      throw const FormatException('photo_edit_mask: invalid dimensions');
+    }
+    final b64 = field<String>(json, 'mask_png_b64', 'photo_edit_mask');
+    return PhotoEditMaskResult(
+      maskPngBytes: base64Decode(b64),
+      width: width,
+      height: height,
+      coverage: number(json, 'coverage', 'photo_edit_mask'),
+      matched: field<bool>(json, 'matched', 'photo_edit_mask'),
+    );
+  }
 }
 
 /// Calls the paired PC needs (all authenticated except [health]).
@@ -119,6 +153,15 @@ abstract interface class MobileApi {
   /// POST /v1/analyze/pose_semantics - batched Florence-2 semantic tags/summary from 1..16 body crops.
   Future<AnalyzePoseSemanticsResponse> analyzePoseSemantics({
     required List<Uint8List> crops,
+  });
+
+  /// POST /v1/analyze/photo_edit_mask - smart person silhouette or pixel-precise watermark stroke mask.
+  Future<PhotoEditMaskResult> photoEditMask(
+    Uint8List imageBytes, {
+    required String mode,
+    Offset? point,
+    Rect? roi,
+    int maxMaskSide = 1024,
   });
 }
 
@@ -744,6 +787,50 @@ class HttpMobileApi
       }
       final response = await _dio.post('/v1/analyze/pose_semantics', data: form);
       return AnalyzePoseSemanticsResponse.fromJson(_json(response));
+    });
+  }
+
+  @override
+  Future<PhotoEditMaskResult> photoEditMask(
+    Uint8List imageBytes, {
+    required String mode,
+    Offset? point,
+    Rect? roi,
+    int maxMaskSide = 1024,
+  }) {
+    return _guard(() async {
+      final isPng =
+          imageBytes.length >= 4 &&
+          imageBytes[0] == 0x89 &&
+          imageBytes[1] == 0x50 &&
+          imageBytes[2] == 0x4E &&
+          imageBytes[3] == 0x47;
+      final form = FormData.fromMap({
+        'image': MultipartFile.fromBytes(
+          imageBytes,
+          filename: isPng ? 'photo.png' : 'photo.jpg',
+          contentType: DioMediaType('image', isPng ? 'png' : 'jpeg'),
+        ),
+        'options': jsonEncode({
+          'mode': mode,
+          if (point != null)
+            'point': [point.dx.clamp(0.0, 1.0), point.dy.clamp(0.0, 1.0)],
+          if (roi != null)
+            'roi': [
+              roi.left.clamp(0.0, 1.0),
+              roi.top.clamp(0.0, 1.0),
+              roi.right.clamp(0.0, 1.0),
+              roi.bottom.clamp(0.0, 1.0),
+            ],
+          'max_mask_side': maxMaskSide,
+        }),
+      });
+      final response = await _dio.post(
+        '/v1/analyze/photo_edit_mask',
+        data: form,
+        options: Options(receiveTimeout: const Duration(seconds: 60)),
+      );
+      return PhotoEditMaskResult.fromJson(_json(response));
     });
   }
 

@@ -340,6 +340,34 @@ class PersonDetailScreen extends ConsumerWidget {
                       _ProfileSection(
                         title: l10n.profileIdentityTools,
                         children: [
+                          Builder(
+                            builder: (context) {
+                              final fp = ref
+                                  .watch(personFingerprintProvider(personId))
+                                  .value;
+                              return ListTile(
+                                key: const Key('person-identity-fingerprint'),
+                                leading: Icon(
+                                  fp != null
+                                      ? Icons.verified_outlined
+                                      : Icons.fingerprint,
+                                ),
+                                title: Text(l10n.fingerprintTitle),
+                                subtitle: Text(
+                                  fp != null
+                                      ? l10n.fingerprintActiveSubtitle(
+                                          fp.confirmedFaceCount,
+                                          fp.bodyCount,
+                                          fp.poseCount,
+                                        )
+                                      : l10n.fingerprintEntrySubtitle,
+                                ),
+                                onTap: () => context.push(
+                                  '${Routes.people}/$personId/fingerprint',
+                                ),
+                              );
+                            },
+                          ),
                           ListTile(
                             key: const Key('person-identity-purity'),
                             leading: const Icon(
@@ -511,7 +539,7 @@ class PersonDetailScreen extends ConsumerWidget {
     final actions = personMenuActions([p]);
     final action = await showPeopleActionSheet(
       context,
-      primaryActionIds: const ['rescan', 'moveFolder', 'purity'],
+      primaryActionIds: const ['fingerprint', 'rescan', 'moveFolder', 'purity'],
       title: personName(l, p),
       cropPath: p.avatarCropPath,
       subtitle: l.facesCount(p.faceCount),
@@ -535,6 +563,12 @@ class PersonDetailScreen extends ConsumerWidget {
           'activities',
           Icons.motion_photos_on_outlined,
           label: 'Activities in media',
+        ),
+        PeopleMenuAction(
+          'fingerprint',
+          Icons.fingerprint,
+          key: const Key('person-fingerprint'),
+          label: l.fingerprintTitle,
         ),
         PeopleMenuAction(
           'rescan',
@@ -600,6 +634,8 @@ class PersonDetailScreen extends ConsumerWidget {
             builder: (_) => VideoActionsScreen(personId: personId),
           ),
         );
+      case 'fingerprint':
+        context.push('${Routes.people}/$personId/fingerprint');
       case 'rescan':
         await rescanIdentity(context, ref, p);
       case 'moveFolder':

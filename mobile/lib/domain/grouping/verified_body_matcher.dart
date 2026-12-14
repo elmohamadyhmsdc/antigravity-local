@@ -1651,6 +1651,111 @@ class VerifiedBodyMatcher {
     return linked;
   }
 
+  /// Applies strict multi-signal auto-links (`link_method = 'body_session'`) ONLY for
+  /// [personId] (used by the Verified Fingerprint Sweep). Never touches other people's bodies.
+  Future<
+    ({
+      int linkedCount,
+      int photoCount,
+      int videoCount,
+      Set<int> linkedMediaIds,
+    })
+  >
+  applyAutoLinksForPerson(int personId) async {
+    final stamp = await _computeBodyStamp();
+    final ctx = await _loadContext(includePersonId: personId, stamp: stamp);
+    if (!ctx.profiles.any((p) => p.pid == personId)) {
+      return (
+        linkedCount: 0,
+        photoCount: 0,
+        videoCount: 0,
+        linkedMediaIds: const <int>{},
+      );
+    }
+    final candidates = await _loadUnassignedCandidates(stamp: stamp);
+    if (candidates.isEmpty) {
+      return (
+        linkedCount: 0,
+        photoCount: 0,
+        videoCount: 0,
+        linkedMediaIds: const <int>{},
+      );
+    }
+
+    final scored = await _runEvaluateBodies(
+      profiles: ctx.profiles,
+      candidates: candidates,
+      allEvents: ctx.allEvents,
+      videoOwners: ctx.videoOwners,
+      framePeople: ctx.framePeople,
+      sessionWindowMs: sessionWindowMs,
+      targetPersonId: personId,
+    );
+    final autoMatches = scored
+        .where((m) => m.isAuto && m.personId == personId)
+        .toList();
+    if (autoMatches.isEmpty) {
+      return (
+        linkedCount: 0,
+        photoCount: 0,
+        videoCount: 0,
+        linkedMediaIds: const <int>{},
+      );
+    }
+
+    final linkedMediaIds = <int>{};
+    final photoIds = <int>{};
+    final videoIds = <int>{};
+    final linked = await _db.transaction(() async {
+      var count = 0;
+      final usedFramePerson = <String>{};
+      for (final m in autoMatches) {
+        final key = m.mediaId == null
+            ? null
+            : '${m.mediaId}:${m.frameNumber ?? ''}:${m.personId}';
+        if (key != null && !usedFramePerson.add(key)) continue;
+        final updated = await _db.customUpdate(
+          "UPDATE bodies SET person_id = ?1, link_method = 'body_session', link_confidence = ?2 "
+          "WHERE id = ?3 AND person_id IS NULL AND face_id IS NULL AND link_method IS NOT 'manual' "
+          "AND (ownership IS NULL OR ownership != 'none') AND hidden = 0 AND kind = 'person' "
+          'AND NOT EXISTS (SELECT 1 FROM body_rejections r WHERE r.body_id = bodies.id AND r.person_id = ?1) '
+          'AND NOT ${bodyConflictWithPerson('bodies.id', '?1')} '
+          'AND NOT ${bodySharesFrameWithPerson('?3', '?1')}',
+          variables: [
+            Variable.withInt(m.personId),
+            Variable.withReal(double.parse(m.score.toStringAsFixed(4))),
+            Variable.withInt(m.bodyId),
+          ],
+          updates: {_db.bodies},
+        );
+        if (updated > 0) {
+          count += updated;
+          if (m.mediaId != null) {
+            linkedMediaIds.add(m.mediaId!);
+            if (m.isVideo) {
+              videoIds.add(m.mediaId!);
+            } else {
+              photoIds.add(m.mediaId!);
+            }
+          }
+          await _db.customUpdate(
+            'DELETE FROM review_body_links WHERE body_id = ?',
+            variables: [Variable.withInt(m.bodyId)],
+            updates: {_db.reviewBodyLinks},
+          );
+        }
+      }
+      return count;
+    });
+    if (linked > 0) invalidateCache();
+    return (
+      linkedCount: linked,
+      photoCount: photoIds.length,
+      videoCount: videoIds.length,
+      linkedMediaIds: linkedMediaIds,
+    );
+  }
+
   /// Refreshes review-only exposed body suggestions (`method = 'exposed_body'`) for verified people.
   /// Never overwrites stronger face / weak-face / mark links already in `review_body_links`.
   Future<int> publishSuggestions({int maxPerPerson = 40}) async {

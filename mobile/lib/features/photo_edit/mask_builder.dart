@@ -46,7 +46,53 @@ class MaskBuilder {
       ..blendMode = BlendMode.src
       ..style = PaintingStyle.fill;
 
+    final maskImageAddPaint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..colorFilter = const ColorFilter.matrix(<double>[
+        0, 0, 0, 0, 255, // R' = 255
+        0, 0, 0, 0, 255, // G' = 255
+        0, 0, 0, 0, 255, // B' = 255
+        1, 0, 0, 0, 0, // A' = R (0 for unselected black, 255 for selected white)
+      ]);
+
+    final maskImageErasePaint = Paint()
+      ..filterQuality = FilterQuality.none
+      ..colorFilter = const ColorFilter.matrix(<double>[
+        0, 0, 0, 0, 0, // R' = 0
+        0, 0, 0, 0, 0, // G' = 0
+        0, 0, 0, 0, 0, // B' = 0
+        1, 0, 0, 0, 0, // A' = R
+      ]);
+
+    final decodedToDispose = <ui.Image>[];
+    final targetRect = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+
     for (final stroke in model.strokes) {
+      ui.Image? maskImg = stroke.maskImage;
+      if (maskImg == null &&
+          stroke.maskPng != null &&
+          stroke.maskPng!.isNotEmpty) {
+        final codec = await ui.instantiateImageCodec(stroke.maskPng!);
+        final frame = await codec.getNextFrame();
+        codec.dispose();
+        maskImg = frame.image;
+        decodedToDispose.add(maskImg);
+      }
+      if (maskImg != null) {
+        final srcRect = Rect.fromLTWH(
+          0,
+          0,
+          maskImg.width.toDouble(),
+          maskImg.height.toDouble(),
+        );
+        canvas.drawImageRect(
+          maskImg,
+          srcRect,
+          targetRect,
+          stroke.isEraser ? maskImageErasePaint : maskImageAddPaint,
+        );
+      }
+
       if (stroke.filledRects != null && stroke.filledRects!.isNotEmpty) {
         final p = stroke.isEraser ? fillEraser : fillPaint;
         for (final r in stroke.filledRects!) {
@@ -99,7 +145,12 @@ class MaskBuilder {
 
     final picture = recorder.endRecording();
     final img = await picture.toImage(width, height);
+    picture.dispose();
+    for (final decoded in decodedToDispose) {
+      decoded.dispose();
+    }
     final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+    img.dispose();
     return byteData!.buffer.asUint8List();
   }
 }

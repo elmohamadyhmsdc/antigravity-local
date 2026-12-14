@@ -35,6 +35,8 @@ class MainActivity : FlutterActivity() {
     }
     private val mediaPicker by lazy { MediaPickerBridge(this) }
     private var mediaPickerChannel: MethodChannel? = null
+    private val mediaDelete by lazy { MediaDeleteBridge(this) }
+    private var mediaDeleteChannel: MethodChannel? = null
     private val wakeLockBridge by lazy {
         wakeLocks ?: WakeLockBridge(applicationContext).also { wakeLocks = it }
     }
@@ -57,6 +59,9 @@ class MainActivity : FlutterActivity() {
         val appContext = applicationContext
         mediaPickerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "antigravity/media_picker").also {
             it.setMethodCallHandler(mediaPicker::handle)
+        }
+        mediaDeleteChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "antigravity/media_delete").also {
+            it.setMethodCallHandler(mediaDelete::handle)
         }
         backupChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "antigravity/backup").also {
             it.setMethodCallHandler(backup::handle)
@@ -223,6 +228,9 @@ class MainActivity : FlutterActivity() {
         mediaPicker.close()
         mediaPickerChannel?.setMethodCallHandler(null)
         mediaPickerChannel = null
+        mediaDelete.close()
+        mediaDeleteChannel?.setMethodCallHandler(null)
+        mediaDeleteChannel = null
         super.onDestroy()
     }
 
@@ -230,6 +238,7 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (!mediaOrganizer.onActivityResult(requestCode, resultCode) &&
             !mediaPicker.onActivityResult(requestCode, resultCode, data) &&
+            !mediaDelete.onActivityResult(requestCode, resultCode) &&
             !backup.onActivityResult(requestCode, resultCode, data) &&
             !security.onActivityResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
     }

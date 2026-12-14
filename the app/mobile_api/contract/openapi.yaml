@@ -871,6 +871,33 @@ paths:
         "413": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 
+  /v1/analyze/photo_edit_mask:
+    post:
+      summary: Generate a smart person silhouette or pixel-precise watermark stroke PNG mask
+      description: |
+        Supports `mode: person_tap` (YOLO11l-seg / HumanArt + RMBG-1.4), `mode: watermark_roi`
+        (multi-scale LAB top-hat/black-hat text stroke extractor), and `mode: watermark_auto`
+        (corner/margin watermark detector). Returns a single-channel PNG mask in base64.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+                options: { type: string, default: "{}" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PhotoEditMaskResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /v1/actions/match:
     post:
       summary: Stateless CPU ranking of sampled photo configurations or video pose sequences
@@ -1469,6 +1496,10 @@ components:
             photo_edit_body_shape: { type: boolean, default: false }
             photo_edit_auto_body: { type: boolean, default: false }
             photo_edit_clothing_area: { type: boolean, default: false }
+            photo_edit_upscale: { type: boolean, default: false }
+            photo_edit_watermark: { type: boolean, default: false }
+            photo_edit_person_mask: { type: boolean, default: false }
+            photo_edit_pro_remove: { type: boolean, default: false }
             restyle_refine:
               type: boolean
               description: Optional SDXL refinement readiness, independently of basic Restyle. Older servers omit this field.
@@ -1983,6 +2014,16 @@ components:
             oneOf:
               - { $ref: "#/components/schemas/PoseSemanticsBody" }
               - { type: "null" }
+
+    PhotoEditMaskResponse:
+      type: object
+      required: [mask_png_b64, width, height, coverage, matched]
+      properties:
+        mask_png_b64: { type: string, contentEncoding: base64 }
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+        coverage: { type: number, minimum: 0, maximum: 1 }
+        matched: { type: boolean }
 
     Body:
       type: object
@@ -3009,7 +3050,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        operation: { type: string, enum: [remove, replace], default: replace }
+        operation: { type: string, enum: [remove, replace, watermark, upscale], default: replace }
         instruction: { type: string, maxLength: 600, default: "" }
         steps: { type: integer, minimum: 10, maximum: 40, default: 26 }
         seed: { type: integer, minimum: -1, maximum: 2147483647, default: -1 }
@@ -3027,11 +3068,15 @@ components:
           enum: [upper, lower, outfit]
           description: Optional source region for automatic selection on servers advertising photo_edit_clothing_area.
         model: { type: string, enum: [realistic_vision, cyber_realistic, sdxl, sdxl_gguf], default: realistic_vision }
-      description:  still-photo background/object edits. The PNG mask matches the EXIF-upright image; with mask_normalized, a preview-sized mask of the same aspect ratio is resized in normalized upright coordinates. Select at most 60 percent and avoid protected people. Pixels outside the selection are preserved.
+        remove_quality: { type: string, enum: [clean, pro], default: clean }
+        upscale_factor: { type: integer, enum: [2, 4], default: 2 }
+        upscale_preset: { type: string, enum: [photo, anime], default: photo }
+        face_enhance: { type: string, enum: [off, natural, strong], default: natural }
+      description:  still-photo background/object edits, watermark removal, and AI upscaling. The PNG mask matches the EXIF-upright image; with mask_normalized, a preview-sized mask of the same aspect ratio is resized in normalized upright coordinates. Select at most 60 percent and avoid protected people. Pixels outside the selection are preserved.
       allOf:
         - if: { required: [clothing_area] }
           then: { required: [auto_body], properties: { auto_body: { const: true } } }
-        - if: { properties: { operation: { const: remove } }, required: [operation] }
+        - if: { properties: { operation: { enum: [remove, watermark, upscale] } }, required: [operation] }
           then:
             properties:
               model: { enum: [realistic_vision, cyber_realistic, sdxl] }
@@ -3085,7 +3130,27 @@ components:
                       required: [instruction]
                       properties:
                         instruction: { minLength: 1 }
-                else:
+              - if:
+                  properties:
+                    params: { properties: { operation: { const: upscale } }, required: [operation] }
+                  required: [params]
+                then:
+                  properties:
+                    inputs:
+                      not:
+                        anyOf:
+                          - required: [mask]
+                          - required: [refs]
+              - if:
+                  not:
+                    anyOf:
+                      - properties:
+                          params: { properties: { auto_body: { const: true } }, required: [auto_body] }
+                        required: [params]
+                      - properties:
+                          params: { properties: { operation: { const: upscale } }, required: [operation] }
+                        required: [params]
+                then:
                   properties:
                     inputs: { required: [mask] }
               - if: { properties: { inputs: { required: [refs] } }, required: [inputs] }
@@ -3098,7 +3163,7 @@ components:
                 else:
                   properties:
                     params:
-                      if: { properties: { operation: { const: remove } }, required: [operation] }
+                      if: { properties: { operation: { enum: [remove, watermark, upscale] } }, required: [operation] }
                       else:
                         required: [instruction]
                         properties:

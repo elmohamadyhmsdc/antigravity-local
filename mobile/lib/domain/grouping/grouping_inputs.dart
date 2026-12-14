@@ -308,6 +308,20 @@ class GroupingInputs {
       }
     }
     final people = peopleSet.toList()..sort();
+    final fpRows = await _db
+        .customSelect(
+          "SELECT key FROM settings WHERE key LIKE 'identity_fingerprint.%' AND value != ''",
+          readsFrom: {_db.settings},
+        )
+        .get();
+    final fingerprintedIds = <int>{
+      for (final r in fpRows)
+        if (int.tryParse(
+              r.read<String>('key').substring('identity_fingerprint.'.length),
+            )
+            case final int id)
+          id,
+    };
     cap = effectiveMemberCap(people.length, cap: cap, binaryF16: binaryF16);
     final libraryModel = await activeEmbeddingModel(_db, kind);
     final out = <GroupingModel>[];
@@ -347,8 +361,11 @@ class GroupingInputs {
             int.tryParse(r.readNullable<String>('face_refresh') ?? '') ?? 0;
       }
       final isVerified =
-          kind == 'person' &&
-          ((namedById[pid] ?? false) || confirmed.length >= 3 || seed != null);
+          fingerprintedIds.contains(pid) ||
+          (kind == 'person' &&
+              ((namedById[pid] ?? false) ||
+                  confirmed.length >= 3 ||
+                  seed != null));
       final seedSig = seed == null
           ? '0'
           : '1:${seed.count}:${seed.members.length}:${seed.membersV2?.length ?? 0}';

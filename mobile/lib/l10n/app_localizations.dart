@@ -11125,6 +11125,141 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No items in this category.'**
   String get externalBackupNoDetails;
+
+  /// No description provided for @fingerprintTitle.
+  String get fingerprintTitle;
+
+  /// No description provided for @fingerprintEntrySubtitle.
+  String get fingerprintEntrySubtitle;
+
+  /// No description provided for @fingerprintActiveSubtitle.
+  String fingerprintActiveSubtitle(int faces, int bodies, int poses);
+
+  /// No description provided for @fingerprintStatsLine.
+  String fingerprintStatsLine(int faces, int bodies, int poses);
+
+  /// No description provided for @fingerprintStatusActive.
+  String get fingerprintStatusActive;
+
+  /// No description provided for @fingerprintStatusNotBuilt.
+  String get fingerprintStatusNotBuilt;
+
+  /// No description provided for @fingerprintStepRescanTitle.
+  String get fingerprintStepRescanTitle;
+
+  /// No description provided for @fingerprintStepRescanSubtitle.
+  String get fingerprintStepRescanSubtitle;
+
+  /// No description provided for @fingerprintDetailedVideosLabel.
+  String get fingerprintDetailedVideosLabel;
+
+  /// No description provided for @fingerprintDetailedVideosHint.
+  String fingerprintDetailedVideosHint(int total, int quick);
+
+  /// No description provided for @fingerprintRescanPhotosProgress.
+  String fingerprintRescanPhotosProgress(int done, int total);
+
+  /// No description provided for @fingerprintRescanPosesStage.
+  String get fingerprintRescanPosesStage;
+
+  /// No description provided for @fingerprintRunRescanButton.
+  String get fingerprintRunRescanButton;
+
+  /// No description provided for @fingerprintRescanCancelled.
+  String get fingerprintRescanCancelled;
+
+  /// No description provided for @fingerprintRescanDoneSummary.
+  String fingerprintRescanDoneSummary(int done, int total, int poses);
+
+  /// No description provided for @fingerprintStepReviewTitle.
+  String get fingerprintStepReviewTitle;
+
+  /// No description provided for @fingerprintReviewAllClean.
+  String get fingerprintReviewAllClean;
+
+  /// No description provided for @fingerprintReviewIssuesCount.
+  String fingerprintReviewIssuesCount(int count);
+
+  /// No description provided for @fingerprintTabFaces.
+  String get fingerprintTabFaces;
+
+  /// No description provided for @fingerprintTabBodies.
+  String get fingerprintTabBodies;
+
+  /// No description provided for @fingerprintTabPoses.
+  String get fingerprintTabPoses;
+
+  /// No description provided for @fingerprintFacesSummary.
+  String fingerprintFacesSummary(int confirmed, int total);
+
+  /// No description provided for @fingerprintFacesClean.
+  String get fingerprintFacesClean;
+
+  /// No description provided for @fingerprintOpenPurityButton.
+  String get fingerprintOpenPurityButton;
+
+  /// No description provided for @fingerprintBodiesSummary.
+  String fingerprintBodiesSummary(int confirmed, int total);
+
+  /// No description provided for @fingerprintBodiesClean.
+  String get fingerprintBodiesClean;
+
+  /// No description provided for @fingerprintBodySkinMismatch.
+  String get fingerprintBodySkinMismatch;
+
+  /// No description provided for @fingerprintBodyDerivedLink.
+  String fingerprintBodyDerivedLink(String method);
+
+  /// No description provided for @fingerprintPosesSummary.
+  String fingerprintPosesSummary(int withPoses, int total, int missing);
+
+  /// No description provided for @fingerprintNoPosesYet.
+  String get fingerprintNoPosesYet;
+
+  /// No description provided for @fingerprintStepConfirmTitle.
+  String get fingerprintStepConfirmTitle;
+
+  /// No description provided for @fingerprintStepConfirmSubtitle.
+  String get fingerprintStepConfirmSubtitle;
+
+  /// No description provided for @fingerprintChipFaces.
+  String fingerprintChipFaces(int count);
+
+  /// No description provided for @fingerprintChipBodies.
+  String fingerprintChipBodies(int count);
+
+  /// No description provided for @fingerprintChipPoses.
+  String fingerprintChipPoses(int count);
+
+  /// No description provided for @fingerprintConfirmBuildButton.
+  String get fingerprintConfirmBuildButton;
+
+  /// No description provided for @fingerprintRebuildButton.
+  String get fingerprintRebuildButton;
+
+  /// No description provided for @fingerprintBuiltSnackbar.
+  String get fingerprintBuiltSnackbar;
+
+  /// No description provided for @fingerprintStepSweepTitle.
+  String get fingerprintStepSweepTitle;
+
+  /// No description provided for @fingerprintStepSweepSubtitle.
+  String get fingerprintStepSweepSubtitle;
+
+  /// No description provided for @fingerprintSweepButton.
+  String get fingerprintSweepButton;
+
+  /// No description provided for @fingerprintSweepNeedsConfirmHint.
+  String get fingerprintSweepNeedsConfirmHint;
+
+  /// No description provided for @fingerprintSweepAutoAdded.
+  String fingerprintSweepAutoAdded(int faces, int bodies);
+
+  /// No description provided for @fingerprintSweepRemainingSummary.
+  String fingerprintSweepRemainingSummary(int faces, int bodies, int clusters);
+
+  /// No description provided for @fingerprintReviewRemainingButton.
+  String get fingerprintReviewRemainingButton;
 }
 
 class _AppLocalizationsDelegate

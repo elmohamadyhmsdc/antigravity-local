@@ -18,6 +18,7 @@ import '../features/explore/explore_collection_screen.dart';
 import '../features/explore/explore_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/library/library_screen.dart';
+import '../features/library/media_cleanup_screen.dart';
 import '../features/library/native_gallery.dart';
 import '../features/lora/curation_review_screen.dart';
 import '../features/lora/lora_screens.dart';
@@ -27,6 +28,7 @@ import '../features/merge/merge_screen.dart';
 import '../features/onboarding/pair_screen.dart';
 import '../features/onboarding/permissions_screen.dart';
 import '../features/onboarding/welcome_screen.dart';
+import '../features/people/identity_fingerprint_screen.dart';
 import '../features/people/identity_groups_screen.dart';
 import '../features/people/organize_media_screen.dart';
 import '../features/people/people_screen.dart';
@@ -58,6 +60,7 @@ abstract final class Routes {
   static const studio = '/studio';
 
   // Library & Viewer
+  static const mediaCleanup = '/library/cleanup';
   static const album = '/library/album'; // /library/album/:id
   static const media = '/media'; // /media/:id
 
@@ -68,6 +71,7 @@ abstract final class Routes {
   static const personFiles = '/people'; // /people/:id/files
   static const personCollect = '/people/:id/collect';
   static const personPurity = '/people/:id/purity';
+  static const personFingerprint = '/people/:id/fingerprint';
   static const unsorted = '/people/unsorted';
   static const review = '/review';
   static const merge = '/merge'; // /merge/:a/:b
@@ -229,6 +233,10 @@ GoRouter createRouter({
       // Library & Viewer Routes
       // -----------------------------------------------------------------------
       GoRoute(
+        path: Routes.mediaCleanup,
+        builder: (context, state) => const MediaCleanupScreen(),
+      ),
+      GoRoute(
         path: '${Routes.album}/:id',
         builder: (context, state) {
           final album = state.extra is AlbumInfo
@@ -322,6 +330,12 @@ GoRouter createRouter({
         path: Routes.personPurity,
         builder: (context, state) =>
             PuritySplitScreen(personId: int.parse(state.pathParameters['id']!)),
+      ),
+      GoRoute(
+        path: '${Routes.person}/:id/fingerprint',
+        builder: (context, state) => IdentityFingerprintScreen(
+          personId: int.parse(state.pathParameters['id']!),
+        ),
       ),
       GoRoute(
         path: '${Routes.person}/:id',

@@ -13,12 +13,21 @@ def validate_photo_edit(body, capabilities):
         options = validate_options(body.get('params'), guided='refs' in inputs)
     except ValueError as exc:
         raise bad_request(str(exc)) from exc
-    expected = {'image'} if options['auto_body'] else {'image', 'mask'}
+    maskless = options['auto_body'] or options['operation'] == 'upscale'
+    expected = {'image'} if maskless else {'image', 'mask'}
     if set(inputs) - {'refs'} != expected or ('mask' in expected and not isinstance(inputs['mask'], str)):
+        if options['operation'] == 'upscale':
+            raise bad_request('Upscaling takes only an image.')
         raise bad_request('Automatic editing takes only an image; brush editing also needs one selection mask.')
     engines = capabilities.get('engines', {})
-    if not engines.get('photo_edit', False):
-        raise ApiError(409,'engine_unavailable','Photo editing requires the current PC server and its local models.')
+    if options['operation'] == 'upscale':
+        if not engines.get('photo_edit_upscale', False):
+            raise ApiError(409, 'engine_unavailable', 'AI upscaling requires the local Real-ESRGAN model on the PC.')
+    else:
+        if not engines.get('photo_edit', False):
+            raise ApiError(409,'engine_unavailable','Photo editing requires the current PC server and its local models.')
+        if options['operation'] == 'watermark' and 'photo_edit_watermark' in engines and not engines.get('photo_edit_watermark', False):
+            raise ApiError(409, 'engine_unavailable', 'Watermark removal requires the current PC server and its local models.')
     if options['auto_body'] and not engines.get('photo_edit_auto_body', False):
         raise ApiError(409, 'engine_unavailable', 'Automatic clothing selection requires the local clothing parser.')
     if options['preserve_body_shape'] and not engines.get('photo_edit_body_shape', False):

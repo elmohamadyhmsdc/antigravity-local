@@ -45,6 +45,12 @@ MODEL_SDXL_GGUF = 'sdxl_gguf'
 BUILTIN_MODELS = (MODEL_REALISTIC_VISION, MODEL_CYBER_REALISTIC, MODEL_SDXL)
 SUPPORTED_MODELS = (*BUILTIN_MODELS, MODEL_SDXL_GGUF)
 DEFAULT_MODEL = MODEL_REALISTIC_VISION
+OPERATIONS = ('remove', 'replace', 'watermark', 'upscale')
+REMOVE_QUALITIES = ('clean', 'pro')
+UPSCALE_FACTORS = (2, 4)
+UPSCALE_PRESETS = ('photo', 'anime')
+FACE_ENHANCE_LEVELS = ('off', 'natural', 'strong')
+NATIVE_CROP_MAX_SIDE = 2048
 
 
 class PhotoEditError(ValueError):
@@ -103,12 +109,17 @@ def available_replace_models(app_dir=APP):
 
 
 def validate_options(params, *, guided=False):
-    if not isinstance(params, dict) or set(params) - {'operation','instruction','steps','seed','mask_normalized','strength','model','preserve_body_shape','auto_body','clothing_area'}:
+    allowed = {
+        'operation', 'instruction', 'steps', 'seed', 'mask_normalized', 'strength', 'model',
+        'preserve_body_shape', 'auto_body', 'clothing_area',
+        'remove_quality', 'upscale_factor', 'upscale_preset', 'face_enhance',
+    }
+    if not isinstance(params, dict) or set(params) - allowed:
         raise PhotoEditError('Unsupported photo editing options.')
     operation = params.get('operation', 'replace')
     instruction = params.get('instruction', '')
-    if operation not in ('remove','replace'):
-        raise PhotoEditError('Choose Remove or Replace.')
+    if operation not in OPERATIONS:
+        raise PhotoEditError('Choose Remove, Watermark, Upscale, or Replace.')
     if not isinstance(instruction, str) or len(instruction) > 600:
         raise PhotoEditError('Describe the result in at most 600 characters.')
     text = unicodedata.normalize('NFKC', instruction)
@@ -146,8 +157,31 @@ def validate_options(params, *, guided=False):
         raise PhotoEditError('A clothing area requires automatic clothing selection.')
     if auto_body:
         clothing_labels(text, area)
+    remove_quality = params.get('remove_quality', 'clean')
+    if 'remove_quality' in params and operation != 'remove':
+        raise PhotoEditError('Remove quality is available for Remove only.')
+    if remove_quality not in REMOVE_QUALITIES:
+        raise PhotoEditError("remove_quality must be 'clean' or 'pro'.")
+    upscale_factor = params.get('upscale_factor', 2)
+    if 'upscale_factor' in params and operation != 'upscale':
+        raise PhotoEditError('Upscale factor is available for Upscale only.')
+    if type(upscale_factor) is not int or upscale_factor not in UPSCALE_FACTORS:
+        raise PhotoEditError('Upscale factor must be 2 or 4.')
+    upscale_preset = params.get('upscale_preset', 'photo')
+    if 'upscale_preset' in params and operation != 'upscale':
+        raise PhotoEditError('Upscale preset is available for Upscale only.')
+    if upscale_preset not in UPSCALE_PRESETS:
+        raise PhotoEditError("Upscale preset must be 'photo' or 'anime'.")
+    face_enhance = params.get('face_enhance', 'natural')
+    if 'face_enhance' in params and operation != 'upscale':
+        raise PhotoEditError('Face enhancement is available for Upscale only.')
+    if face_enhance not in FACE_ENHANCE_LEVELS:
+        raise PhotoEditError("face_enhance must be 'off', 'natural', or 'strong'.")
     return dict(operation=operation,instruction=text,steps=steps,seed=seed,mask_normalized=normalized,strength=float(strength),model=model,
                 preserve_body_shape=preserve_shape or auto_body, auto_body=auto_body,
+                **({'remove_quality': remove_quality} if operation == 'remove' else {}),
+                **({'upscale_factor': upscale_factor, 'upscale_preset': upscale_preset,
+                    'face_enhance': face_enhance} if operation == 'upscale' else {}),
                 **({'clothing_area': area} if area is not None else {}))
 
 
@@ -289,12 +323,94 @@ def prepare_crop(photo, mask, boxes=None, work_size=WORK_SIZE):
     return canvas, canvas_mask, (x0, y0, x1, y1, left, top, rw, rh)
 
 
-def composite(photo, mask, rendered, geometry, work_size=WORK_SIZE, *, feather=None):
+def _match_local_grain(photo_rgb, crop_rgb, selected, seed=0):
+    """Match subtle camera-sensor grain inside the filled patch from surrounding unmasked pixels."""
+    if crop_rgb.shape[:2] != selected.shape[:2]:
+        return crop_rgb
+    sel_bin = (selected > 0).astype(np.uint8)
+    if int(sel_bin.sum()) < 16:
+        return crop_rgb
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
+    ring = (cv2.dilate(sel_bin, k) > 0) & (sel_bin == 0)
+    if int(np.count_nonzero(ring)) < 64:
+        return crop_rgb
+    orig_gray = cv2.cvtColor(photo_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    orig_hp = orig_gray - cv2.GaussianBlur(orig_gray, (0, 0), 1.0)
+    ring_hp = orig_hp[ring]
+    ring_sigma = min(8.0, float(1.4826 * np.median(np.abs(ring_hp - np.median(ring_hp)))))
+
+    crop_gray = cv2.cvtColor(crop_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    crop_hp = crop_gray - cv2.GaussianBlur(crop_gray, (0, 0), 1.0)
+    crop_vals = crop_hp[sel_bin > 0]
+    crop_sigma = float(1.4826 * np.median(np.abs(crop_vals - np.median(crop_vals))))
+    if ring_sigma <= crop_sigma + 0.5:
+        return crop_rgb
+    sigma = min(4.5, (ring_sigma - crop_sigma) * 0.65)
+    rng = np.random.default_rng(int(seed) & 0x7FFFFFFF)
+    noise = rng.normal(0.0, sigma, size=(crop_rgb.shape[0], crop_rgb.shape[1], 1)).astype(np.float32)
+    # Apply subtle chroma variation + luminance grain
+    chroma_noise = rng.normal(0.0, sigma * 0.25, size=crop_rgb.shape).astype(np.float32)
+    out = crop_rgb.astype(np.float32) + (noise + chroma_noise) * sel_bin[..., None].astype(np.float32)
+    return np.clip(np.rint(out), 0, 255).astype(np.uint8)
+
+
+def prepare_native_crop(photo, mask, *, operation='remove', max_crop_side=NATIVE_CROP_MAX_SIDE):
+    ys, xs = np.where(mask)
+    h, w = mask.shape
+    sel_w = int(xs.max() - xs.min() + 1)
+    sel_h = int(ys.max() - ys.min() + 1)
+    pad_frac = 0.6 if operation == 'watermark' else 0.5
+    min_pad = 48 if operation == 'watermark' else 64
+    pad_x = max(min_pad, int(sel_w * pad_frac))
+    pad_y = max(min_pad, int(sel_h * pad_frac))
+    x0 = max(0, int(xs.min()) - pad_x)
+    x1 = min(w, int(xs.max()) + pad_x + 1)
+    y0 = max(0, int(ys.min()) - pad_y)
+    y1 = min(h, int(ys.max()) + pad_y + 1)
+    crop_rgb = photo[y0:y1, x0:x1, :3]
+    selected = mask[y0:y1, x0:x1]
+    ch, cw = selected.shape
+    if max(ch, cw) > max_crop_side:
+        scale = max_crop_side / float(max(ch, cw))
+        rw, rh = max(1, round(cw * scale)), max(1, round(ch * scale))
+        in_rgb = cv2.resize(crop_rgb, (rw, rh), interpolation=cv2.INTER_AREA)
+        in_mask = (cv2.resize(selected, (rw, rh), interpolation=cv2.INTER_NEAREST) > 0).astype(np.uint8) * 255
+    else:
+        in_rgb = np.ascontiguousarray(crop_rgb)
+        in_mask = (selected > 0).astype(np.uint8) * 255
+    return in_rgb, in_mask, (x0, y0, x1, y1)
+
+
+def composite_native(photo, mask, rendered, crop_box, *, feather=None, grain_seed=None):
+    x0, y0, x1, y1 = crop_box
+    cw, ch = x1 - x0, y1 - y0
+    if not isinstance(rendered, np.ndarray) or rendered.ndim != 3 or rendered.shape[2] != 3 or rendered.dtype != np.uint8:
+        raise PhotoEditError('The editor returned an invalid image.')
+    crop = rendered if rendered.shape[:2] == (ch, cw) else cv2.resize(rendered, (cw, ch), interpolation=cv2.INTER_CUBIC)
+    selected = mask[y0:y1, x0:x1]
+    if grain_seed is not None:
+        crop = _match_local_grain(photo[y0:y1, x0:x1, :3], crop, selected, seed=grain_seed)
+    distance = cv2.distanceTransform(np.pad(selected, 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    if feather is None:
+        feather = max(2.0, min(10.0, min(cw, ch) * 0.015))
+    alpha = np.clip(distance / feather, 0.0, 1.0)[..., None]
+    result = photo.copy()
+    original = photo[y0:y1, x0:x1].astype(np.float32)
+    replacement = np.concatenate([crop, np.full((*crop.shape[:2], 1), 255, np.uint8)], axis=2)
+    result[y0:y1, x0:x1] = np.clip(np.rint(original * (1 - alpha) + replacement * alpha), 0, 255).astype(np.uint8)
+    if not np.array_equal(result[mask == 0], photo[mask == 0]):
+        raise PhotoEditError('The edit changed pixels outside the selection.')
+    return result
+
+
+def composite(photo, mask, rendered, geometry, work_size=WORK_SIZE, *, feather=None, grain_seed=None):
     if not isinstance(rendered,np.ndarray) or rendered.shape != (work_size,work_size,3) or rendered.dtype != np.uint8:
         raise PhotoEditError('The editor returned an invalid image.')
     x0,y0,x1,y1,left,top,rw,rh = geometry
     crop = cv2.resize(rendered[top:top+rh,left:left+rw],(x1-x0,y1-y0),interpolation=cv2.INTER_CUBIC)
     selected = mask[y0:y1,x0:x1]
+    if grain_seed is not None:
+        crop = _match_local_grain(photo[y0:y1, x0:x1, :3], crop, selected, seed=grain_seed)
     # The ramp lies INSIDE the selection, so no unselected pixel can change.
     distance = cv2.distanceTransform(np.pad(selected,1),cv2.DIST_L2,5)[1:-1,1:-1]
     if feather is None:
@@ -338,7 +454,7 @@ def _invoke_worker(payload, stopped):
                         raise PhotoEditError('The photo editor timed out.')
             if process.returncode != 0:
                 raise PhotoEditError('The photo edit could not be generated. Try a different background selection or description.')
-            if len(output) > 12*1024*1024:
+            if len(output) > 36*1024*1024:
                 raise PhotoEditError('The photo editor returned too much data.')
             lines = [line[len(PREFIX):] for line in output.decode('utf-8').splitlines() if line.startswith(PREFIX)]
             if len(lines) != 1:
@@ -348,6 +464,8 @@ def _invoke_worker(payload, stopped):
                 if result.get('reason') == 'description_too_long':
                     raise PhotoEditError('Shorten the description to a few clear words so the model can read all of it.')
                 raise PhotoEditError('The requested result is not supported by this photo editor.')
+            if result.get('saved') is True:
+                return b''
             return base64.b64decode(result['image'], validate=True)
         finally:
             if process.poll() is None:
@@ -438,74 +556,177 @@ def _read_references(directory, count):
     return images
 
 
+def _edit_upscale(directory, options, report, stopped, *, renderer=None):
+    report(.05, 'Reading photo')
+    photo = read_photo(directory / 'input.image')
+    if stopped():
+        return None
+    report(.25, f"Upscaling {options['upscale_factor']}x ({options['upscale_preset']})")
+    rgb = photo[:, :, :3]
+    out_rgb = None
+    if renderer is not None:
+        out_rgb = renderer(rgb, None, options, stopped)
+        if out_rgb is None or stopped():
+            return None
+    else:
+        tmp_in = directory / '_upscale_in.png'
+        tmp_out = directory / '_upscale_out.png'
+        try:
+            Image.fromarray(rgb).save(tmp_in, format='PNG')
+            encoded = _invoke_worker({
+                'task': 'upscale',
+                'input_path': str(tmp_in),
+                'output_path': str(tmp_out),
+                'upscale_factor': options['upscale_factor'],
+                'upscale_preset': options['upscale_preset'],
+                'face_enhance': options['face_enhance'],
+            }, stopped)
+            if encoded is None or stopped():
+                return None
+            with Image.open(tmp_out) as opened:
+                out_rgb = np.asarray(opened.convert('RGB')).copy()
+        finally:
+            tmp_in.unlink(missing_ok=True)
+            tmp_out.unlink(missing_ok=True)
+
+    out_h, out_w = out_rgb.shape[:2]
+    report(.9, 'Saving upscaled photo')
+    if (photo[:, :, 3] < 255).any():
+        alpha_up = np.asarray(
+            Image.fromarray(photo[:, :, 3], mode='L').resize((out_w, out_h), Image.Resampling.LANCZOS)
+        )
+        final_arr = np.dstack([out_rgb, alpha_up])
+    else:
+        final_arr = out_rgb
+
+    output = directory / 'result.png'
+    try:
+        with Image.open(directory / 'input.image') as source:
+            profile = source.info.get('icc_profile')
+        Image.fromarray(final_arr).save(output, format='PNG', icc_profile=profile)
+    except Exception:
+        output.unlink(missing_ok=True)
+        raise
+    return dict(
+        operation='upscale',
+        width=int(out_w),
+        height=int(out_h),
+        scale=options['upscale_factor'],
+        preset=options['upscale_preset'],
+        face_enhance=options['face_enhance'],
+        editor='upscale_rrdb_v1',
+    )
+
+
 def edit_photo(job, directory, report, stopped, *, finder=None, renderer=None):
     count = len(job.get('request', {}).get('inputs', {}).get('refs', ()))
     options = validate_options(job['params'], guided=bool(count))
     if stopped():
         return None
+    if options['operation'] == 'upscale':
+        return _edit_upscale(directory, options, report, stopped, renderer=renderer)
     report(.05,'Reading photo and selection')
     if options['auto_body']:
         photo, mask = read_photo(directory/'input.image'), None
     else:
         photo, mask = read_inputs(directory/'input.image', directory/'input.mask', options['mask_normalized'])
-    report(.12,'Protecting people and faces')
-    bgr = cv2.cvtColor(photo[:,:,:3],cv2.COLOR_RGB2BGR)
-    bodies, faces = protected_people(bgr) if finder is None else ([], finder(bgr))
-    boxes = [*bodies, *faces]
-    if options['preserve_body_shape']:
-        report(.16, 'Tracing the original body outline')
-        silhouette = body_outline_mask(bgr, bodies, mask)
-        if options['auto_body']:
-            report(.2, 'Selecting clothing from the description')
-            mask = automatic_clothing_mask(photo, silhouette, options['instruction'], stopped,
-                                          area=options.get('clothing_area'))
-            if mask is None:
-                return None
-            if int(mask.sum()) < 16:
-                raise PhotoEditError('Could not find the described clothing. Try the brush or name a visible garment.')
-            if int(mask.sum()) > mask.size * MAX_MASK_SHARE:
-                raise PhotoEditError('The automatic area is too large. Use the brush to narrow the edit.')
-        interior = cv2.erode(silhouette, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)
-        mask &= interior
-    check_protection(mask,boxes)
-    mask = protect_face_cores(mask, faces, force=bool(count) or options['preserve_body_shape'])
-    if not mask.any():
-        raise PhotoEditError('No editable area remains. Choose clothing or an area inside the body outline, away from the face.')
+    if options['operation'] == 'watermark':
+        bodies, faces, boxes = [], [], []
+    else:
+        report(.12,'Protecting people and faces')
+        bgr = cv2.cvtColor(photo[:,:,:3],cv2.COLOR_RGB2BGR)
+        bodies, faces = protected_people(bgr) if finder is None else ([], finder(bgr))
+        boxes = [*bodies, *faces]
+        if options['preserve_body_shape']:
+            report(.16, 'Tracing the original body outline')
+            silhouette = body_outline_mask(bgr, bodies, mask)
+            if options['auto_body']:
+                report(.2, 'Selecting clothing from the description')
+                mask = automatic_clothing_mask(photo, silhouette, options['instruction'], stopped,
+                                              area=options.get('clothing_area'))
+                if mask is None:
+                    return None
+                if int(mask.sum()) < 16:
+                    raise PhotoEditError('Could not find the described clothing. Try the brush or name a visible garment.')
+                if int(mask.sum()) > mask.size * MAX_MASK_SHARE:
+                    raise PhotoEditError('The automatic area is too large. Use the brush to narrow the edit.')
+            interior = cv2.erode(silhouette, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+            mask &= interior
+        check_protection(mask,boxes)
+        if options['operation'] == 'replace':
+            mask = protect_face_cores(mask, faces, force=bool(count) or options['preserve_body_shape'])
+            if not mask.any():
+                raise PhotoEditError('No editable area remains. Choose clothing or an area inside the body outline, away from the face.')
     if stopped():
         return None
-    work_size = WORK_SIZE
-    if count:
-        work_size = WORK_SIZE_GUIDED
-    elif options['model'] in (MODEL_SDXL, MODEL_SDXL_GGUF):
-        work_size = WORK_SIZE_SDXL
-    canvas,canvas_mask,geometry = prepare_crop(photo,mask,boxes,work_size=work_size)
     if options['seed'] == -1:
         options['seed'] = secrets.randbelow(2**31)
-    references = ()
-    if count:
-        report(.22, 'Reading visual references')
-        references = _read_references(directory, count)
-    report(.3,'Generating selected area')
-    if renderer is None and options['model'] == MODEL_SDXL_GGUF:
-        from comfy_bridge import ComfyError, render
-        from photo_edit_worker import translate_instruction
 
-        comfy_options = dict(options, instruction=translate_instruction(options['instruction']))
-        try:
-            rendered = render(canvas, canvas_mask, comfy_options, report, stopped, work_size)
-        except ComfyError as exc:
-            raise PhotoEditError(str(exc)) from exc
-    elif renderer is not None:
-        rendered = renderer(canvas, canvas_mask, options, stopped)
-    elif references:
-        rendered = render_crop(canvas, canvas_mask, options, stopped, work_size=work_size, references=references)
+    sdxl_available = (APP / SDXL_MODEL.relative_to(APP) / 'model_index.json').is_file()
+    use_native_lama_hd = (
+        renderer is None
+        and (
+            options['operation'] == 'watermark'
+            or (
+                options['operation'] == 'remove'
+                and (options['remove_quality'] == 'clean' or not sdxl_available)
+            )
+        )
+    )
+
+    if use_native_lama_hd:
+        report(.3, 'Removing selected region at native resolution')
+        in_rgb, in_mask, crop_box = prepare_native_crop(photo, mask, operation=options['operation'])
+        encoded = _invoke_worker({
+            'task': 'lama_hd',
+            'operation': options['operation'],
+            'image': png64(in_rgb),
+            'mask': png64(in_mask),
+            'seed': options['seed'],
+        }, stopped)
+        if encoded is None or stopped():
+            return None
+        with Image.open(io.BytesIO(encoded)) as opened:
+            rendered = np.asarray(opened.convert('RGB')).copy()
+        report(.9, 'Preserving original pixels outside the selection')
+        feather = 2.0 if options['operation'] == 'watermark' else None
+        result = composite_native(photo, mask, rendered, crop_box, feather=feather, grain_seed=options['seed'])
     else:
-        rendered = render_crop(canvas, canvas_mask, options, stopped, work_size=work_size)
-    if rendered is None or stopped():
-        return None
-    report(.9,'Preserving original pixels outside the selection')
-    result = composite(photo, mask, rendered, geometry, work_size=work_size,
-                       feather=2. if options['preserve_body_shape'] else None)
+        work_size = WORK_SIZE
+        if count:
+            work_size = WORK_SIZE_GUIDED
+        elif options['model'] in (MODEL_SDXL, MODEL_SDXL_GGUF) or (
+            options['operation'] == 'remove' and options['remove_quality'] == 'pro'
+        ):
+            work_size = WORK_SIZE_SDXL
+        canvas,canvas_mask,geometry = prepare_crop(photo,mask,boxes,work_size=work_size)
+        references = ()
+        if count:
+            report(.22, 'Reading visual references')
+            references = _read_references(directory, count)
+        report(.3,'Generating selected area')
+        if renderer is None and options['model'] == MODEL_SDXL_GGUF:
+            from comfy_bridge import ComfyError, render
+            from photo_edit_worker import translate_instruction
+
+            comfy_options = dict(options, instruction=translate_instruction(options['instruction']))
+            try:
+                rendered = render(canvas, canvas_mask, comfy_options, report, stopped, work_size)
+            except ComfyError as exc:
+                raise PhotoEditError(str(exc)) from exc
+        elif renderer is not None:
+            rendered = renderer(canvas, canvas_mask, options, stopped)
+        elif references:
+            rendered = render_crop(canvas, canvas_mask, options, stopped, work_size=work_size, references=references)
+        else:
+            rendered = render_crop(canvas, canvas_mask, options, stopped, work_size=work_size)
+        if rendered is None or stopped():
+            return None
+        report(.9,'Preserving original pixels outside the selection')
+        feather = 2. if options['preserve_body_shape'] else None
+        grain_seed = options['seed'] if options['operation'] in ('remove', 'watermark') else None
+        result = composite(photo, mask, rendered, geometry, work_size=work_size,
+                           feather=feather, grain_seed=grain_seed)
     output = directory/'result.png'
     try:
         with Image.open(directory/'input.image') as source:
@@ -514,8 +735,11 @@ def edit_photo(job, directory, report, stopped, *, finder=None, renderer=None):
     except Exception:
         output.unlink(missing_ok=True)
         raise
-    return dict(operation=options['operation'],seed=options['seed'],width=photo.shape[1],height=photo.shape[0],
+    meta = dict(operation=options['operation'],seed=options['seed'],width=photo.shape[1],height=photo.shape[0],
                 selected_pixels=int(mask.sum()),protected_people=len(boxes),outside_selection_unchanged=True,
                 editor='masked_background_v1',steps=options['steps'],model=options['model'],
                 reference_count=count, automatic_selection=options['auto_body'],
                 body_outline_preserved=options['preserve_body_shape'])
+    if options['operation'] == 'remove':
+        meta['remove_quality'] = options['remove_quality']
+    return meta

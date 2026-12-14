@@ -67,6 +67,10 @@ class Engines {
     this.photoEditBodyShape = false,
     this.photoEditAutoBody = false,
     this.photoEditClothingArea = false,
+    this.photoEditUpscale = false,
+    this.photoEditWatermark = false,
+    this.photoEditPersonMask = false,
+    this.photoEditProRemove = false,
     this.bodyEmbeddings = false,
     this.garmentTags = false,
     this.equipment = false,
@@ -107,6 +111,10 @@ class Engines {
   final bool photoEditBodyShape;
   final bool photoEditAutoBody;
   final bool photoEditClothingArea;
+  final bool photoEditUpscale;
+  final bool photoEditWatermark;
+  final bool photoEditPersonMask;
+  final bool photoEditProRemove;
 
   /// Roadmap Phase 7: the WD14 tagger is installed, so garment tags can be asked for.
   final bool garmentTags;
@@ -169,6 +177,10 @@ class Engines {
     photoEditBodyShape: json['photo_edit_body_shape'] as bool? ?? false,
     photoEditAutoBody: json['photo_edit_auto_body'] as bool? ?? false,
     photoEditClothingArea: json['photo_edit_clothing_area'] as bool? ?? false,
+    photoEditUpscale: json['photo_edit_upscale'] as bool? ?? false,
+    photoEditWatermark: json['photo_edit_watermark'] as bool? ?? false,
+    photoEditPersonMask: json['photo_edit_person_mask'] as bool? ?? false,
+    photoEditProRemove: json['photo_edit_pro_remove'] as bool? ?? false,
     garmentTags: json['garment_tags'] as bool? ?? false,
     equipment: json['equipment'] as bool? ?? false,
     bodyEmbeddings: json['body_embeddings'] as bool? ?? false,

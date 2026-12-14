@@ -3712,5 +3712,134 @@
       }
     }
   },
-  "externalBackupNoDetails": "No items in this category."
+  "externalBackupNoDetails": "No items in this category.",
+  "fingerprintTitle": "Verify & Fingerprint",
+  "fingerprintEntrySubtitle": "Deep rescan face, body & pose, review, then collect remaining media",
+  "fingerprintActiveSubtitle": "Fingerprint active · {faces} faces · {bodies} bodies · {poses} poses",
+  "@fingerprintActiveSubtitle": {
+    "placeholders": {
+      "faces": { "type": "int" },
+      "bodies": { "type": "int" },
+      "poses": { "type": "int" }
+    }
+  },
+  "fingerprintStatsLine": "{faces} faces · {bodies} bodies · {poses} poses",
+  "@fingerprintStatsLine": {
+    "placeholders": {
+      "faces": { "type": "int" },
+      "bodies": { "type": "int" },
+      "poses": { "type": "int" }
+    }
+  },
+  "fingerprintStatusActive": "Fingerprint active",
+  "fingerprintStatusNotBuilt": "Not verified yet",
+  "fingerprintStepRescanTitle": "Deep precision rescan",
+  "fingerprintStepRescanSubtitle": "Re-scans photos at 4096 px for face, body, exposed regions, and pose keypoints.",
+  "fingerprintDetailedVideosLabel": "Detailed video scan (dense frames)",
+  "fingerprintDetailedVideosHint": "{total} videos ({quick} currently quick-scanned)",
+  "@fingerprintDetailedVideosHint": {
+    "placeholders": {
+      "total": { "type": "int" },
+      "quick": { "type": "int" }
+    }
+  },
+  "fingerprintRescanPhotosProgress": "Scanning photo {done} of {total}…",
+  "@fingerprintRescanPhotosProgress": {
+    "placeholders": {
+      "done": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "fingerprintRescanPosesStage": "Updating body poses…",
+  "fingerprintRunRescanButton": "Deep rescan face, body & pose",
+  "fingerprintRescanCancelled": "Deep rescan stopped early.",
+  "fingerprintRescanDoneSummary": "Rescanned {done}/{total} photos · updated {poses} poses",
+  "@fingerprintRescanDoneSummary": {
+    "placeholders": {
+      "done": { "type": "int" },
+      "total": { "type": "int" },
+      "poses": { "type": "int" }
+    }
+  },
+  "fingerprintStepReviewTitle": "Review results",
+  "fingerprintReviewAllClean": "Faces, bodies, and poses look clean.",
+  "fingerprintReviewIssuesCount": "{count, plural, =1{1 item to check before confirming} other{{count} items to check before confirming}}",
+  "@fingerprintReviewIssuesCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "fingerprintTabFaces": "Faces",
+  "fingerprintTabBodies": "Bodies",
+  "fingerprintTabPoses": "Poses",
+  "fingerprintFacesSummary": "{confirmed} of {total} faces confirmed",
+  "@fingerprintFacesSummary": {
+    "placeholders": {
+      "confirmed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "fingerprintFacesClean": "No face mix-ups or outliers found.",
+  "fingerprintOpenPurityButton": "Open full Clean Mix-ups",
+  "fingerprintBodiesSummary": "{confirmed} of {total} bodies confirmed as anchors",
+  "@fingerprintBodiesSummary": {
+    "placeholders": {
+      "confirmed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "fingerprintBodiesClean": "All bodies look consistent with this identity.",
+  "fingerprintBodySkinMismatch": "Skin tone differs from anchors",
+  "fingerprintBodyDerivedLink": "Auto-linked body ({method})",
+  "@fingerprintBodyDerivedLink": {
+    "placeholders": {
+      "method": { "type": "String" }
+    }
+  },
+  "fingerprintPosesSummary": "{withPoses} of {total} bodies have pose keypoints ({missing} missing)",
+  "@fingerprintPosesSummary": {
+    "placeholders": {
+      "withPoses": { "type": "int" },
+      "total": { "type": "int" },
+      "missing": { "type": "int" }
+    }
+  },
+  "fingerprintNoPosesYet": "No pose tags yet. Run Deep Rescan to extract keypoints.",
+  "fingerprintStepConfirmTitle": "Confirm & build fingerprint",
+  "fingerprintStepConfirmSubtitle": "Confirms all current faces and bodies as verified ground truth and builds the identity fingerprint.",
+  "fingerprintChipFaces": "{count} faces",
+  "@fingerprintChipFaces": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "fingerprintChipBodies": "{count} bodies",
+  "@fingerprintChipBodies": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "fingerprintChipPoses": "{count} poses",
+  "@fingerprintChipPoses": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "fingerprintConfirmBuildButton": "Confirm all & build fingerprint",
+  "fingerprintRebuildButton": "Refresh verified fingerprint",
+  "fingerprintBuiltSnackbar": "Verified fingerprint saved!",
+  "fingerprintStepSweepTitle": "Collect remaining photos & videos",
+  "fingerprintStepSweepSubtitle": "Auto-adds Almost Certain face & body matches across the library; shows remaining candidates for review.",
+  "fingerprintSweepButton": "Sweep library with fingerprint",
+  "fingerprintSweepNeedsConfirmHint": "Confirm & build the fingerprint in Step 3 first.",
+  "fingerprintSweepAutoAdded": "Auto-added {faces} faces & {bodies} bodies",
+  "@fingerprintSweepAutoAdded": {
+    "placeholders": {
+      "faces": { "type": "int" },
+      "bodies": { "type": "int" }
+    }
+  },
+  "fingerprintSweepRemainingSummary": "Waiting for review: {faces} faces · {bodies} bodies · {clusters} clusters",
+  "@fingerprintSweepRemainingSummary": {
+    "placeholders": {
+      "faces": { "type": "int" },
+      "bodies": { "type": "int" },
+      "clusters": { "type": "int" }
+    }
+  },
+  "fingerprintReviewRemainingButton": "Review remaining matches"
 }

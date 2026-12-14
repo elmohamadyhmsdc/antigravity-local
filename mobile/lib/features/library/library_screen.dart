@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/router.dart';
 
 import '../../data/repositories/media_queries.dart';
 import '../../data/repositories/people_repository.dart';
@@ -249,18 +252,29 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
     return TabRootScaffold(
       title: Text(l10n.tabPhotos),
-      primaryAction: IconButton(
-        key: const Key('library-filters-toggle'),
-        tooltip: l10n.peopleFilters,
-        icon: Badge(
-          isLabelVisible: activeFilters.isNotEmpty,
-          label: Text('${activeFilters.length}'),
-          child: const Icon(Icons.tune),
-        ),
-        onPressed: () {
-          if (_tab != 0) setState(() => _tab = 0);
-          _openFilters();
-        },
+      primaryAction: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            key: const Key('library-cleanup-action'),
+            tooltip: 'Clean up media',
+            icon: const Icon(Icons.delete_sweep_outlined),
+            onPressed: () => context.push(Routes.mediaCleanup),
+          ),
+          IconButton(
+            key: const Key('library-filters-toggle'),
+            tooltip: l10n.peopleFilters,
+            icon: Badge(
+              isLabelVisible: activeFilters.isNotEmpty,
+              label: Text('${activeFilters.length}'),
+              child: const Icon(Icons.tune),
+            ),
+            onPressed: () {
+              if (_tab != 0) setState(() => _tab = 0);
+              _openFilters();
+            },
+          ),
+        ],
       ),
       body: Column(
         children: [

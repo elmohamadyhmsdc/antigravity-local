@@ -108,6 +108,9 @@ class Redetector {
         facelessCharacters: row.illustrated,
         forceKind: corrections.forceKind,
         kindOverrides: corrections.dtos(),
+        returnSensitive: !row.illustrated && caps.engines.sensitiveDetection,
+        returnBodyEmbeddings: !row.illustrated && caps.engines.bodyEmbeddings,
+        returnGlintEmbedding: caps.engines.faceEmbedderV2,
       ),
     );
     if (response.faces.isNotEmpty &&
@@ -171,6 +174,43 @@ class Redetector {
       faces: (await _oldFaces(mediaId)).length,
       bodies: (await _oldBodies(mediaId)).length,
     );
+  }
+
+  /// Lists all non-AI photo and video media IDs where [personId] appears
+  /// (through faces, direct bodies, face-linked bodies, or duplicate media detections).
+  Future<({List<int> photoIds, List<int> videoIds})> mediaIdsForPerson(
+    int personId,
+  ) async {
+    final rows = await db
+        .customSelect(
+          '''SELECT DISTINCT m.id, m.kind FROM media m
+             WHERE m.ai_origin IS NULL AND m.id IN (
+               SELECT media_id FROM faces WHERE person_id = ?1 AND hidden = 0
+               UNION SELECT media_id FROM bodies WHERE person_id = ?1 AND hidden = 0
+               UNION SELECT b.media_id FROM bodies b JOIN faces f ON f.id = b.face_id
+                 WHERE f.person_id = ?1 AND b.hidden = 0 AND f.hidden = 0
+               UNION SELECT d.media_id FROM media_detections d JOIN faces f
+                 ON d.kind = 'f' AND f.id = d.ref_id
+                 WHERE f.person_id = ?1 AND f.hidden = 0
+               UNION SELECT d.media_id FROM media_detections d JOIN bodies b
+                 ON d.kind = 'b' AND b.id = d.ref_id LEFT JOIN faces f ON f.id = b.face_id
+                 WHERE (b.person_id = ?1 OR f.person_id = ?1) AND b.hidden = 0
+             ) ORDER BY m.id''',
+          variables: [Variable.withInt(personId)],
+          readsFrom: {db.media, db.faces, db.bodies, db.mediaDetections},
+        )
+        .get();
+    final photoIds = <int>[];
+    final videoIds = <int>[];
+    for (final r in rows) {
+      final k = r.read<String>('kind');
+      if (k == 'photo') {
+        photoIds.add(r.read<int>('id'));
+      } else if (k == 'video') {
+        videoIds.add(r.read<int>('id'));
+      }
+    }
+    return (photoIds: photoIds, videoIds: videoIds);
   }
 
   /// Re-detects every photo a person (or character) is seen in. `progress(done, total)`;

@@ -7,12 +7,14 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../data/db/app_database.dart';
 import '../../data/media/media_library.dart';
+import '../../data/platform/media_delete_channel.dart';
 import '../../data/repositories/media_queries.dart';
 import '../../library_providers.dart';
 import '../../studio_providers.dart';
 import '../../providers.dart';
 import '../../features/results/result_export.dart';
 import '../../features/shared/person_picker.dart';
+import 'delete_media_dialog.dart';
 import 'selection_collection.dart';
 
 /// One share sheet for the entire selection. Injectable for platform tests.
@@ -125,6 +127,31 @@ List<CollectionAction<T>> mediaCollectionActions<T>(
         return true;
       },
     ),
+  CollectionAction(
+    id: 'delete',
+    label: 'Delete from device',
+    icon: Icons.delete_outline,
+    destructive: true,
+    run: (context, items) async {
+      final rows = await resolve(items);
+      if (!context.mounted || rows.isEmpty) return false;
+      final targets = [
+        for (final row in rows)
+          MediaDeleteTarget(
+            assetId: row.assetId,
+            kind: row.kind,
+            mediaId: row.id,
+          ),
+      ];
+      final result = await confirmAndDeleteMedia(
+        context,
+        ref,
+        targets,
+        showFeedback: false,
+      );
+      return !result.cancelled && result.hasDeleted;
+    },
+  ),
 ];
 
 List<CollectionAction<int>> bodyCollectionActions(
