@@ -54,24 +54,35 @@ void main() {
         await tester.tap(find.text('Identity & models'));
         await tester.pumpAndSettle();
         final entry = find.byKey(const Key('person-identity-fingerprint'));
-        await tester.ensureVisible(entry);
+        await tester.drag(
+          find.byKey(const Key('profile-identity')),
+          const Offset(0, -300),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(entry);
         await _settle(tester);
 
         expect(find.text('Verify & Fingerprint'), findsOneWidget);
         expect(find.text('Not verified yet'), findsOneWidget);
 
-        // Confirm & build fingerprint in Step 3.
+        // Scroll to and tap Confirm & build fingerprint in Step 3.
         final confirmBtn = find.byKey(const Key('fp-confirm-build'));
-        await tester.ensureVisible(confirmBtn);
+        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.pumpAndSettle();
         await tester.tap(confirmBtn);
         await _settle(tester);
 
+        // Scroll back up to verify active status badge.
+        await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+        await tester.pumpAndSettle();
         expect(find.text('Fingerprint active'), findsOneWidget);
 
-        // Sweep library in Step 4.
+        // Wait for the confirmation SnackBar to dismiss, then scroll to Step 4.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
         final sweepBtn = find.byKey(const Key('fp-sweep-library'));
-        await tester.ensureVisible(sweepBtn);
+        await tester.drag(find.byType(ListView).first, const Offset(0, -700));
+        await tester.pumpAndSettle();
         await tester.tap(sweepBtn);
         await _settle(tester);
 
@@ -125,7 +136,11 @@ void main() {
         await tester.tap(find.text('Identity & models'));
         await tester.pumpAndSettle();
         final entry = find.byKey(const Key('person-identity-fingerprint'));
-        await tester.ensureVisible(entry);
+        await tester.drag(
+          find.byKey(const Key('profile-identity')),
+          const Offset(0, -300),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(entry);
         await _settle(tester);
 

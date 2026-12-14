@@ -222,7 +222,21 @@ void main() {
       );
       await index.addAll([(fAlmost, vecAlmost)]);
 
-      final vecLikely = _withCosine(vecA, vecOrtho, 0.44);
+      // Build an orthogonal direction independent of vecOrtho so vecLikely stays
+      // at ~0.44 cosine to both vecA and vecAlmost after vecAlmost is auto-added.
+      final raw3 = _ortho(vecA, 303);
+      final projOrtho = dot(raw3, vecOrtho);
+      final vecOrtho2 = Float32List(embeddingDim);
+      var sum2 = 0.0;
+      for (var i = 0; i < embeddingDim; i++) {
+        vecOrtho2[i] = raw3[i] - projOrtho * vecOrtho[i];
+        sum2 += vecOrtho2[i] * vecOrtho2[i];
+      }
+      final inv2 = 1.0 / math.sqrt(sum2);
+      for (var i = 0; i < embeddingDim; i++) {
+        vecOrtho2[i] *= inv2;
+      }
+      final vecLikely = _withCosine(vecA, vecOrtho2, 0.44);
       final fLikely = await seedFace(
         db,
         mediaId: m3,

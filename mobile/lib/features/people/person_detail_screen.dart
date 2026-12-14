@@ -340,6 +340,16 @@ class PersonDetailScreen extends ConsumerWidget {
                       _ProfileSection(
                         title: l10n.profileIdentityTools,
                         children: [
+                          ListTile(
+                            key: const Key('person-identity-purity'),
+                            leading: const Icon(
+                              Icons.cleaning_services_outlined,
+                            ),
+                            title: Text(l10n.puritySplitTitle),
+                            onTap: () => context.push(
+                              '${Routes.people}/$personId/purity',
+                            ),
+                          ),
                           Builder(
                             builder: (context) {
                               final fp = ref
@@ -361,22 +371,14 @@ class PersonDetailScreen extends ConsumerWidget {
                                           fp.poseCount,
                                         )
                                       : l10n.fingerprintEntrySubtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                                 onTap: () => context.push(
                                   '${Routes.people}/$personId/fingerprint',
                                 ),
                               );
                             },
-                          ),
-                          ListTile(
-                            key: const Key('person-identity-purity'),
-                            leading: const Icon(
-                              Icons.cleaning_services_outlined,
-                            ),
-                            title: Text(l10n.puritySplitTitle),
-                            onTap: () => context.push(
-                              '${Routes.people}/$personId/purity',
-                            ),
                           ),
                           ListTile(
                             leading: const Icon(Icons.draw_outlined),

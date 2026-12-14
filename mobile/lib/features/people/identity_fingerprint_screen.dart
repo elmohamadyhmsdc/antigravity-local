@@ -301,7 +301,7 @@ class _IdentityFingerprintScreenState
     final fp = report.fingerprint;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 72),
       children: [
         // Header identity summary card
         Card(
