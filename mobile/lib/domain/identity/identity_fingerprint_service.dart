@@ -326,22 +326,15 @@ class FingerprintSweepResult {
 /// 4. Sweep remaining library photos & videos (auto-assign Almost Certain only; surface rest for Review)
 class IdentityFingerprintService {
   IdentityFingerprintService({
-    required AppDatabase db,
-    required Redetector redetector,
-    required PersonCollectorService collector,
-    required VerifiedBodyMatcher bodyMatcher,
-    required PoseIndex poseIndex,
-    required PeopleRepository Function(String kind) peopleRepoForKind,
-    DynamicAutoOrganizer? autoOrganizer,
+    required this._db,
+    required this._redetector,
+    required this._collector,
+    required this._bodyMatcher,
+    required this._poseIndex,
+    required this._peopleRepoForKind,
+    this._autoOrganizer,
     DateTime Function()? clock,
-  }) : _db = db,
-       _redetector = redetector,
-       _collector = collector,
-       _bodyMatcher = bodyMatcher,
-       _poseIndex = poseIndex,
-       _peopleRepoForKind = peopleRepoForKind,
-       _autoOrganizer = autoOrganizer,
-       _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final Redetector _redetector;
