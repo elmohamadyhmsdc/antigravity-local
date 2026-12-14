@@ -472,6 +472,7 @@ GoRouter createRouter({
             targetMediaId: target.mediaId,
             targetDetectionId: target.detectionId,
             initialDfmId: state.uri.queryParameters['dfm'],
+            initialLoraId: state.uri.queryParameters['lora'],
           );
         },
       ),

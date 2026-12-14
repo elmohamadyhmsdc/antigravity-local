@@ -16,6 +16,7 @@ import '../../data/repositories/curation_queries.dart';
 import '../../data/repositories/dfm_repository.dart';
 import '../../domain/curation/auto_dataset_curator.dart';
 import '../../domain/curation/training_view.dart';
+import '../../domain/jobs/quick_reface_train.dart';
 import '../../l10n/app_localizations.dart';
 import '../../library_providers.dart';
 import '../../providers.dart';
@@ -310,6 +311,53 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
           // Best-effort scratch cleanup.
         }
       }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _buildAndTrain(
+    Capabilities caps,
+    DfmFacesetRecord? selectedFaceset,
+  ) async {
+    final personId = _personId;
+    if (personId == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await prepareBackgroundForWork(context, ref);
+      if (!mounted) return;
+      final res = await QuickRefaceTrainService(ref).buildAndTrainDfm(
+        caps: caps,
+        personId: personId,
+        personName: _personName ?? 'Person $personId',
+        modelName: _nameController.text.trim(),
+        architecture: _architecture,
+        resolution: _resolution,
+        targetIterations: _iterations,
+        targetVideo: _architecture == 'saehd' ? _targetVideo : null,
+        existingFaceset: selectedFaceset,
+      );
+      if (!mounted) return;
+      if (res.reusedFaceset) {
+        context.push('${Routes.jobs}/${res.jobId}');
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Faceset build & .dfm training queued automatically.',
+            ),
+            action: SnackBarAction(
+              label: 'Activity',
+              onPressed: () => context.push('${Routes.jobs}/${res.jobId}'),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -623,7 +671,26 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 12),
-                FilledButton.tonalIcon(
+                FilledButton.icon(
+                  key: const Key('dfm-build-and-train'),
+                  onPressed:
+                      _busy ||
+                          caps == null ||
+                          !caps.engines.dfmTrain ||
+                          personId == null ||
+                          (_faces.isEmpty && selectedFaceset == null) ||
+                          (_architecture == 'saehd' && _targetVideo == null)
+                      ? null
+                      : () => _buildAndTrain(caps, selectedFaceset),
+                  icon: const Icon(Icons.bolt_rounded),
+                  label: Text(
+                    selectedFaceset != null
+                        ? l10n.dfmStartTraining
+                        : 'Build faceset & train .dfm (1 tap)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
                   key: const Key('dfm-build-faceset'),
                   onPressed:
                       _busy ||
@@ -635,8 +702,8 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
                   icon: const Icon(Icons.collections_bookmark_outlined),
                   label: Text(l10n.dfmBuildFaceset),
                 ),
-                const SizedBox(height: 10),
-                FilledButton.icon(
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
                   key: const Key('dfm-start-training'),
                   onPressed:
                       _busy ||
@@ -724,7 +791,7 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
                         TextButton(
                           key: Key('dfm-use-${model.id}'),
                           onPressed: () => context.push(
-                            '${Routes.studioReface}?person=$personId',
+                            '${Routes.studioReface}?person=$personId&dfm=${Uri.encodeQueryComponent(model.id)}',
                           ),
                           child: Text(l10n.dfmUseInReface),
                         ),

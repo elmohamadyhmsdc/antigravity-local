@@ -369,7 +369,20 @@ class ModelDetailScreen extends ConsumerWidget {
                           : const SizedBox.shrink(),
                     ),
                   const SizedBox(height: 24),
-                  FilledButton.icon(
+                  if (model.personId != null) ...[
+                    FilledButton.icon(
+                      key: const Key('model-use-in-reface'),
+                      onPressed: ready
+                          ? () => context.push(
+                              '${Routes.studioReface}?person=${model.personId}&lora=${Uri.encodeQueryComponent(model.id)}',
+                            )
+                          : null,
+                      icon: const Icon(Icons.face_retouching_natural),
+                      label: const Text('Use in Photo Reface'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  FilledButton.tonalIcon(
                     onPressed: ready
                         ? () => context.push(
                             '${Routes.loraGenerate}?id=${model.id}',

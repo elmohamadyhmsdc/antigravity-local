@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:antigravity_mobile/data/db/app_database.dart';
+import 'package:antigravity_mobile/domain/grouping/grouping_runner.dart';
 import 'package:antigravity_mobile/domain/grouping/magic_organize.dart';
 import 'package:antigravity_mobile/domain/scan/glint_backfill.dart';
 import 'package:antigravity_mobile/domain/scan/scan_state.dart';
@@ -29,6 +30,7 @@ class _HeldOrganize implements MagicOrganizeService {
   @override
   Future<MagicOrganizeResult> run({
     void Function(MagicOrganizeProgress)? onProgress,
+    GroupingCancelToken? cancel,
   }) {
     onProgress?.call(_organizing);
     return result.future;

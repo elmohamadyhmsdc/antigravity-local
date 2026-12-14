@@ -26,6 +26,9 @@ import '../review/review_banner.dart';
 import '../review/review_action_scope.dart';
 import '../review/review_words.dart';
 import '../shared/person_picker.dart';
+import '../../domain/jobs/quick_reface_train.dart';
+import '../settings/background_screen.dart';
+import '../studio/studio_helpers.dart';
 import 'face_grid.dart';
 import 'action_sheet.dart';
 import 'people_actions.dart';
@@ -291,7 +294,7 @@ class PersonDetailScreen extends ConsumerWidget {
                                 key: const Key('person-use-studio'),
                                 icon: Icons.auto_awesome_outlined,
                                 label: l10n.profileCreateAi,
-                                onTap: () => _create(context, p, l10n),
+                                onTap: () => _create(context, ref, p, l10n),
                               ),
                             ),
                             const SizedBox(width: 6),
@@ -430,13 +433,23 @@ class PersonDetailScreen extends ConsumerWidget {
                                   title: Text(model.name),
                                   subtitle: Text(l10n.profileVideoModel),
                                   onTap: () => context.push(
-                                    '${Routes.reface}?person=$personId',
+                                    '${Routes.studioReface}?person=$personId&dfm=${Uri.encodeQueryComponent(model.id)}',
                                   ),
                                 ),
                             Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                              child: FilledButton.icon(
+                                key: const Key('person-quick-train-reface'),
+                                onPressed: () =>
+                                    _quickTrainReface(context, ref, p, l10n),
+                                icon: const Icon(Icons.bolt_rounded),
+                                label: const Text('Train Reface model (1 tap)'),
+                              ),
+                            ),
+                            Padding(
                               padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                               child: FilledButton.tonalIcon(
-                                onPressed: () => _create(context, p, l10n),
+                                onPressed: () => _create(context, ref, p, l10n),
                                 icon: const Icon(Icons.auto_awesome_outlined),
                                 label: Text(l10n.profileCreateAi),
                               ),
@@ -478,8 +491,143 @@ class PersonDetailScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _quickTrainReface(
+    BuildContext context,
+    WidgetRef ref,
+    PersonSummary person,
+    AppLocalizations l10n,
+  ) async {
+    final caps = studioCapabilities(ref.read(serverStatusProvider).value);
+    if (caps == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Connect to your PC first to train a Reface model.'),
+        ),
+      );
+      return;
+    }
+    final canDfm = caps.engines.dfmTrain;
+    final canLora =
+        caps.engines.loraTrain &&
+        QuickRefaceTrainService.pickFaceLoraBaseCheckpoint(caps) != null;
+    if (!canDfm && !canLora) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Neither DFM nor Face LoRA training is available on this PC.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    String? mode;
+    if (canDfm && canLora) {
+      mode = await showPeopleActionSheet(
+        context,
+        title: 'Train Reface model',
+        subtitle: personName(l10n, person),
+        cropPath: person.avatarCropPath,
+        actions: const [
+          PeopleMenuAction(
+            'both',
+            Icons.bolt_rounded,
+            label: 'Train Photo + Video models (1 tap)',
+          ),
+          PeopleMenuAction(
+            'dfm',
+            Icons.movie_outlined,
+            label: 'Video model (.dfm) only',
+          ),
+          PeopleMenuAction(
+            'lora',
+            Icons.face_outlined,
+            label: 'Photo model (Face LoRA) only',
+          ),
+        ],
+      );
+      if (mode == null || !context.mounted) return;
+    } else {
+      mode = canDfm ? 'dfm' : 'lora';
+    }
+
+    await prepareBackgroundForWork(context, ref);
+    if (!context.mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Preparing photos & queuing automatic training…'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+
+    final service = QuickRefaceTrainService(ref);
+    final displayName = personName(l10n, person);
+    String? dfmJobId;
+    String? loraJobId;
+    final errors = <String>[];
+
+    if (mode == 'both' || mode == 'dfm') {
+      try {
+        final res = await service.buildAndTrainDfm(
+          caps: caps,
+          personId: person.id,
+          personName: displayName,
+        );
+        dfmJobId = res.jobId;
+      } catch (e) {
+        errors.add('Video model: $e');
+      }
+    }
+    if (mode == 'both' || mode == 'lora') {
+      try {
+        loraJobId = await service.buildAndTrainFaceLora(
+          caps: caps,
+          personId: person.id,
+          personName: displayName,
+        );
+      } catch (e) {
+        errors.add('Photo model: $e');
+      }
+    }
+
+    if (!context.mounted) return;
+    final primaryJobId = dfmJobId ?? loraJobId;
+    if (primaryJobId == null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            errors.isEmpty
+                ? 'Could not start training.'
+                : errors.join('\n'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final startedLabel = dfmJobId != null && loraJobId != null
+        ? 'Photo & Video Reface model training queued automatically.'
+        : dfmJobId != null
+        ? 'Video model (.dfm) build & training queued automatically.'
+        : 'Photo model (Face LoRA) build & training queued automatically.';
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          errors.isEmpty ? startedLabel : '$startedLabel (${errors.join("; ")})',
+        ),
+        action: SnackBarAction(
+          label: 'Activity',
+          onPressed: () => context.push('${Routes.jobs}/$primaryJobId'),
+        ),
+      ),
+    );
+  }
+
   Future<void> _create(
     BuildContext context,
+    WidgetRef ref,
     PersonSummary person,
     AppLocalizations l10n,
   ) async {
@@ -490,6 +638,12 @@ class PersonDetailScreen extends ConsumerWidget {
       subtitle: personName(l10n, person),
       cropPath: person.avatarCropPath,
       actions: [
+        if (person.kind == 'person')
+          const PeopleMenuAction(
+            'quickTrain',
+            Icons.bolt_rounded,
+            label: 'Train Reface model (1 tap)',
+          ),
         PeopleMenuAction(
           'swap',
           Icons.face_retouching_natural,
@@ -520,6 +674,10 @@ class PersonDetailScreen extends ConsumerWidget {
       ],
     );
     if (!context.mounted || selected == null) return;
+    if (selected == 'quickTrain') {
+      await _quickTrainReface(context, ref, person, l10n);
+      return;
+    }
     final base =
         '${Routes.studioDatasetsNew}?person=$id&name=${Uri.encodeQueryComponent(personName(l10n, person))}';
     final location = switch (selected) {

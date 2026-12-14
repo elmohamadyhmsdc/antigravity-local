@@ -203,4 +203,58 @@ void main() {
       );
     },
   );
+
+  test(
+    'StudioResultFile accepts DFM faceset, trained DFM model, and identity bundle manifests',
+    () {
+      final faceset = StudioResultFile.fromJson({
+        'name': 'dfm_faceset.zip',
+        'size': 5436654,
+        'sha256': 'a' * 64,
+        'mime': 'application/zip',
+        'meta': {'faces_kept': 91, 'faces_rejected': 10, 'glint_filtered': true},
+      });
+      expect(faceset.name, 'dfm_faceset.zip');
+      expect(faceset.mime, 'application/zip');
+      expect(faceset.metadata['faces_kept'], 91);
+
+      final model = StudioResultFile.fromJson({
+        'name': 'model.dfm',
+        'size': 1024 * 1024,
+        'sha256': 'b' * 64,
+        'mime': 'application/octet-stream',
+        'meta': {'architecture': 'amp', 'resolution': 192},
+      });
+      expect(model.name, 'model.dfm');
+      expect(model.mime, 'application/octet-stream');
+
+      final bundle = StudioResultFile.fromJson({
+        'name': 'identity_bundle.json',
+        'size': 4096,
+        'sha256': 'c' * 64,
+        'mime': 'application/json',
+      });
+      expect(bundle.name, 'identity_bundle.json');
+      expect(bundle.mime, 'application/json');
+
+      expect(
+        () => StudioResultFile.fromJson({
+          'name': 'dfm_faceset.zip',
+          'size': 5436654,
+          'sha256': 'a' * 64,
+          'mime': 'application/octet-stream',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => StudioResultFile.fromJson({
+          'name': 'model.dfm',
+          'size': 1024,
+          'sha256': 'b' * 64,
+          'mime': 'application/zip',
+        }),
+        throwsFormatException,
+      );
+    },
+  );
 }

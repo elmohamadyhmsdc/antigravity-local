@@ -188,7 +188,10 @@ class StudioResultFile {
           'result.mp4': 'video/mp4',
           'dataset.zip': 'application/zip',
           'portraits.zip': 'application/zip',
+          'dfm_faceset.zip': 'application/zip',
+          'model.dfm': 'application/octet-stream',
           'lora.safetensors': 'application/octet-stream',
+          'identity_bundle.json': 'application/json',
           'reface_poses.json': 'application/json',
         }.entries.any((entry) => entry.key == name && entry.value == mime) ||
         size <= 0 ||

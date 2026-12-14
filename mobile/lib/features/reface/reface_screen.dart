@@ -45,6 +45,7 @@ class RefaceScreen extends ConsumerStatefulWidget {
     this.targetMediaId,
     this.targetDetectionId,
     this.initialDfmId,
+    this.initialLoraId,
   });
   final int? personId;
   final int? faceId;
@@ -52,6 +53,7 @@ class RefaceScreen extends ConsumerStatefulWidget {
   final int? targetMediaId;
   final int? targetDetectionId;
   final String? initialDfmId;
+  final String? initialLoraId;
   @override
   ConsumerState<RefaceScreen> createState() => _RefaceScreenState();
 }
@@ -71,8 +73,11 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   int? _person;
   String? _personName;
   int? _identitySet;
-  late var _identityMode = widget.initialDfmId == null ? 'photos' : 'dfm';
-  late var _manualIdentity = widget.initialDfmId != null;
+  late var _identityMode = widget.initialDfmId != null
+      ? 'dfm'
+      : (widget.initialLoraId != null ? 'photo_lora' : 'photos');
+  late var _manualIdentity =
+      widget.initialDfmId != null || widget.initialLoraId != null;
   var _showIdentityChoices = false;
   var _qualityProfile = 'balanced';
   String? _dfm;
@@ -83,7 +88,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   bool _use3dGeometry = false;
   double _identityBoost = .5;
   bool _identityBoostTouched = false;
-  String? _selectedLoraId;
+  late String? _selectedLoraId = widget.initialLoraId;
   double _loraStrength = 0.62;
   double _loraWeight = 0.85;
   bool _loraHybridSwap = true;

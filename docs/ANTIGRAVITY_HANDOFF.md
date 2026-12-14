@@ -1,5 +1,15 @@
 # Antigravity handoff — 2026-10-19
 
+## Fix: `Invalid Studio result manifest` on `build_dfm_faceset` / `train_dfm` / `build_identity` — 2026-12-14
+
+- **User report:** Screenshot of `Job details` for `Build DFM faceset` showing `Failed` at `100% Curating DFM faceset` with `ApiException(bad_response): The PC sent something this app does not understand: Invalid Studio result manifest`.
+- **Root cause:** The PC backend (`the app/mobile_api/studio_jobs.py` & `routes_jobs.py`) produces and serves 9 Studio result files, including `dfm_faceset.zip` (`application/zip`), `model.dfm` (`application/octet-stream`), and `identity_bundle.json` (`application/json`), and `ArtifactStore.stage()` (`mobile/lib/domain/jobs/artifact_store.dart`) already handles all three. However, `StudioResultFile.fromJson` in `mobile/lib/data/api/dtos/jobs.dart` had an older 6-entry allowlist missing those three files, so when the PC job completed at 100% (verified on disk in `the app/mobile_workspace/jobs/studio_3c0969ae03874fd68449d89382abfb96/manifest.json` with 91 faces kept), `HttpMobileApi.studioResult()` threw `FormatException('Invalid Studio result manifest')` and `JobTracker` marked the job `failed`.
+- **Changes made (uncommitted on `main`; Drift schema stays v25; PC backend & OpenAPI untouched; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, live server, and phone/APK untouched):**
+  - `mobile/lib/data/api/dtos/jobs.dart`: added `'dfm_faceset.zip': 'application/zip'`, `'model.dfm': 'application/octet-stream'`, and `'identity_bundle.json': 'application/json'` to `StudioResultFile.fromJson`'s allowed `(name, mime)` map.
+  - `mobile/test/data/operation_contracts_test.dart`: added regression test verifying `StudioResultFile.fromJson` accepts `dfm_faceset.zip`, `model.dfm`, and `identity_bundle.json` with their expected MIME types and rejects mismatched MIME types.
+- **Verification / State:** Source-checked only; `flutter analyze`, `flutter test`, and APK build commands were **NOT** executed in this session under the standing terminal policy (`project-context.md`) and were provided to the user. All previously recorded baseline states (including the 7 existing Restyle CPU test failures in `test_undress.py`, 2 pre-existing `scan_engine_test.dart` timing failures, and SDXL FP16 offline loading only) remain untouched.
+- **Remaining work:** User to run the provided `flutter analyze` and `flutter test` commands, rebuild & install the release APK (`flutter build apk --release`), and tap **Retry** on the `Build DFM faceset` job (PC backend does not need restarting).
+
 ## Universal Scan Visibility, Notification Progress & Cancel Action Everywhere — 2026-12-14
 
 - **User request:** Every scan running on the mobile app must clearly show what it is doing, appear in the Android foreground notification, and be cancellable (from both the notification and the app UI).

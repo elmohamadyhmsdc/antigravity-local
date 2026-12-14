@@ -10,6 +10,7 @@ import 'data/repositories/studio_repository.dart';
 import 'data/repositories/lora_repository.dart';
 import 'data/repositories/dfm_repository.dart';
 import 'data/repositories/identity_repository.dart';
+import 'domain/jobs/auto_train_coordinator.dart';
 import 'domain/jobs/job_tracker.dart';
 import 'domain/scan/scan_state.dart';
 import 'library_providers.dart';
@@ -37,14 +38,34 @@ final studioKeepAliveProvider = Provider<ScanKeepAlive>(
     channelDescription: 'Uploads and private results',
   ),
 );
+final autoTrainCoordinatorProvider = Provider<AutoTrainCoordinator>(
+  (ref) => AutoTrainCoordinator(
+    db: ref.watch(databaseProvider),
+    files: ref.watch(fileStoreProvider),
+    studio: ref.watch(studioRepositoryProvider),
+    lora: ref.watch(loraRepositoryProvider),
+  ),
+);
 final jobTrackerProvider = Provider<JobTracker>((ref) {
-  final tracker = JobTracker(
+  late final JobTracker tracker;
+  tracker = JobTracker(
     repository: ref.watch(studioRepositoryProvider),
     api: () => ref.read(studioApiProvider),
     keepAlive: ref.watch(studioKeepAliveProvider),
-    onCompleted: (id) {
+    onCompleted: (id) async {
+      try {
+        final chained = await ref
+            .read(autoTrainCoordinatorProvider)
+            .handleCompletedJob(id);
+        if (chained != null) {
+          tracker.start();
+          return;
+        }
+      } on Object {
+        // The prepared faceset/dataset is already saved locally; do not block ACK.
+      }
       final l10n = lookupAppLocalizations(const Locale('en'));
-      return StudioNotifications.completed(
+      await StudioNotifications.completed(
         id,
         title: l10n.privateResults,
         body: l10n.studioResultReady,
