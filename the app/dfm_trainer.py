@@ -1020,8 +1020,18 @@ def _dfl_subprocess_env(env: DflEnvironment, temp_dir: Path) -> Dict[str, str]:
     ]
     sub_env["PATH"] = os.pathsep.join(extra_paths + [sub_env.get("PATH", "")])
     sub_env.pop("PYTHONHOME", None)
-    sub_env.pop("PYTHONPATH", None)
     temp_dir.mkdir(parents=True, exist_ok=True)
+    site_dir = temp_dir / "_dfl_site"
+    site_dir.mkdir(parents=True, exist_ok=True)
+    # Cap multiprocessing.cpu_count() to 2 inside DeepFaceLab so Windows does not
+    # exhaust virtual commit / paging file spawning 15-20 concurrent OpenCV/SciPy workers.
+    (site_dir / "sitecustomize.py").write_text(
+        "import multiprocessing as _mp\n"
+        "_orig_cpu_count = _mp.cpu_count\n"
+        "_mp.cpu_count = lambda: min(2, _orig_cpu_count())\n",
+        encoding="utf-8",
+    )
+    sub_env["PYTHONPATH"] = str(site_dir)
     sub_env["TMP"] = str(temp_dir)
     sub_env["TEMP"] = str(temp_dir)
     sub_env["PYTHONUNBUFFERED"] = "1"

@@ -174,4 +174,92 @@ void main() {
     },
     session: testSession,
   );
+
+  appTest(
+    'DfmTrainScreen lets user review, remove with undo, and build faceset from edited photos',
+    (tester, env) async {
+      env.api.capabilities_ = dfmCaps(dfmTrain: true);
+      final personId = await seedPerson(env.db, name: 'Mona');
+      final m1 = await seedMedia(env.db, asset: 'asset-1', modifiedAt: 1000);
+      final m2 = await seedMedia(env.db, asset: 'asset-2', modifiedAt: 2000);
+      env.library.bytes['asset-1'] = tinyPng;
+      env.library.bytes['asset-2'] = tinyPng;
+      await seedFace(env.db, mediaId: m1, personId: personId, seed: 10);
+      await seedFace(env.db, mediaId: m2, personId: personId, seed: 20);
+
+      await env.pump(
+        tester,
+        extra: [
+          initialLocationProvider.overrideWithValue(
+            '/studio/reface/train-dfm?personId=$personId',
+          ),
+          studioApiProvider.overrideWithValue(FakeStudioApi()),
+          jobTrackerProvider.overrideWith((ref) {
+            final tracker = JobTracker(
+              repository: ref.read(studioRepositoryProvider),
+              api: () => null,
+              keepAlive: const NoKeepAlive(),
+            );
+            ref.onDispose(tracker.dispose);
+            return tracker;
+          }),
+        ],
+      );
+
+      expect(find.byKey(const Key('dfm-selected-count')), findsOneWidget);
+      expect(find.text('2 training photos · Auto-picked'), findsOneWidget);
+
+      // Open training data review screen
+      await tester.tap(find.byKey(const Key('dfm-review-photos')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 / 128 photos · Auto-picked'), findsOneWidget);
+
+      // Remove one photo -> count drops to 1
+      await tester.tap(find.byIcon(Icons.close).first);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 128 photos · Edited'), findsOneWidget);
+
+      // Undo restores it back to 2
+      await tester.tap(find.byKey(const Key('dfm-review-undo')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 128 photos · Edited'), findsOneWidget);
+
+      // Remove one again and confirm selection
+      await tester.tap(find.byIcon(Icons.close).first);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 128 photos · Edited'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('dfm-review-done')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 training photo · Edited'), findsOneWidget);
+
+      // Build faceset uses the edited 1-photo selection
+      final buildBtn = find.byKey(const Key('dfm-build-faceset'));
+      await tester.scrollUntilVisible(
+        buildBtn,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(buildBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(buildBtn);
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+        if ((await env.db.select(env.db.jobs).get()).isNotEmpty) break;
+      }
+
+      final jobs = await env.db.select(env.db.jobs).get();
+      expect(jobs, hasLength(1));
+      expect(jobs.single.type, 'build_dfm_faceset');
+      final req = jsonDecode(jobs.single.requestJson) as Map<String, dynamic>;
+      final inputs = req['inputs'] as Map<String, dynamic>;
+      expect((inputs['images'] as List).length, 1);
+    },
+    session: testSession,
+  );
 }

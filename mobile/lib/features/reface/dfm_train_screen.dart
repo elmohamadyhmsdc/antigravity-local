@@ -28,6 +28,7 @@ import '../settings/background_screen.dart';
 import '../shared/person_picker.dart';
 import '../shared/screen_layout.dart';
 import '../studio/studio_helpers.dart';
+import 'dfm_faceset_review_screen.dart';
 import 'reface_media.dart';
 
 /// Builds a faceset from a person's gallery faces and trains a reusable `.dfm` video model.
@@ -45,6 +46,8 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
   String? _personName;
   List<FaceRow> _faces = const [];
   int _glintFaceCount = 0;
+  List<CurationCandidate> _autoPickedFaces = const [];
+  DfmFacesetSelection _selection = const DfmFacesetSelection();
 
   String _architecture = 'amp';
   int _resolution = 192;
@@ -97,6 +100,13 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
           'DFM training is available for people only.',
         );
       }
+      final candidates = await ref
+          .read(curationQueriesProvider)
+          .loadCandidatesForPerson(id);
+      final curated = const AutoDatasetCurator(
+        mode: CurationDatasetMode.faceOnly,
+        targetFaceOnlyCount: 96,
+      ).curate(candidates);
       if (!mounted) return;
       final glintCount = faces
           .where(
@@ -108,6 +118,10 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
         _personName = person.name ?? 'Person $id';
         _faces = faces;
         _glintFaceCount = glintCount;
+        _autoPickedFaces = List<CurationCandidate>.unmodifiable(curated.faces);
+        _selection = DfmFacesetSelection(
+          candidates: List<CurationCandidate>.unmodifiable(curated.faces),
+        );
         _error = null;
         if (_nameController.text.trim().isEmpty) {
           _nameController.text = _defaultModelName(_personName);
@@ -187,6 +201,24 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
     return encodeVector(mean);
   }
 
+  Future<void> _reviewTrainingPhotos() async {
+    final personId = _personId;
+    if (personId == null || _busy) return;
+    final updated = await Navigator.of(context).push<DfmFacesetSelection>(
+      MaterialPageRoute(
+        builder: (_) => DfmFacesetReviewScreen(
+          personId: personId,
+          personName: _personName ?? 'Person $personId',
+          initialSelection: _selection,
+          autoPicked: _autoPickedFaces,
+        ),
+      ),
+    );
+    if (updated != null && mounted) {
+      setState(() => _selection = updated);
+    }
+  }
+
   Future<void> _buildFaceset(Capabilities caps) async {
     final personId = _personId;
     if (personId == null || _busy) return;
@@ -199,21 +231,26 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
       final anchorV1 = datasetIdentityAnchor(_faces, caps.embeddingModelId);
       final anchorV2 = _glintAnchor(_faces);
 
-      final candidates = await ref
-          .read(curationQueriesProvider)
-          .loadCandidatesForPerson(personId);
-      final curated = const AutoDatasetCurator(
-        mode: CurationDatasetMode.faceOnly,
-        targetFaceOnlyCount: 96,
-      ).curate(candidates);
+      final selectedCandidates = _selection.customized || !_selection.isEmpty
+          ? _selection.candidates
+          : const AutoDatasetCurator(
+                  mode: CurationDatasetMode.faceOnly,
+                  targetFaceOnlyCount: 96,
+                )
+                .curate(
+                  await ref
+                      .read(curationQueriesProvider)
+                      .loadCandidatesForPerson(personId),
+                )
+                .faces;
 
       final files = <File>[];
       final mediaLib = ref.read(mediaLibraryProvider);
       final source = ref.read(cropSourceProvider);
       var openedSource = false;
       try {
-        for (final c in curated.faces) {
-          if (files.length >= 96) break;
+        for (final c in selectedCandidates) {
+          if (files.length >= kDfmMaxFacesetImages) break;
           if (c.refId != null) {
             openedSource = true;
             final view = await readTrainingView(source, c);
@@ -225,7 +262,7 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
             }
           }
           File? original;
-          if (mediaLib is OriginalMediaLibrary) {
+          if (!c.isVideo && mediaLib is OriginalMediaLibrary) {
             original = await (mediaLib as OriginalMediaLibrary).originalFile(
               c.assetId,
             );
@@ -245,7 +282,14 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
         if (openedSource) await source.close();
       }
 
-      if (files.isEmpty) {
+      for (final extra in _selection.extraFiles) {
+        if (files.length >= kDfmMaxFacesetImages) break;
+        if (await extra.exists() && await extra.length() > 0) {
+          files.add(extra);
+        }
+      }
+
+      if (files.isEmpty && !_selection.customized) {
         final store = ref.read(fileStoreProvider);
         for (final face in _faces.take(96)) {
           final path = face.cropPath;
@@ -271,6 +315,9 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
         RegExp(r'\s+'),
         '_',
       );
+      final maxFaces = math
+          .max(96, files.length)
+          .clamp(8, kDfmMaxFacesetImages);
       final jobId = await ref
           .read(studioRepositoryProvider)
           .enqueueBuildDfmFaceset(
@@ -280,7 +327,7 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
               'anchor_embedding_v2': ?anchorV2,
               if (label.isNotEmpty)
                 'label': label.length > 64 ? label.substring(0, 64) : label,
-              'max_faces': 96,
+              'max_faces': maxFaces,
             },
             images: files,
             personId: personId,
@@ -337,7 +384,9 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
         resolution: _resolution,
         targetIterations: _iterations,
         targetVideo: _architecture == 'saehd' ? _targetVideo : null,
-        existingFaceset: selectedFaceset,
+        existingFaceset: _selection.customized ? null : selectedFaceset,
+        customCandidates: _selection.customized ? _selection.candidates : null,
+        extraFiles: _selection.customized ? _selection.extraFiles : const [],
       );
       if (!mounted) return;
       if (res.reusedFaceset) {
@@ -526,6 +575,70 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_selection.totalCount} training ${_selection.totalCount == 1 ? 'photo' : 'photos'}${_selection.customized ? ' · Edited' : ' · Auto-picked'}',
+                          key: const Key('dfm-selected-count'),
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_selection.candidates.isNotEmpty ||
+                      _selection.extraFiles.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 60,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: math.min(8, _selection.totalCount),
+                        separatorBuilder: (_, _) => const SizedBox(width: 6),
+                        itemBuilder: (context, index) {
+                          if (index < _selection.candidates.length) {
+                            return ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: 60,
+                                height: 60,
+                                child: DfmAssetThumbnail(
+                                  assetId:
+                                      _selection.candidates[index].assetId,
+                                  size: 128,
+                                ),
+                              ),
+                            );
+                          }
+                          final fileIdx = index - _selection.candidates.length;
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: SizedBox(
+                              width: 60,
+                              height: 60,
+                              child: PreviewImage.file(
+                                _selection.extraFiles[fileIdx],
+                                fit: BoxFit.cover,
+                                cacheWidth: 128,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const Key('dfm-review-photos'),
+                    onPressed: _busy ? null : _reviewTrainingPhotos,
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: Text(
+                      _selection.customized
+                          ? 'Edit training photos (${_selection.totalCount})'
+                          : 'Review & edit training photos',
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -678,13 +791,15 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
                           caps == null ||
                           !caps.engines.dfmTrain ||
                           personId == null ||
-                          (_faces.isEmpty && selectedFaceset == null) ||
+                          (_selection.customized
+                              ? _selection.isEmpty
+                              : (_faces.isEmpty && selectedFaceset == null)) ||
                           (_architecture == 'saehd' && _targetVideo == null)
                       ? null
                       : () => _buildAndTrain(caps, selectedFaceset),
                   icon: const Icon(Icons.bolt_rounded),
                   label: Text(
-                    selectedFaceset != null
+                    selectedFaceset != null && !_selection.customized
                         ? l10n.dfmStartTraining
                         : 'Build faceset & train .dfm (1 tap)',
                   ),
@@ -696,7 +811,9 @@ class _DfmTrainScreenState extends ConsumerState<DfmTrainScreen> {
                       _busy ||
                           caps == null ||
                           personId == null ||
-                          _faces.isEmpty
+                          (_selection.customized
+                              ? _selection.isEmpty
+                              : _faces.isEmpty)
                       ? null
                       : () => _buildFaceset(caps),
                   icon: const Icon(Icons.collections_bookmark_outlined),

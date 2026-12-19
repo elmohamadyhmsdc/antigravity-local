@@ -1,19 +1,34 @@
 # Antigravity handoff — 2026-10-19
 
-## Fix: DeepFaceLab AMP Training Stuck at 8% (`numpy._core` Pickle Incompatibility) — 2026-12-14
+## Feature: Review, Edit & Add Training Photos for Video Model (`.dfm`) Faceset — 2026-12-19
+
+- **User request:** Allow inspecting the auto-curated training photos for Video Model (`.dfm`) training, removing unwanted photos, and adding additional photos before building the faceset and training.
+- **Changes made (uncommitted on `main`; Drift schema stays v25; PC backend & OpenAPI untouched — `build_dfm_faceset` already accepts 1–128 images and `max_faces` 8..128; `the app/data/`, `the app/mobile_workspace/`, `the app/models/`, live server, and phone/APK untouched):**
+  - `mobile/lib/features/reface/dfm_faceset_review_screen.dart` (new): added `DfmFacesetSelection`, `DfmAssetThumbnail`, `DfmFacesetReviewScreen` (3-column grid preview of auto-picked faces, 1-tap remove with Undo snackbar, `Reset` to auto-pick, `Add from person` photo picker sheet, and `All gallery` `MediaPicker` photo picker up to 128 images), guarding against uploading raw video files.
+  - `mobile/lib/features/reface/dfm_train_screen.dart`: pre-loads `AutoDatasetCurator(mode: faceOnly, targetFaceOnlyCount: 96)` when a person is selected, renders an inline thumbnail strip + count + **`Review & edit training photos`** button (`Key('dfm-review-photos')`) inside Section 1, uses the edited selection (up to 128 images, passing `max_faces = max(96, files.length).clamp(8, 128)`) in `_buildFaceset`, and prevents `_buildAndTrain` from silently reusing an old faceset when the user edited the selection.
+  - `mobile/lib/domain/jobs/quick_reface_train.dart`: extended `QuickRefaceTrainService.buildAndTrainDfm(...)` with optional `customCandidates` and `extraFiles` so 1-tap `Build faceset & train .dfm` honors user-edited photos and skips reusing an older faceset when customized.
+  - `mobile/test/features/dfm_train_screen_test.dart`: added widget test verifying auto-picked count display, opening `DfmFacesetReviewScreen`, removing a photo with Undo, confirming the edited selection, and queueing `build_dfm_faceset` with the exact edited photo count.
+- **Verification / State:** Source-checked only; `flutter analyze`, `flutter test`, and `flutter build apk --release` were **NOT** executed in this session under the standing terminal policy (`project-context.md`) and were provided to the user. All previously recorded baseline states (including the 7 existing Restyle CPU test failures in `test_undress.py`, 2 pre-existing `scan_engine_test.dart` timing failures, and SDXL FP16 offline loading only) remain untouched.
+- **Remaining work:** User to run `flutter analyze`, `flutter test test/features/dfm_train_screen_test.dart`, and rebuild/install the Android APK (`flutter build apk --release`).
+
+## Fix: DeepFaceLab AMP Training Stuck at 8% (`numpy._core` Pickle + Windows Pagefile Worker Exhaustion) — 2026-12-14
 
 - **User report:** Live `train_dfm` (AMP) job stuck at `8%` (`Starting AMP training`) with 0% GPU and 0% CPU.
-- **Root cause:** `the app/dfm_trainer.py` (`_encode_dfl_jpeg`) pickled DFL APP15 face metadata (`landmarks` `ndarray`) using Python 3.12 + **NumPy 2.x**, which writes `numpy._core.multiarray` into pickle protocol 2. DeepFaceLab (`python-3.6.8` + **NumPy 1.x**) failed every `DFLJPG.load()` with `ModuleNotFoundError: No module named 'numpy._core'`, leaving `SampleGeneratorFace` with 0 valid faces so `Trainer.py`'s `trainerThread` threw an error without setting `e.set()` and the main thread hung forever on `e.wait()`.
+- **Root causes (2 sequential issues found via `faulthandler` + live RTX 4050 diagnosis):**
+  1. `the app/dfm_trainer.py` (`_encode_dfl_jpeg`) pickled DFL APP15 face metadata (`landmarks` `ndarray`) using Python 3.12 + **NumPy 2.x**, writing `numpy._core.multiarray` into pickle protocol 2. DeepFaceLab (`python-3.6.8` + **NumPy 1.x**) failed every `DFLJPG.load()` with `ModuleNotFoundError: No module named 'numpy._core'`.
+  2. Once JPEGs loaded cleanly (89/89 src & 89/89 dst), `Model_AMP` spawned `~15–20` concurrent `SubprocessGenerator` worker processes based on `multiprocessing.cpu_count()`, causing Windows to fail worker imports with `ImportError: DLL load failed: The paging file is too small for this operation to complete.` and leaving `SubprocessGenerator.__next__` blocked forever on `queue.get()`.
 - **Changes made (uncommitted on `main`; mobile APK & OpenAPI untouched):**
   - `the app/dfm_trainer.py`:
     - Added `_pickle_dumps_numpy1_compat()` rewriting `numpy._core` → `numpy.core` in protocol-2 pickles for `_encode_dfl_jpeg`.
     - Added `_repair_dfl_jpeg_numpy_pickle()` and invoked it on `src_dir` and `dst_dir` before launching DeepFaceLab so even already-built faceset zips on the phone are repaired automatically before training.
-    - Set `PYTHONUNBUFFERED=1` in `_dfl_subprocess_env()` and added fatal `Error:` line detection in `run_dfm_training()` so DeepFaceLab exceptions abort cleanly with a readable `RuntimeError` instead of hanging forever on `e.wait()`.
+    - Updated `_dfl_subprocess_env()` to write a per-job `_dfl_site/sitecustomize.py` (passed via `PYTHONPATH`) that caps `multiprocessing.cpu_count()` to `2` inside DeepFaceLab, preventing Windows commit/pagefile exhaustion while keeping RTX 4050 training at full speed.
+    - Set `PYTHONUNBUFFERED=1` in `_dfl_subprocess_env()` and added fatal `Error:` line detection in `run_dfm_training()`.
   - `the app/test_dfm_training.py`: added assertions verifying freshly encoded DFL JPEGs contain no `numpy._core` bytes and `_repair_dfl_jpeg_numpy_pickle` repairs legacy NumPy 2.x APP15 JPEGs cleanly.
 - **Verification actually run (2026-12-14, authorized in active session):**
-  - Direct verification with DeepFaceLab's `python-3.6.8` (`DFLIMG.load`): both freshly encoded and repaired JPEGs returned `has_data: True`, `face_type: whole_face`, `lm_shape: (68, 2)` with zero errors.
+  - Direct verification with DeepFaceLab's `python-3.6.8` (`DFLIMG.load`): both freshly encoded and repaired JPEGs returned `has_data: True`, `face_type: whole_face`, `lm_shape: (68, 2)` with zero errors; `SampleLoader.load` loaded 89/89 src in 0.2s.
+  - **Live RTX 4050 AMP training test** (`diag5_amp_192`, 60s): passed model init, sample loading, yaw sorting, and reached **iteration `#000059` at `358 ms/iter`** with all AMP model weights saved (`data.dat`, `encoder.npy`, `decoder.npy`, `inter_src.npy`, `inter_dst.npy`, `src_dst_opt.npy`) and `0` bytes on stderr.
   - `unittest -v test_dfm_training` (`the app\venv\Scripts\python.exe`): **8/8 passed** (`OK`).
-- **Server state / remaining work:** The previously launched PC Mobile API server + stuck DFL subprocess (PID `25628`) were intentionally left untouched. User to stop the stuck DFL process / restart the PC Mobile API server to pick up the `dfm_trainer.py` fix, then retry `train_dfm` from the phone (no APK rebuild needed).
+- **Server state / remaining work:** The previously running PC Mobile API server + stuck DFL subprocess (PID `13656`) were intentionally left untouched. User to restart the PC Mobile API server (stopping PID `13656` if still present) to pick up the `dfm_trainer.py` worker-cap fix, then retry `train_dfm` from the phone (no APK rebuild needed).
 
 ## One-Tap Reface Model Training (DFM + Face LoRA Auto-Chain), Direct Model Pre-Selection & DFM Manifest Fix — 2026-12-14
 

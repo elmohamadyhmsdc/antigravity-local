@@ -112,7 +112,8 @@ class QuickRefaceTrainService {
   }
 
   /// One-tap Video Model (.dfm): reuses [existingFaceset] if available and valid
-  /// on disk, otherwise builds a faceset and auto-chains `train_dfm`.
+  /// on disk (unless [customCandidates] or [extraFiles] are supplied), otherwise
+  /// builds a faceset and auto-chains `train_dfm`.
   Future<({String jobId, bool reusedFaceset})> buildAndTrainDfm({
     required Capabilities caps,
     required int personId,
@@ -123,6 +124,8 @@ class QuickRefaceTrainService {
     int targetIterations = 50000,
     File? targetVideo,
     DfmFacesetRecord? existingFaceset,
+    List<CurationCandidate>? customCandidates,
+    List<File> extraFiles = const [],
   }) async {
     if (!caps.engines.dfmTrain) {
       throw const FormatException('DeepFaceLab training is unavailable on this PC.');
@@ -145,9 +148,11 @@ class QuickRefaceTrainService {
       );
     }
 
+    final hasCustomSelection =
+        customCandidates != null || extraFiles.isNotEmpty;
     final fileStore = ref.read(fileStoreProvider);
-    DfmFacesetRecord? reusable = existingFaceset;
-    if (reusable == null) {
+    DfmFacesetRecord? reusable = hasCustomSelection ? null : existingFaceset;
+    if (!hasCustomSelection && reusable == null) {
       final saved = await ref
           .read(dfmRepositoryProvider)
           .watchFacesetsForPerson(personId)
@@ -198,21 +203,27 @@ class QuickRefaceTrainService {
       final anchorV1 = datasetIdentityAnchor(faces, caps.embeddingModelId);
       final anchorV2 = glintAnchor(faces);
 
-      final candidates = await ref
-          .read(curationQueriesProvider)
-          .loadCandidatesForPerson(personId);
-      final curated = const AutoDatasetCurator(
-        mode: CurationDatasetMode.faceOnly,
-        targetFaceOnlyCount: 96,
-      ).curate(candidates);
+      final selectedCandidates =
+          customCandidates ??
+          const AutoDatasetCurator(
+            mode: CurationDatasetMode.faceOnly,
+            targetFaceOnlyCount: 96,
+          )
+              .curate(
+                await ref
+                    .read(curationQueriesProvider)
+                    .loadCandidatesForPerson(personId),
+              )
+              .faces;
 
+      const maxImages = 128;
       final files = <File>[];
       final mediaLib = ref.read(mediaLibraryProvider);
       final source = ref.read(cropSourceProvider);
       var openedSource = false;
       try {
-        for (final c in curated.faces) {
-          if (files.length >= 96) break;
+        for (final c in selectedCandidates) {
+          if (files.length >= maxImages) break;
           if (c.refId != null) {
             openedSource = true;
             final view = await readTrainingView(source, c);
@@ -224,7 +235,7 @@ class QuickRefaceTrainService {
             }
           }
           File? original;
-          if (mediaLib is OriginalMediaLibrary) {
+          if (!c.isVideo && mediaLib is OriginalMediaLibrary) {
             original = await (mediaLib as OriginalMediaLibrary).originalFile(
               c.assetId,
             );
@@ -244,7 +255,14 @@ class QuickRefaceTrainService {
         if (openedSource) await source.close();
       }
 
-      if (files.isEmpty) {
+      for (final extra in extraFiles) {
+        if (files.length >= maxImages) break;
+        if (await extra.exists() && await extra.length() > 0) {
+          files.add(extra);
+        }
+      }
+
+      if (files.isEmpty && !hasCustomSelection) {
         for (final face in faces.take(96)) {
           final path = face.cropPath;
           if (path == null) continue;
@@ -262,6 +280,7 @@ class QuickRefaceTrainService {
       }
 
       final label = personName.trim().replaceAll(RegExp(r'\s+'), '_');
+      final maxFaces = math.max(96, files.length).clamp(8, maxImages);
       final prepJobId = await ref
           .read(studioRepositoryProvider)
           .enqueueBuildDfmFaceset(
@@ -271,7 +290,7 @@ class QuickRefaceTrainService {
               'anchor_embedding_v2': ?anchorV2,
               if (label.isNotEmpty)
                 'label': label.length > 64 ? label.substring(0, 64) : label,
-              'max_faces': 96,
+              'max_faces': maxFaces,
             },
             images: files,
             personId: personId,
