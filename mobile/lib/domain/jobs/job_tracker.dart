@@ -168,7 +168,10 @@ class JobTracker {
         await _upload(job.id, client, file, input.key, (fraction) async {
           await repository.update(
             job.id,
-            JobsCompanion(progress: Value((index + fraction) / inputs.length)),
+            JobsCompanion(
+              progress: Value((index + fraction) / inputs.length),
+              error: const Value(null),
+            ),
           );
         });
         index++;
@@ -183,6 +186,7 @@ class JobTracker {
           remoteId: Value(remote.id),
           status: Value(remote.status),
           progress: Value(remote.progress),
+          error: const Value(null),
         ),
       );
       job = (await repository.job(job.id))!;
@@ -379,14 +383,33 @@ class JobTracker {
     final input = await file.open();
     try {
       var stalled = 0;
+      var retries = 0;
       while (!head.exists && offset < total) {
         _check(id);
         await input.setPosition(offset);
-        final bytes = await input.read(min(4 * 1024 * 1024, total - offset));
+        final bytes = await input.read(min(1024 * 1024, total - offset));
         if (bytes.isEmpty) {
           throw const FormatException('Input changed during upload.');
         }
-        final next = await client.uploadChunk(hash, bytes, offset, total);
+        final int next;
+        try {
+          next = await client.uploadChunk(hash, bytes, offset, total);
+          retries = 0;
+        } on ApiException catch (e) {
+          if (!e.retryable || ++retries > 3) rethrow;
+          await Future<void>.delayed(Duration(milliseconds: 500 * retries));
+          _check(id);
+          final refreshed = await client.blobOffset(hash);
+          if (refreshed.exists && refreshed.offset == total) {
+            await progress(1.0);
+            break;
+          }
+          if (refreshed.offset >= 0 && refreshed.offset <= total) {
+            offset = refreshed.offset;
+            await progress(offset / total);
+          }
+          continue;
+        }
         if (next < 0 || next > total || (next == offset && ++stalled > 3)) {
           throw const FormatException('Upload is not advancing.');
         }

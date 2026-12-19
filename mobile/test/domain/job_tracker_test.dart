@@ -25,6 +25,8 @@ class FakeStudioApi extends FakeMobileApi implements StudioApi {
   int offset = 0;
   bool losePost = false, corrupt = false, loseAck = false;
   int creates = 0, deletes = 0;
+  int failUploadTimes = 0;
+  int uploadAttempts = 0;
   String status = 'completed';
   final requests = <String, String>{};
   Future<void> Function()? beforeDelete;
@@ -40,14 +42,22 @@ class FakeStudioApi extends FakeMobileApi implements StudioApi {
   });
   @override
   Future<({bool exists, int offset})> blobOffset(String sha256) async =>
-      (exists: offset > 0, offset: offset);
+      (exists: offset > 0 && failUploadTimes == 0, offset: offset);
   @override
   Future<int> uploadChunk(
     String sha256,
     Uint8List bytes,
     int start,
     int total,
-  ) async => offset = total;
+  ) async {
+    uploadAttempts++;
+    if (failUploadTimes > 0) {
+      failUploadTimes--;
+      offset = start + (bytes.length ~/ 2);
+      throw ApiException.network('Network is unreachable');
+    }
+    return offset = total;
+  }
   @override
   Future<StudioJobStatus> createStudioJob(Map<String, dynamic> request) async {
     creates++;
@@ -393,6 +403,17 @@ void main() {
     ]) {
       expect(() => files.resolve(path), throwsFormatException);
     }
+  });
+
+  test('transient upload network error auto-resumes from server offset and clears error', () async {
+    final id = await enqueue();
+    api.failUploadTimes = 2;
+    await tracker.synchronizeOnce();
+    final job = (await repository.job(id))!;
+    expect(api.uploadAttempts, 3);
+    expect(job.status, 'completed');
+    expect(job.error, isNull);
+    expect(job.acknowledged, isTrue);
   });
 
   test('idle synchronizeOnce does not repeatedly call keepAlive.stop', () async {

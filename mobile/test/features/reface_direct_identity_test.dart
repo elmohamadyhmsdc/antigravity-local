@@ -402,7 +402,7 @@ void main() {
       final request = jsonDecode(job.requestJson) as Map;
       final params = request['params'] as Map;
       expect(request['type'], 'reface_video');
-      expect(params['quality_profile'], 'balanced');
+      expect(params['quality_profile'], 'detail');
       expect(params.containsKey('identity_boost'), isTrue);
       expect(params['use_parser'], isTrue);
       expect(params['target_faces'], isNull);

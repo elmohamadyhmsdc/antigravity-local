@@ -79,7 +79,7 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
   late var _manualIdentity =
       widget.initialDfmId != null || widget.initialLoraId != null;
   var _showIdentityChoices = false;
-  var _qualityProfile = 'balanced';
+  var _qualityProfile = 'detail';
   String? _dfm;
   var _restorer = 'auto';
   var _preset = 'natural';
@@ -515,6 +515,41 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
       _preset = 'natural';
       _parser = _qualityProfile != 'fast';
     });
+  }
+
+  void _applyAutoBestQuality() {
+    setState(() {
+      _manualIdentity = false;
+      _qualityProfile = 'detail';
+      _restorer = 'auto';
+      _preset = 'natural';
+      _parser = true;
+      _occluder = true;
+      _loraHybridSwap = true;
+      _colorTransfer = 'mkl';
+    });
+  }
+
+  bool get _isAutoBestQuality =>
+      !_manualIdentity &&
+      _qualityProfile == 'detail' &&
+      _restorer == 'auto' &&
+      _preset == 'natural' &&
+      _parser &&
+      _occluder &&
+      _loraHybridSwap &&
+      _colorTransfer == 'mkl';
+
+  String _autoQualityReason() {
+    if (_identityMode == 'photo_lora') {
+      return 'Using trained Photo LoRA + Hybrid Swap + Occlusion protection';
+    }
+    if (_identityMode == 'dfm') {
+      return 'Using trained Video Model (.dfm) + Occlusion protection';
+    }
+    return _video == null
+        ? 'Using Most detail + Multi-angle face match + Occlusion protection'
+        : 'Using Most detail + Smooth video color match + Occlusion protection';
   }
 
   void _chooseQualityProfile(String value) {
@@ -1979,6 +2014,31 @@ class _RefaceScreenState extends ConsumerState<RefaceScreen> {
                     children: [
                       if (available.isEmpty)
                         Text(l10n.refaceUnifiedUnavailable),
+                      if (available.isNotEmpty) ...[
+                        Card(
+                          key: const Key('reface-auto-summary'),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.auto_awesome_rounded,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            title: Text(
+                              _isAutoBestQuality
+                                  ? 'Auto best quality is active'
+                                  : 'Custom quality settings',
+                            ),
+                            subtitle: Text(_autoQualityReason()),
+                            trailing: _isAutoBestQuality
+                                ? const Icon(Icons.check_circle_outline)
+                                : TextButton(
+                                    key: const Key('reface-reset-auto-best'),
+                                    onPressed: _applyAutoBestQuality,
+                                    child: const Text('Use best'),
+                                  ),
+                          ),
+                        ),
+                      ],
                       if (_identityMode != 'photo_lora' &&
                           _identityMode != 'dfm')
                         _QualityPresets(

@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 from .errors import ApiError, bad_request
 
 SHA_PATTERN = r"^[0-9a-f]{64}$"
-BODY_IDLE_SECONDS = 30.0  # no body bytes for this long = the sender is gone
+BODY_IDLE_SECONDS = 12.0  # no body bytes for this long = the sender is gone; release lock fast for retries
 _RANGE_RE = re.compile(r"^bytes (\d+)-(\d+)/(\d+)$")
 
 

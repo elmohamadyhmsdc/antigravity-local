@@ -8,6 +8,7 @@ import '../../core/router.dart';
 import '../../data/db/app_database.dart';
 import '../../data/repositories/artifact_context.dart';
 import '../../l10n/app_localizations.dart';
+import '../../providers.dart';
 import '../../studio_providers.dart';
 import '../../library_providers.dart';
 import '../../domain/scan/scan_state.dart';
@@ -326,6 +327,17 @@ class JobDetailScreen extends ConsumerWidget {
             onPressed: () => _action(context, () => tracker.pause(job)),
             icon: const Icon(Icons.pause),
             label: Text(l10n.jobPause),
+          ),
+        if (job.error != null &&
+            const ['uploading', 'downloading'].contains(job.status))
+          FilledButton.icon(
+            key: const Key('job-retry-active'),
+            onPressed: () => _action(context, () async {
+              ref.read(serverStatusTriggerProvider).trigger();
+              tracker.start();
+            }),
+            icon: const Icon(Icons.refresh),
+            label: Text(l10n.jobRetry),
           ),
         if (const ['paused', 'failed', 'lost'].contains(job.status))
           FilledButton.icon(

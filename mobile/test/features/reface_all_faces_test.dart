@@ -146,7 +146,7 @@ void main() {
           expect(find.byKey(const Key('target-face-0')), findsNothing);
           await next(tester);
           await next(tester);
-          if (profile != 'balanced') {
+          if (profile != 'detail') {
             final preset = find.byKey(Key('reface-quality-$profile'));
             await tester.ensureVisible(preset);
             await tester.tap(preset);

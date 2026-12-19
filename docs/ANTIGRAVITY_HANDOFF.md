@@ -1,5 +1,16 @@
 # Antigravity handoff — 2026-10-19
 
+## Setup: Populated Universal AMP Generic Destination Faceset (`models/dfm_generic_dst`) — 2026-12-19
+
+- **User request:** Populate the empty `the app/models/dfm_generic_dst/` folder with diverse face images so universal AMP `.dfm` training from the mobile app generalizes across different target people instead of falling back to copying source faces.
+- **Changes made (no source code, Drift schema, OpenAPI, APK, or live server touched; `pretrain_faces/faceset.pak` left untouched):**
+  - Extracted **512** pose-balanced (`32` yaw/pitch bins) pre-aligned `768×768` `whole_face` DFL JPEGs (`generic_wf_0000.jpg`–`generic_wf_0511.jpg`, `59.1 MB` total) from the local official `DeepFaceLab_NVIDIA_RTX3000_series/_internal/pretrain_faces/faceset.pak` (15,843 faces) into `the app/models/dfm_generic_dst/` alongside the existing `README.txt`.
+- **Verification actually run (2026-12-19, authorized in active session):**
+  - `the app\venv\Scripts\python.exe` (`dfm_trainer.find_generic_dst_dir()` & `_has_dfl_app15()`): detected `D:\AndroidScan\gallary\the app\models\dfm_generic_dst`, **512/512** valid DFL APP15 JPEGs (`59.1 MB`).
+  - `DeepFaceLab_NVIDIA_RTX3000_series\_internal\python-3.6.8\python.exe` (`DFLIMG.load()`): **5/5** sampled JPEGs (`0000`, `0127`, `0255`, `0383`, `0511`) loaded cleanly with `has_data() == True`, `face_type: whole_face`, `shape: (768, 768, 3)`, and `(68, 2)` landmarks.
+  - All previously recorded baseline states (including the 7 existing Restyle CPU test failures in `test_undress.py`, 2 pre-existing `scan_engine_test.dart` timing failures, and SDXL FP16 offline loading only) remain untouched.
+- **Remaining work:** None required on the PC (no server restart or APK rebuild needed; `populate_generic_dst()` reads `the app/models/dfm_generic_dst/` dynamically on the next `train_dfm` AMP job).
+
 ## Feature: Review, Edit & Add Training Photos for Video Model (`.dfm`) Faceset — 2026-12-19
 
 - **User request:** Allow inspecting the auto-curated training photos for Video Model (`.dfm`) training, removing unwanted photos, and adding additional photos before building the faceset and training.
