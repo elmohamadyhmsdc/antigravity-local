@@ -8,6 +8,7 @@ import '../../data/repositories/media_queries.dart';
 import '../../domain/curation/auto_dataset_curator.dart';
 import '../../library_providers.dart';
 import '../../ui/pickers/media_picker.dart';
+import '../shared/image_preview.dart';
 import '../shared/screen_layout.dart';
 
 /// Maximum number of images accepted by the PC `build_dfm_faceset` endpoint.

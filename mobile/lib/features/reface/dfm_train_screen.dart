@@ -25,6 +25,7 @@ import '../jobs/jobs_screen.dart' show jobStatusLabel, jobTypeLabel;
 import '../lora/lora_screens.dart' show datasetIdentityAnchor;
 import '../people/training_export_controller.dart' show cropSourceProvider;
 import '../settings/background_screen.dart';
+import '../shared/image_preview.dart';
 import '../shared/person_picker.dart';
 import '../shared/screen_layout.dart';
 import '../studio/studio_helpers.dart';
