@@ -8,8 +8,12 @@
   - `mobile/lib/features/reface/dfm_train_screen.dart`: pre-loads `AutoDatasetCurator(mode: faceOnly, targetFaceOnlyCount: 96)` when a person is selected, renders an inline thumbnail strip + count + **`Review & edit training photos`** button (`Key('dfm-review-photos')`) inside Section 1, uses the edited selection (up to 128 images, passing `max_faces = max(96, files.length).clamp(8, 128)`) in `_buildFaceset`, and prevents `_buildAndTrain` from silently reusing an old faceset when the user edited the selection.
   - `mobile/lib/domain/jobs/quick_reface_train.dart`: extended `QuickRefaceTrainService.buildAndTrainDfm(...)` with optional `customCandidates` and `extraFiles` so 1-tap `Build faceset & train .dfm` honors user-edited photos and skips reusing an older faceset when customized.
   - `mobile/test/features/dfm_train_screen_test.dart`: added widget test verifying auto-picked count display, opening `DfmFacesetReviewScreen`, removing a photo with Undo, confirming the edited selection, and queueing `build_dfm_faceset` with the exact edited photo count.
-- **Verification / State:** Source-checked only; `flutter analyze`, `flutter test`, and `flutter build apk --release` were **NOT** executed in this session under the standing terminal policy (`project-context.md`) and were provided to the user. All previously recorded baseline states (including the 7 existing Restyle CPU test failures in `test_undress.py`, 2 pre-existing `scan_engine_test.dart` timing failures, and SDXL FP16 offline loading only) remain untouched.
-- **Remaining work:** User to run `flutter analyze`, `flutter test test/features/dfm_train_screen_test.dart`, and rebuild/install the Android APK (`flutter build apk --release`).
+- **Verification actually run (2026-12-19, authorized in active session):**
+  - `flutter analyze --no-pub` (entire `mobile/` project): **`No issues found! (ran in 7.3s)`** (0 errors, 0 warnings, 0 infos; fixed missing `image_preview.dart` import caught on first pass).
+  - `flutter test --no-pub test/features/dfm_train_screen_test.dart test/domain/auto_train_coordinator_test.dart`: **5/5 passed** (`00:03 +5: All tests passed!`).
+  - `flutter build apk --release`: **passed** (`√ Built build\app\outputs\flutter-apk\app-release.apk (113.6MB)` in `194.5s`).
+  - All previously recorded baseline states (including the 7 existing Restyle CPU test failures in `test_undress.py`, 2 pre-existing `scan_engine_test.dart` timing failures, and SDXL FP16 offline loading only) remain untouched.
+- **Remaining work:** User to install `d:\AndroidScan\gallary\mobile\build\app\outputs\flutter-apk\app-release.apk` on the phone (no PC server restart needed) and test reviewing/editing/adding training photos inside **Train Video Model (`.dfm`)**.
 
 ## Fix: DeepFaceLab AMP Training Stuck at 8% (`numpy._core` Pickle + Windows Pagefile Worker Exhaustion) — 2026-12-14
 
